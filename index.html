@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Mytinerary</title>
 <meta name="description" content="Open your Mytinerary pass and join the shared trip.">
 <meta property="og:type" content="website">
@@ -28,7 +28,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/confirmDate/confirmDate.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/confirmDate/confirmDate.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=20260906-160">
+  <link rel="stylesheet" href="css/style.css?v=20261016-18">
 </head>
 <body class="login-pending">
   <main id="loginGate" class="login-gate" aria-labelledby="loginTitle">
@@ -106,27 +106,23 @@
   </main>
   <div class="app-shell">
     <header class="top-bar">
-      <div class="itinerary-user-welcome">
-        <div class="itinerary-avatar-stack">
-          <button id="itineraryProfileBtn" class="itinerary-user-avatar" type="button" aria-label="Profile">
-            <img id="itineraryUserPhoto" alt="Your traveler avatar">
-            <span id="itineraryUserInitial" class="hidden">T</span>
-          </button>
-        </div>
-        <div>
-          <p id="itineraryWelcomeLabel">Welcome back,</p>
-          <strong id="itineraryWelcomeName">Traveler</strong>
-        </div>
+      <div class="desktop-topbar-brand" aria-label="Mytinerary">
+        <img src="assets/Mytinerary-applogo.png" alt="">
+        <strong>Mytinerary</strong>
       </div>
+      <div id="mobileTravelerWelcomeSlot"></div>
       <div class="top-bar-text">
         <p class="eyebrow"><span id="topBarBonVoyage">Bon Voyage</span> <span class="dot">·</span> <span id="topBarTripName">My Trip</span></p>
         <h1><span id="topBarDestination">Your</span> Mytinerary</h1>
       </div>
+      <div class="desktop-tab-search" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.2 4.2"></path></svg>
+        <input id="desktopTabSearchInput" type="search" placeholder="Search tabs" autocomplete="off" aria-label="Search tabs" aria-autocomplete="list" aria-controls="desktopTabSearchResults" aria-expanded="false">
+        <kbd aria-hidden="true">Ctrl K</kbd>
+        <div id="desktopTabSearchResults" class="desktop-tab-search-results hidden" role="listbox" aria-label="Matching tabs"></div>
+      </div>
       <div class="top-bar-actions">
-        <section id="tripMemberStrip" class="itinerary-member-strip hidden" aria-label="Trip members">
-          <div id="tripMemberAvatars" class="trip-member-avatars"></div>
-        </section>
-        <button id="settingsBtn" class="icon-btn" aria-label="Edit trip" type="button">+</button>
+        <button id="settingsBtn" class="icon-btn" aria-label="Edit trip" type="button"><span class="new-trip-plus" aria-hidden="true">+</span><span class="new-trip-label">Edit</span></button>
       </div>
     </header>
 
@@ -184,6 +180,27 @@
     </section>
 
     <section class="day-strip-section app-view" data-app-view="itinerary">
+      <div class="itinerary-trip-header">
+        <div class="itinerary-trip-banner" aria-label="Trip destination">
+          <span id="itineraryBannerDestination">Your destination</span>
+        </div>
+        <div class="itinerary-trip-header-actions">
+          <div id="itineraryTripActions" class="itinerary-trip-actions" aria-label="Trip actions">
+            <button id="itineraryDownloadTripBtn" class="itinerary-trip-action" type="button" aria-label="Download trip" title="Download trip">
+              <i class="file-action-icon" data-lucide="download" aria-hidden="true"></i>
+            </button>
+            <button id="itineraryShareTripBtn" class="itinerary-trip-action" type="button" aria-label="Share trip" title="Share trip">
+              <i class="file-action-icon" data-lucide="share-2" aria-hidden="true"></i>
+            </button>
+          </div>
+          <button id="itineraryTripActionsToggle" class="itinerary-trip-actions-toggle" type="button" aria-label="Collapse trip actions" aria-expanded="true" aria-controls="itineraryTripActions" title="Collapse trip actions">
+            <i class="file-action-icon" data-lucide="chevron-right" aria-hidden="true"></i>
+          </button>
+          <section id="tripMemberStrip" class="itinerary-member-strip hidden" aria-label="Trip members">
+            <div id="tripMemberAvatars" class="trip-member-avatars"></div>
+          </section>
+        </div>
+      </div>
       <div class="day-strip" id="dayStrip"></div>
     </section>
 
@@ -216,6 +233,7 @@
     </section>
 
     <section class="itinerary-activity-list app-view" data-app-view="itinerary">
+      <div id="scheduleConflictAlerts" class="schedule-conflict-alerts hidden" aria-live="polite" aria-label="Schedule conflicts"></div>
       <div id="itineraryDays"></div>
       <p id="emptyState" class="empty-state">No items yet. Add your first item above!</p>
       <div class="itinerary-header">
@@ -229,34 +247,40 @@
       <div class="spot-route-panel">
         <div class="map-stage">
           <div id="tripMap" class="trip-map"></div>
-          <div class="map-route-toolbar">
+          <div class="map-route-controls">
+            <div class="map-route-toolbar">
             <div class="spot-route-fields">
-              <label>
-                <span data-i18n="spotA">Spot A</span>
-                <select id="spotASelect" aria-label="Spot A"></select>
-              </label>
-              <span class="spot-route-arrow" aria-hidden="true">→</span>
-              <label>
-                <span data-i18n="spotB">Spot B</span>
-                <select id="spotBSelect" aria-label="Spot B"></select>
-              </label>
+              <div class="spot-route-control" data-spot-route="a">
+                <svg class="spot-route-search-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                <span class="spot-route-label" data-i18n="spotA">Spot A</span>
+                <select class="spot-route-native-select" id="spotASelect" aria-hidden="true" tabindex="-1"></select>
+                <button class="spot-route-choice" id="spotAChoice" type="button" aria-haspopup="listbox" aria-controls="spotASuggestions" aria-expanded="false" aria-label="Choose Spot A">
+                  <span class="spot-route-choice-name" id="spotAChoiceName"></span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+                </button>
+                <div class="spot-place-suggestions" id="spotASuggestions" role="listbox" aria-label="Spot A suggestions" hidden></div>
+              </div>
+              <button id="mapRequestRouteBtn" class="spot-route-arrow" type="button" aria-label="Show route" title="Show route">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </button>
+              <div class="spot-route-control" data-spot-route="b">
+                <svg class="spot-route-search-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                <span class="spot-route-label" data-i18n="spotB">Spot B</span>
+                <select class="spot-route-native-select" id="spotBSelect" aria-hidden="true" tabindex="-1"></select>
+                <button class="spot-route-choice" id="spotBChoice" type="button" aria-haspopup="listbox" aria-controls="spotBSuggestions" aria-expanded="false" aria-label="Choose Spot B">
+                  <span class="spot-route-choice-name" id="spotBChoiceName"></span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+                </button>
+                <div class="spot-place-suggestions" id="spotBSuggestions" role="listbox" aria-label="Spot B suggestions" hidden></div>
+              </div>
             </div>
           </div>
-          <!-- Floating toggle control: show/hide Spot A / Spot B selects -->
+          </div>
           <div class="map-toggle-panel" aria-hidden="false">
-            <button id="mapToggleSpotSelectBtn" class="map-toggle-btn map-toggle-small" aria-pressed="false" title="Hide spot selectors">
-              <span class="map-toggle-icon" aria-hidden="true" style="margin-top: 4px;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
-                  <circle cx="12" cy="10" r="3"/>
-                </svg>
-              </span>
-              <span class="map-toggle-label" style="font-weight: bold; margin-top: 4px;"></span>
-            </button>
-            <button id="mapToggleLegendBtn" class="map-toggle-btn map-toggle-small" aria-pressed="false" title="Hide map legend" style="height: 44px; margin-top: 6px; border-radius: 12px; background: var(--theme-accent-dark, #10285f); color: #ffffff;">
-              <span class="map-toggle-icon" aria-hidden="true" style="font-size: 14px; display: inline-flex; align-items: center; justify-content: center;">🧭</span>
-            </button>
             <div class="map-legend" id="mapLegend"></div>
+            <button class="day-pill-toggle" id="dayPillToggle" type="button" aria-label="Collapse day pills" aria-expanded="true" aria-controls="mapLegend" title="Collapse day pills">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
           </div>
           <p class="map-status" id="mapStatus">Loading map…</p>
         </div>
@@ -295,6 +319,10 @@
               </div>
             </div>
           </div>
+          <section class="route-planning-panel hidden" id="routePlanningPanel" aria-label="Route planning">
+            <h3 data-i18n="routePlanning">Route options</h3>
+            <div class="route-planning-list" id="routePlanningList"></div>
+          </section>
           <div class="spot-fare-grid" id="spotFareGrid"></div>
           <div class="itinerary-actions save-route-actions">
             <button id="saveSuggestedRouteBtn" class="btn-primary save-route-button" type="button" data-i18n="saveRoute" disabled>Save route</button>
@@ -333,10 +361,23 @@
             <span id="expenseTotalConverted" class="expense-row-converted"></span>
           </div>
         </div>
-        <section id="settlementLog" class="settlement-log hidden" aria-live="polite"></section>
         <div class="itinerary-actions wallet-expense-actions">
           <button type="button" id="addExpenseBtn" class="btn-primary" data-i18n="addExpense">+ Add Expense</button>
         </div>
+      </section>
+      <section id="walletPaymentActivity" class="wallet-payment-activity wallet-panel hidden" aria-labelledby="walletPaymentActivityTitle">
+        <div class="wallet-payment-heading">
+          <h3 id="walletPaymentActivityTitle">Settled payments</h3>
+          <div class="wallet-payment-controls" aria-label="Payment activity controls">
+            <button id="walletPaymentPrevBtn" class="wallet-payment-nav" type="button" aria-label="Previous payments" title="Previous payments">
+              <i data-lucide="chevron-left" aria-hidden="true"></i>
+            </button>
+            <button id="walletPaymentNextBtn" class="wallet-payment-nav" type="button" aria-label="Next payments" title="Next payments">
+              <i data-lucide="chevron-right" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+        <div id="settlementLog" class="settlement-log" role="list" aria-live="polite" aria-label="Settled payment notifications"></div>
       </section>
       <section class="spending-summary wallet-panel" aria-labelledby="spendingSummaryTitle">
         <div class="spending-summary-heading">
@@ -378,7 +419,33 @@
       </section>
     </section>
 
+    <section id="aitineraryWorkspace" class="aitinerary-workspace app-view app-view-hidden" data-app-view="aitinerary" aria-label="Aitinerary workspace"></section>
+
     <section class="profile-card card app-view" data-app-view="profile">
+      <section class="profile-traveler-settings" aria-labelledby="profileTravelerTitle">
+        <div class="profile-traveler-heading">
+          <h3 id="profileTravelerTitle" data-i18n="travelerProfile">Traveler profile</h3>
+          <span id="collaborationStatus" class="collaboration-status" data-status="connecting" aria-live="polite">
+            <span class="collaboration-status-indicator" aria-hidden="true"></span>
+            <span id="collaborationStatusText">Connecting…</span>
+          </span>
+        </div>
+        <p class="user-profile-description" data-i18n="travelerProfileHint">Design your avatar and choose the traveler personality that feels most like you.</p>
+        <form id="userProfileForm" class="user-profile-form">
+          <div id="travelerAvatarGrid" class="traveler-avatar-grid" hidden></div>
+          <div class="traveler-profile-edit-fields" hidden>
+            <label>
+              <span data-i18n="yourName">Your name</span>
+              <input id="userNameInput" type="text" maxlength="40" autocomplete="name" placeholder="e.g. Marco" required>
+            </label>
+            <p id="profileEditError" class="trip-access-error" role="alert"></p>
+            <div class="itinerary-actions profile-traveler-actions">
+              <button class="btn-primary" type="submit" data-i18n="saveProfile">Save profile</button>
+            </div>
+          </div>
+        </form>
+      </section>
+      <div class="profile-trip-summary">
       <div class="profile-identity">
         <div class="profile-ticket-main">
           <img class="profile-ticket-blueberries" src="assets/blueberry-tickets.png" alt="">
@@ -435,10 +502,18 @@
           <span data-i18n="items">Items</span>
         </div>
       </div>
+      </div>
       <section class="profile-trip-library" aria-labelledby="profileTripLibraryTitle">
         <h3 id="profileTripLibraryTitle" data-i18n="trips">Trips</h3>
         <div id="profileTripLibrary" class="profile-trip-library-list"></div>
-        <button id="newTripBtn" class="btn-secondary profile-new-trip-btn profile-primary-action" type="button" data-i18n="newTrip">New trip</button>
+        <div class="profile-trip-primary-actions">
+          <button id="newTripBtn" class="btn-secondary profile-new-trip-btn profile-primary-action" type="button" data-i18n="newTrip">New trip</button>
+          <label class="btn-secondary itinerary-file-picker profile-file-button profile-primary-action">
+            <svg class="file-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0 4 4m-4-4-4 4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
+            <span data-i18n="loadAnotherTrip">Load another trip</span>
+            <input id="profileImportItineraryInput" type="file" accept="application/json,.json">
+          </label>
+        </div>
       </section>
       <section class="profile-settings" aria-labelledby="profileSettingsTitle">
         <h3 id="profileSettingsTitle" data-i18n="settings">Settings</h3>
@@ -453,34 +528,40 @@
           <span data-i18n="targetCurrency">Target currency</span>
           <select id="targetCurrencySelect" class="language-select" aria-label="Target currency"></select>
         </div>
-      </section>
-      <section class="profile-collaboration" aria-labelledby="profileCollaborationTitle">
-        <div class="profile-collaboration-heading">
-          <h3 id="profileCollaborationTitle" data-i18n="sharedTrip">Shared trip</h3>
-          <span id="collaborationStatus" class="collaboration-status" data-status="connecting" aria-live="polite">
-            <span class="collaboration-status-indicator" aria-hidden="true"></span>
-            <span id="collaborationStatusText">Connecting…</span>
-          </span>
+        <label class="profile-setting-row profile-toggle-row" for="conflictResolutionToggle">
+          <span data-i18n="conflictResolutionAssistance">Conflict-resolution assistance</span>
+          <input id="conflictResolutionToggle" type="checkbox" role="switch" aria-label="Conflict-resolution assistance">
+          <span class="profile-switch-track" aria-hidden="true"></span>
+        </label>
+        <div class="profile-font-section">
+          <label class="profile-font-label" data-i18n="selectFont">Select font</label>
+          <div id="profileFontOptions" class="font-options" role="list">
+            <button type="button" class="font-option" data-font="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial" role="listitem"><span class="font-sample">Aa</span><small>Inter</small></button>
+            <button type="button" class="font-option" data-font="DM Sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial" role="listitem"><span class="font-sample">Aa</span><small>DM Sans</small></button>
+            <button type="button" class="font-option" data-font="Satoshi, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial" role="listitem"><span class="font-sample">Aa</span><small>Satoshi</small></button>
+            <button type="button" class="font-option" data-font="SF Pro Text, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial" role="listitem"><span class="font-sample">Aa</span><small>SF</small></button>
+          </div>
         </div>
-        <button id="profileShareTripBtn" class="btn-secondary profile-share-trip-btn profile-primary-action" type="button">
-          <svg class="file-action-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/></svg>
-          <span data-i18n="shareTrip">Share trip</span>
-        </button>
       </section>
-      <section class="profile-trip-files" aria-labelledby="profileTripFilesTitle">
-        <h3 id="profileTripFilesTitle" data-i18n="tripFiles">Trip Files</h3>
-        <p data-i18n="tripFilesHint">Load another saved itinerary to replace this trip.</p>
-        <div class="profile-trip-file-actions">
-          <label class="btn-secondary itinerary-file-picker profile-file-button profile-primary-action">
-            <svg class="file-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0 4 4m-4-4-4 4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
-            <span data-i18n="loadAnotherTrip">Load another trip</span>
-            <input id="profileImportItineraryInput" type="file" accept="application/json,.json">
-          </label>
-          <button id="profileExportItineraryBtn" class="btn-secondary profile-file-button profile-primary-action" type="button">
-            <svg class="file-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
-            <span data-i18n="exportItinerary">Download trip</span>
-          </button>
+      <section class="profile-account-panel" aria-labelledby="profileAccountTitle">
+        <div>
+          <span id="profileAccountTitle">Account</span>
+          <div style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem;">
+            <svg class="google-sign-in-mark" viewBox="0 0 18 18" style="width: 18px; height: 18px; display: inline-block; vertical-align: middle;">
+              <path d="M17.64 9.2c0-.63-.06-1.25-.16-1.84H9v3.47h4.84c-.21 1.12-.84 2.07-1.79 2.7l2.8 2.17c1.64-1.51 2.59-3.74 2.59-6.5z" fill="#4285F4"/>
+              <path d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.8-2.17c-.78.52-1.78.83-3.16.83-2.43 0-4.49-1.64-5.22-3.85H.83v2.25C2.32 15.84 5.43 18 9 18z" fill="#34A853"/>
+              <path d="M3.78 10.63c-.19-.52-.3-1.07-.3-1.63s.11-1.11.3-1.63V5.12H.83C.3 6.18 0 7.37 0 9s.3 2.82.83 3.88l2.95-2.25z" fill="#FBBC05"/>
+              <path d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.8 11.43 0 9 0 5.43 0 2.32 2.16.83 5.12l2.95 2.25c.73-2.21 2.79-3.79 5.22-3.79z" fill="#EA4335"/>
+            </svg>
+            <strong id="profileAccountStatus" style="margin: 0; line-height: 1;">Guest</strong>
+          </div>
+          <small id="profileAccountHint">Guest trips are available on this device only.</small>
         </div>
+        <div class="profile-account-actions itinerary-actions" style="margin-top: 1rem;">
+          <button id="profileGoogleLoginBtn" class="btn-primary" type="button">Sign in with Google</button>
+          <button id="profileLogoutBtn" class="btn-secondary hidden" type="button">Log out</button>
+        </div>
+        <p id="profileAccountError" class="profile-account-error" role="alert"></p>
       </section>
       <section class="profile-app-coming-soon" aria-labelledby="profileAppComingSoonTitle">
         <img class="profile-app-icon" src="assets/Mytinerary-applogo.png?v=20260901-1" alt="Mytinerary app icon">
@@ -529,6 +610,51 @@
       </div>
     </section>
 
+    <section class="trip-prep-card card app-view app-view-hidden" data-app-view="shopping" aria-labelledby="packingSuggestionsTitle">
+      <section class="packing-suggestions">
+        <div class="packing-heading">
+          <div>
+            <p class="packing-eyebrow" data-i18n="packingKicker">TRIP PREP</p>
+            <h2 id="packingSuggestionsTitle" data-i18n="packingTitle">Packing list</h2>
+            <p data-i18n="packingHint">Build a checklist that fits your destination and trip.</p>
+          </div>
+          <span id="packingProgressCount" class="packing-progress-count"></span>
+        </div>
+        <div class="packing-progress" role="progressbar" aria-label="Packing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span id="packingProgressFill"></span>
+        </div>
+        <form id="packingAssistantForm" class="packing-assistant-form">
+          <label>
+            <span data-i18n="packingDestination">Destination</span>
+            <input id="packingDestination" name="destination" type="text" maxlength="120" required placeholder="Where are you going?" data-i18n-placeholder="packingDestinationPlaceholder">
+          </label>
+          <label>
+            <span><span data-i18n="packingPassportCountry">Passport country</span> <span data-i18n="packingVisaHint">(for visa guidance)</span></span>
+            <input id="packingPassportCountry" name="passportCountry" type="text" maxlength="80" autocomplete="country-name" placeholder="e.g. Canada" data-i18n-placeholder="packingPassportPlaceholder">
+          </label>
+          <div class="packing-ask-bar">
+            <svg class="packing-ask-search" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg>
+            <input id="packingRequest" name="request" type="text" maxlength="600" placeholder="Ask for packing help…" data-i18n-placeholder="packingRequestPlaceholder">
+            <span class="ai-model-badge" title="AI model: Gemini 3 Flash Preview" aria-label="AI model: Gemini 3 Flash Preview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2L12 2Z"/></svg><span>Gemini 3 Flash</span></span>
+            <button id="generatePackingListBtn" class="packing-ask-submit" type="submit" aria-label="Ask Aitinerary for packing suggestions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7"/></svg><canvas id="packingAskOrb" class="packing-ask-orb" aria-hidden="true"></canvas></button>
+          </div>
+        </form>
+        <p id="packingAssistantStatus" class="packing-assistant-status" aria-live="polite"></p>
+        <div id="packingGuidance" class="packing-guidance"></div>
+        <div class="packing-checklist-heading">
+          <h3 data-i18n="packingChecklist">Your checklist</h3>
+          <span data-i18n="packingChecklistHint">Check items as you pack</span>
+        </div>
+        <form id="packingItemForm" class="packing-item-form">
+          <label class="visually-hidden" for="packingNewItem" data-i18n="packingAddLabel">Add an item to your packing list</label>
+          <input id="packingNewItem" type="text" maxlength="120" placeholder="Add your own item…" data-i18n-placeholder="packingAddPlaceholder">
+          <button class="btn-secondary" type="submit" data-i18n="packingAddButton">Add item</button>
+        </form>
+        <div id="packingChecklist" class="packing-checklist"></div>
+        <p class="packing-disclaimer" data-i18n="packingDisclaimer">Visa, entry, and electrical advice can change. Confirm requirements for your passport with official sources before you travel.</p>
+      </section>
+    </section>
+
     <div id="profileQrModal" class="profile-qr-modal hidden" role="dialog" aria-modal="true" aria-labelledby="profileQrTitle">
       <button id="closeProfileQrBtn" class="profile-qr-close" type="button" aria-label="Close QR code"><span class="cross-glyph" aria-hidden="true">&times;</span></button>
       <div class="profile-qr-dialog">
@@ -543,78 +669,93 @@
       </div>
     </div>
 
+    <dialog id="tripRemoveDialog" class="trip-remove-dialog" aria-labelledby="tripRemoveTitle" aria-describedby="tripRemoveMessage">
+      <div class="trip-remove-warning" aria-hidden="true">!</div>
+      <h2 id="tripRemoveTitle">Remove this trip?</h2>
+      <p id="tripRemoveMessage"></p>
+      <div class="trip-remove-slider">
+        <span id="tripRemoveSliderFill" class="trip-remove-slider-fill" aria-hidden="true"></span>
+        <span id="tripRemoveSliderThumb" class="trip-remove-slider-thumb" aria-hidden="true"></span>
+        <span id="tripRemoveSliderLabel" class="trip-remove-slider-label" aria-hidden="true"></span>
+        <span class="trip-remove-slider-action" aria-hidden="true">→</span>
+        <input id="tripRemoveSlider" type="range" min="0" max="100" step="1" value="0">
+      </div>
+      <p id="tripRemoveStatus" class="trip-remove-status" role="status" aria-live="polite"></p>
+      <button id="cancelTripRemove" class="trip-remove-cancel" type="button">Cancel</button>
+    </dialog>
+
     <div id="userProfileModal" class="modal-overlay hidden">
       <section class="user-profile-modal modal-card card" role="dialog" aria-modal="true" aria-labelledby="userProfileTitle">
-        <div class="modal-header">
-          <div>
-            <p class="trip-access-kicker">Traveler profile</p>
-            <h2 id="userProfileTitle">Set up your profile</h2>
+        <div id="profileSetupWizard" class="profile-setup-wizard hidden">
+          <div class="profile-setup-topline">
+            <div id="profileSetupProgress" class="profile-setup-progress" aria-label="Setup progress">
+              <span id="profileSetupProgressFill"></span>
+            </div>
           </div>
-          <button id="closeUserProfileBtn" class="icon-btn hidden" type="button" aria-label="Close"><span class="cross-glyph" aria-hidden="true">&times;</span></button>
+          <div class="profile-setup-heading">
+            <p id="profileSetupStepLabel" class="profile-setup-step-label">STEP 1 OF 4</p>
+            <h2 id="userProfileTitle" class="visually-hidden">First, what is your name?</h2>
+            <p id="userProfileDescription" class="visually-hidden user-profile-description">Your travel companions will see this name.</p>
+          </div>
+          <form id="profileSetupForm" class="profile-setup-form">
+            <section id="profileSetupNameStep" class="profile-setup-step">
+              <div class="profile-setup-panel profile-setup-name-panel">
+                <div class="profile-setup-illustration profile-setup-name-illustration" aria-hidden="true">
+                  <img src="assets/profile-setup-1.png" alt="">
+                </div>
+                <div class="profile-setup-name-heading">
+                  <h2>First, what is your name?</h2>
+                  <p>Your travel companions will see this name.</p>
+                </div>
+                <label class="profile-setup-name-field" for="profileSetupNameInput">
+                  <span>Your name</span>
+                  <input id="profileSetupNameInput" type="text" maxlength="40" autocomplete="name" placeholder="e.g. Marco" required>
+                </label>
+              </div>
+            </section>
+            <section id="profileSetupPersonalityStep" class="profile-setup-step hidden">
+              <div class="profile-setup-illustration profile-setup-personality-illustration" aria-hidden="true">
+                <img src="assets/profile-setup-2.png" alt="">
+              </div>
+              <div class="profile-setup-page-heading">
+                <h2>Design your avatar</h2>
+                <p id="profileSetupAvatarSubtitle">Choose an avatar, then tap the pencil to make it yours.</p>
+              </div>
+              <div id="profileSetupAvatarGrid" class="traveler-avatar-grid" hidden></div>
+            </section>
+            <section id="profileSetupHabitsStep" class="profile-setup-step hidden">
+              <div class="profile-setup-page-heading">
+                <h2>How do you plan?</h2>
+                <p>Tell us how you usually keep track of things.</p>
+              </div>
+              <fieldset class="planning-habits-fieldset">
+                <legend>How do you usually plan and manage tasks?</legend>
+                <p>Choose the one that feels most like you.</p>
+                <div class="planning-habits-options">
+                  <label class="planning-habit-option"><input type="radio" name="planningHabit" value="notes"><span>I write things on paper or in a digital note</span></label>
+                  <label class="planning-habit-option"><input type="radio" name="planningHabit" value="app"><span>I use a task management app</span></label>
+                  <label class="planning-habit-option"><input type="radio" name="planningHabit" value="calendar"><span>I create events in my digital calendar</span></label>
+                  <label class="planning-habit-option"><input type="radio" name="planningHabit" value="memory"><span>I try to remember them</span></label>
+                </div>
+              </fieldset>
+            </section>
+            <section id="profileSetupCompleteStep" class="profile-setup-step profile-setup-complete-step hidden">
+              <div class="profile-setup-complete-illustration" aria-hidden="true">
+                <img src="assets/profile-setup-vid.gif" alt="">
+              </div>
+              <div class="profile-setup-complete-copy">
+                <p>And now</p>
+                <h2>You're ready</h2>
+                <span>Your traveler profile is all set. Let’s start planning your next trip.</span>
+              </div>
+            </section>
+            <p id="userProfileError" class="trip-access-error" role="alert"></p>
+            <div class="profile-setup-actions">
+              <button id="profileSetupBackBtn" class="profile-setup-back" type="button">Back</button>
+              <button id="profileSetupNextBtn" class="btn-primary" type="submit">Next</button>
+            </div>
+          </form>
         </div>
-        <p class="user-profile-description">Choose the traveler personality that feels most like you. Trip members will see your name and avatar.</p>
-        <form id="userProfileForm" class="user-profile-form">
-          <fieldset class="traveler-avatar-fieldset">
-            <legend>What type of traveler are you?</legend>
-            <div id="travelerAvatarGrid" class="traveler-avatar-grid" role="radiogroup" aria-label="Traveler personality"></div>
-          </fieldset>
-          <label>
-            <span>Your name</span>
-            <input id="userNameInput" type="text" maxlength="40" autocomplete="name" placeholder="e.g. Marco" required>
-          </label>
-          <p id="userProfileError" class="trip-access-error" role="alert"></p>
-          <div class="itinerary-actions" style="margin-top:0.2rem;">
-            <button class="btn-primary" type="submit">Save profile</button>
-          </div>
-        </form>
-        <section class="user-profile-settings" aria-labelledby="userProfileSettingsTitle">
-          <div>
-            <p class="trip-access-kicker">Settings</p>
-            <h2 id="userProfileSettingsTitle">Settings</h2>
-          </div>
-          <div class="profile-font-section">
-            <label class="profile-font-label">Select font</label>
-            <div id="profileFontOptions" class="font-options" role="list">
-              <button type="button" class="font-option" data-font="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial" role="listitem"><span class="font-sample">Aa</span><small>Inter</small></button>
-              <button type="button" class="font-option" data-font="DM Sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial" role="listitem"><span class="font-sample">Aa</span><small>DM Sans</small></button>
-              <button type="button" class="font-option" data-font="Satoshi, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial" role="listitem"><span class="font-sample">Aa</span><small>Satoshi</small></button>
-              <button type="button" class="font-option" data-font="SF Pro Text, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial" role="listitem"><span class="font-sample">Aa</span><small>SF</small></button>
-            </div>
-            <!-- Font size control removed -->
-          </div>
-          <div class="profile-setting-row">
-            <span>Language</span>
-            <select id="userProfileLanguageSelect" class="language-select" aria-label="Language">
-              <option value="en">English</option>
-              <option value="zh">中文</option>
-            </select>
-          </div>
-          <div class="profile-setting-row">
-            <span>Target currency</span>
-            <select id="userProfileCurrencySelect" class="language-select" aria-label="Target currency">
-            </select>
-          </div>
-        </section>
-        <section class="profile-account-panel" aria-labelledby="profileAccountTitle">
-          <div>
-            <span id="profileAccountTitle">Account</span>
-            <div style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem;">
-              <svg class="google-sign-in-mark" viewBox="0 0 18 18" style="width: 18px; height: 18px; display: inline-block; vertical-align: middle;">
-                <path d="M17.64 9.2c0-.63-.06-1.25-.16-1.84H9v3.47h4.84c-.21 1.12-.84 2.07-1.79 2.7l2.8 2.17c1.64-1.51 2.59-3.74 2.59-6.5z" fill="#4285F4"/>
-                <path d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.8-2.17c-.78.52-1.78.83-3.16.83-2.43 0-4.49-1.64-5.22-3.85H.83v2.25C2.32 15.84 5.43 18 9 18z" fill="#34A853"/>
-                <path d="M3.78 10.63c-.19-.52-.3-1.07-.3-1.63s.11-1.11.3-1.63V5.12H.83C.3 6.18 0 7.37 0 9s.3 2.82.83 3.88l2.95-2.25z" fill="#FBBC05"/>
-                <path d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.8 11.43 0 9 0 5.43 0 2.32 2.16.83 5.12l2.95 2.25c.73-2.21 2.79-3.79 5.22-3.79z" fill="#EA4335"/>
-              </svg>
-              <strong id="profileAccountStatus" style="margin: 0; line-height: 1;">Guest</strong>
-            </div>
-            <small id="profileAccountHint">Guest trips are available on this device only.</small>
-          </div>
-          <div class="profile-account-actions itinerary-actions" style="margin-top: 1rem;">
-            <button id="profileGoogleLoginBtn" class="btn-primary" type="button">Sign in with Google</button>
-            <button id="profileLogoutBtn" class="btn-secondary hidden" type="button">Log out</button>
-          </div>
-          <p id="profileAccountError" class="profile-account-error" role="alert"></p>
-        </section>
       </section>
     </div>
 
@@ -706,7 +847,33 @@
           <button id="closeAIPlannerBtn" class="icon-btn" type="button" aria-label="Close"><span class="cross-glyph" aria-hidden="true">&times;</span></button>
         </div>
         <form id="aiPlannerForm" class="modal-detail-form">
+          <details class="ai-planner-context">
+            <summary>Trip details and usage</summary>
+            <div class="ai-planner-context-content">
+              <div class="ai-planner-access">
+                <p class="ai-planner-limit"><strong id="aiPlannerUsageRemaining">Checking usage…</strong><span id="aiPlannerUsageReset">Usage resets daily at 00:00 UTC.</span></p>
+                <p class="ai-planner-uid"><span>UID</span><code id="aiPlannerUid">Checking…</code><strong id="aiPlannerAccessLevel">Checking access…</strong></p>
+              </div>
+              <div class="activity-section-grid ai-planner-fields">
+                <label class="grow ai-planner-destination-field">
+                  Destination
+                  <input id="aiPlannerDestination" type="text" maxlength="120" required>
+                </label>
+                <label class="ai-planner-date-field">
+                  Start date
+                  <input id="aiPlannerStartDate" type="date" required>
+                </label>
+                <label class="ai-planner-date-field">
+                  End date
+                  <input id="aiPlannerEndDate" type="date" required>
+                </label>
+              </div>
+            </div>
+          </details>
           <section class="activity-form-section ai-planner-prompt" aria-labelledby="aiPlannerDetailsTitle">
+            <div id="aiPlannerAtmosphere" class="ai-planner-atmosphere" aria-hidden="true">
+              <canvas id="aiPlannerAtmosphereCanvas"></canvas>
+            </div>
             <div class="activity-section-heading">
               <span class="activity-section-icon" aria-hidden="true">✦</span>
               <div>
@@ -714,37 +881,21 @@
                 <p id="aiPlannerDescription">Ask for a new trip, nearby activity ideas, or a friendlier route. Nothing changes until you confirm.</p>
               </div>
             </div>
-            <div class="ai-planner-access">
-              <p class="ai-planner-limit"><strong id="aiPlannerUsageRemaining">Checking usage…</strong><span id="aiPlannerUsageReset">Usage resets daily at 00:00 UTC.</span></p>
-              <p class="ai-planner-uid"><span>UID</span><code id="aiPlannerUid">Checking…</code><strong id="aiPlannerAccessLevel">Checking access…</strong></p>
-            </div>
-            <div class="activity-section-grid ai-planner-fields">
-              <label class="grow ai-planner-destination-field">
-                Destination
-                <input id="aiPlannerDestination" type="text" maxlength="120" required>
-              </label>
-              <label class="ai-planner-date-field">
-                Start date
-                <input id="aiPlannerStartDate" type="date" required>
-              </label>
-              <label class="ai-planner-date-field">
-                End date
-                <input id="aiPlannerEndDate" type="date" required>
-              </label>
-              <p id="aiPlannerStatus" class="field-hint ai-planner-status" aria-live="polite"></p>
-              <div id="aiThinkingIndicator" class="ai-thinking-indicator hidden" role="status" aria-label="Aitinerary is thinking">
-                <span></span><span></span><span></span>
-              </div>
-            </div>
             <div class="ai-prompt-composer">
               <label for="aiPlannerPreferences">Share your ideas</label>
+              <div class="ai-prompt-starters" aria-label="Suggested prompts">
+                <button type="button" data-ai-prompt="Plan a relaxed food-focused trip with local favorites and time to explore.">Plan a food trip</button>
+                <button type="button" data-ai-prompt="Suggest a few nearby rainy-day activities that fit my itinerary.">Find rainy-day ideas</button>
+                <button type="button" data-ai-prompt="Optimize my route for public transport and reduce backtracking.">Optimize my route</button>
+                <button type="button" data-ai-prompt="Suggest worthwhile stops between the activities already in my itinerary.">Find nearby stops</button>
+              </div>
               <div class="ai-prompt-input-shell">
                 <div id="aiPlacesFileSummary" class="ai-json-file-summary hidden" aria-live="polite">
                   <span class="ai-json-file-icon" aria-hidden="true">▦</span>
                   <span id="aiPlacesFileName"></span>
                   <button id="removeAIPlacesFileBtn" class="icon-btn" type="button" aria-label="Remove saved places file"><span class="cross-glyph" aria-hidden="true">&times;</span></button>
                 </div>
-                <textarea id="aiPlannerPreferences" maxlength="1200" rows="4" placeholder="Try: Create a relaxed food trip, add two nearby rainy-day activities, or optimize my route for public transport…"></textarea>
+                <textarea id="aiPlannerPreferences" maxlength="1200" rows="1" placeholder="Try: Create a relaxed food trip, add two nearby rainy-day activities, or optimize my route for public transport…"></textarea>
                 <div class="ai-prompt-tools">
                   <label class="ai-json-attach-button" title="Attach saved places file">
                     <i data-lucide="paperclip" aria-hidden="true">+</i>
@@ -752,7 +903,15 @@
                     <input id="aiPlacesFileInput" type="file" accept="application/json,.json,text/csv,.csv,application/vnd.ms-excel,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx,.xlsm,.ods">
                   </label>
                   <small>Import saved places from Google Maps or other apps.</small>
+                  <span class="ai-model-badge" title="AI model: Gemini 3 Flash Preview" aria-label="AI model: Gemini 3 Flash Preview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2L12 2Z"/></svg><span>Gemini 3 Flash</span></span>
                 </div>
+                <div class="ai-prompt-response">
+                  <p id="aiPlannerStatus" class="ai-planner-status" aria-live="polite"></p>
+                  <div id="aiThinkingIndicator" class="ai-thinking-indicator hidden" role="status" aria-label="Aitinerary is thinking">
+                    <span></span><span></span><span></span>
+                  </div>
+                </div>
+                <button id="generateAIPlanBtn" class="btn-primary aitinerary-ask-button" type="submit" aria-label="Ask Aitinerary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11.1 20.4 3.8a.55.55 0 0 1 .73.73l-7.3 17.4a.55.55 0 0 1-1.03-.06l-2.25-7.04-7.04-2.25a.8.8 0 0 1-.06-1.48Z" /></svg><canvas id="aiPlannerAskOrb" class="ai-planner-ask-orb" aria-hidden="true"></canvas><span class="sr-only">Ask Aitinerary</span></button>
               </div>
             </div>
           </section>
@@ -772,11 +931,10 @@
               <strong id="aiRoutePreviewSummary"></strong>
             </div>
             <div id="aiRoutePreviewList" class="ai-route-preview-list"></div>
+            <div class="ai-preview-actions">
+              <button id="applyAIRouteBtn" class="btn-secondary hidden" type="button">Add as new trip</button>
+            </div>
           </section>
-          <div class="activity-form-actions">
-            <button id="applyAIRouteBtn" class="btn-secondary hidden" type="button">Add as new trip</button>
-            <button id="generateAIPlanBtn" class="btn-primary aitinerary-ask-button" type="submit"><span aria-hidden="true">✦</span> Ask Aitinerary</button>
-          </div>
         </form>
       </section>
     </div>
@@ -831,7 +989,7 @@
 
             <section id="flightDetails" class="activity-form-section flight-details hidden" aria-labelledby="flightDetailsTitle">
               <div class="activity-section-heading">
-                <span class="activity-section-icon" aria-hidden="true">✈</span>
+                <span class="activity-section-icon flight-section-icon" aria-hidden="true"><span class="flight-icon-glyph">✈</span></span>
                 <div>
                   <h3 id="flightDetailsTitle">Flight Details</h3>
                   <p>Airport, terminal, and arrival information</p>
@@ -886,12 +1044,12 @@
                 </div>
               </div>
               <div class="activity-section-grid">
-                <label class="grow">
+                <label class="grow activity-location-field">
                   Location
-                  <input type="text" id="activityLocation" list="locationSuggestions" placeholder="Search a place or address">
-                  <datalist id="locationSuggestions"></datalist>
+                  <input type="text" id="activityLocation" placeholder="Search a place or address" autocomplete="off" aria-autocomplete="list" aria-controls="locationSuggestions" aria-expanded="false">
+                  <div id="locationSuggestions" class="place-suggestions" role="listbox" aria-label="Google place suggestions" hidden></div>
                 </label>
-                <p class="field-hint hidden" id="placeLookupStatus" aria-live="polite"></p>
+                <p class="field-hint" id="placeLookupStatus" aria-live="polite"></p>
                 <label>
                   Rating
                   <input type="number" id="activityRating" min="0" max="5" step="0.1" inputmode="decimal" placeholder="e.g. 4.2">
@@ -938,7 +1096,7 @@
                     <span style="font-size: 0.8rem; font-weight: 600; color: var(--theme-ink);">Attachment</span>
                     <div class="attachment-actions" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
                       <button type="button" id="activityAddAttachmentBtn" class="opening-hours-btn">
-                        <svg viewBox="0 0 24 24" style="width:14px;height:14px;fill:currentColor;margin-right:8px;display:inline-block;vertical-align:middle"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.66 1.34-3 3-3s3 1.34 3 3v11.5c0 .28-.22.5-.5.5s-.5-.22-.5-.5V6H12v9.5c0 1.1-.9 2-2 2s-2-.9-2-2V5c0-2.76 2.24-5 5-5s5 2.24 5 5v12.5c0 3.59-2.41 6.5-6 6.5s-6-2.91-6-6.5V6h1.5v11.5c0 2.76 2.24 5 4.5 5s4.5-2.24 4.5-5V6h1.5z"/></svg>
+                        <i data-lucide="paperclip" aria-hidden="true"></i>
                         <span>Upload File (PDF/Image)</span>
                       </button>
                       <button type="button" id="activityDeleteAttachmentBtn" class="opening-hours-btn" style="display: none; border-color: #f5c2c2; background: #ffebee; color: #c62828;">
@@ -1148,6 +1306,7 @@
           </section>
 
           <div class="activity-form-actions expense-form-actions">
+            <button id="removeExpenseBtn" type="button" class="btn-danger hidden">Remove Expense</button>
             <button id="expenseSubmitBtn" type="submit" class="btn-primary">Add Expense</button>
           </div>
         </form>
@@ -1220,27 +1379,103 @@
 
     <nav class="app-tab-bar" aria-label="Primary navigation">
       <span class="app-tab-indicator" aria-hidden="true"></span>
-      <button class="app-tab is-active" type="button" data-app-tab="itinerary" aria-current="page">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
-        <span data-i18n="itinerary">Itinerary</span>
-      </button>
-      <button class="app-tab" type="button" data-app-tab="map">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 5-2 6 2 5-2v14l-5 2-6-2-5 2zm5-2v14m6-12v14"/></svg>
-        <span data-i18n="tripMap">Trip Map</span>
-      </button>
-      <button class="app-tab" type="button" data-app-tab="wallet">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a3 3 0 0 1 3-3h11v16H7a3 3 0 0 1-3-3zm0 0h15v9H4m11-4h4"/></svg>
-        <span data-i18n="wallet">Wallet</span>
-      </button>
-      <button class="app-tab" type="button" data-app-tab="shopping">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8Zm3 0a4 4 0 0 1 8 0M9 12h.01M15 12h.01"/></svg>
-        <span>Cart</span>
-      </button>
-      <button class="app-tab" type="button" data-app-tab="profile">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.1 3.2-4.7 7-4.7s6.2 1.6 7 4.7"/></svg>
-        <span data-i18n="profile">Profile</span>
-      </button>
+      <section class="desktop-nav-group" aria-label="Main menu">
+        <span class="desktop-nav-label">Main menu</span>
+        <button class="app-tab is-active" type="button" data-app-tab="itinerary" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
+          <span data-i18n="itinerary">Itinerary</span>
+        </button>
+        <button class="app-tab" type="button" data-app-tab="map">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 5-2 6 2 5-2v14l-5 2-6-2-5 2zm5-2v14m6-12v14"/></svg>
+          <span data-i18n="tripMap">Map</span>
+        </button>
+      </section>
+      <section class="desktop-nav-group" aria-label="Features">
+        <span class="desktop-nav-label">Features</span>
+        <button class="app-tab" type="button" data-app-tab="wallet">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a3 3 0 0 1 3-3h11v16H7a3 3 0 0 1-3-3zm0 0h15v9H4m11-4h4"/></svg>
+          <span data-i18n="wallet">Wallet</span>
+        </button>
+        <button class="app-tab" type="button" data-app-tab="shopping">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8Zm3 0a4 4 0 0 1 8 0M9 12h.01M15 12h.01"/></svg>
+          <span data-i18n="cart">Cart</span>
+        </button>
+        <button class="app-tab" type="button" data-app-tab="aitinerary" id="desktopAIPlannerBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></svg>
+          <span>Aitinerary</span>
+        </button>
+      </section>
+      <section class="desktop-nav-group" aria-label="Traveler">
+        <span class="desktop-nav-label">Traveler</span>
+        <button class="app-tab" type="button" data-app-tab="profile">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.1 3.2-4.7 7-4.7s6.2 1.6 7 4.7"/></svg>
+          <span data-i18n="profile">Profile</span>
+        </button>
+      </section>
+      <section class="desktop-nav-group desktop-nav-utility" aria-label="General">
+        <span class="desktop-nav-label">General</span>
+        <button class="desktop-nav-action" id="desktopHelpBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 4.2 1.8c-1.1 1-1.8 1.3-1.8 2.7M12 17h.01"/></svg>
+          <span>Help Desk</span>
+        </button>
+        <button class="desktop-nav-action" id="desktopSettingsBtn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.6.9L16 20.5h-2.8l-.2-1.8a8 8 0 0 1-1.8 0L11 20.5H8.2L8 18.8a8 8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a8 8 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7A8 8 0 0 1 8 9.5l.2-1.8H11l.2 1.8a8 8 0 0 1 1.8 0l.2-1.8H16l.2 1.8a8 8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 1.8Z"/></svg>
+          <span>Settings</span>
+        </button>
+        <button class="desktop-nav-action" id="desktopAccountBtn" type="button" aria-label="Sign in">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-6"/></svg>
+          <span id="desktopAccountLabel">Sign in</span>
+        </button>
+      </section>
+      <div class="desktop-nav-bottom">
+        <aside class="desktop-upgrade-card" aria-label="Mytinerary Pro">
+          <div class="desktop-upgrade-heading">
+            <strong>Upgrade Pro!</strong>
+            <span aria-hidden="true">👑</span>
+          </div>
+          <p>Plan more with better organization</p>
+          <div class="desktop-upgrade-actions">
+            <button id="desktopUpgradeBtn" class="desktop-upgrade-primary" type="button">Upgrade</button>
+            <button id="desktopUpgradeLearnMoreBtn" class="desktop-upgrade-secondary" type="button" aria-expanded="false" aria-controls="desktopUpgradeDetails">Learn more</button>
+          </div>
+          <p id="desktopUpgradeDetails" class="desktop-upgrade-details" hidden>Mytinerary Pro is in development and is not available to purchase yet.</p>
+          <span id="desktopUpgradeStatus" class="desktop-upgrade-status" role="status" aria-live="polite"></span>
+        </aside>
+        <div class="itinerary-user-welcome" aria-label="Signed-in traveler">
+          <div class="itinerary-avatar-stack">
+            <button id="itineraryProfileBtn" class="itinerary-user-avatar" type="button" aria-label="Profile">
+              <img id="itineraryUserPhoto" alt="Your traveler avatar">
+              <span id="itineraryUserInitial" class="hidden">T</span>
+            </button>
+          </div>
+          <div>
+            <p id="itineraryWelcomeLabel">Welcome back,</p>
+            <strong id="itineraryWelcomeName">Traveler</strong>
+          </div>
+        </div>
+      </div>
     </nav>
+
+    <div id="desktopHelpModal" class="modal-overlay hidden">
+      <section class="desktop-help-modal modal-card card" role="dialog" aria-modal="true" aria-labelledby="desktopHelpTitle">
+        <div class="modal-header">
+          <div>
+            <p class="trip-access-kicker">MYTINERARY GUIDE</p>
+            <h2 id="desktopHelpTitle">Help &amp; navigation</h2>
+          </div>
+          <button id="closeDesktopHelpBtn" class="icon-btn" type="button" aria-label="Close help"><span class="cross-glyph" aria-hidden="true">&times;</span></button>
+        </div>
+        <p class="desktop-help-intro">Jump to a workspace or open Aitinerary for trip ideas and route help.</p>
+        <div class="desktop-help-links">
+          <button type="button" data-help-view="itinerary">Itinerary <span>Plan days and activities</span></button>
+          <button type="button" data-help-view="map">Trip Map <span>Explore places and routes</span></button>
+          <button type="button" data-help-view="wallet">Wallet <span>Track trip spending</span></button>
+          <button type="button" data-help-view="shopping">Cart <span>Manage trip shopping</span></button>
+          <button type="button" data-help-view="profile">Profile &amp; settings <span>Manage trips and preferences</span></button>
+          <button type="button" id="desktopHelpAI">Aitinerary <span>Ask for plans, ideas, or route help</span></button>
+        </div>
+      </section>
+    </div>
 
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
@@ -1248,13 +1483,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="js/security.js?v=20260910-1"></script>
   <script src="js/firebase-config.js?v=20260904-7"></script>
   <script src="js/firebase-sync.js?v=20260905-26"></script>
-  <script src="js/app.js?v=20260907-1"></script>
-  <script>window.lucide?.createIcons();</script>
+  <script src="js/app.js?v=20261016-15"></script>
+  <script type="module" src="js/morphicons-icons.js?v=20261005-10"></script>
+  <script type="module" src="js/aitinerary-atmosphere.js?v=20261016-5"></script>
 </body>
 </html>

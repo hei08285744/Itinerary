@@ -1,8 +1,9 @@
 const STORAGE_KEY = 'itinerary-app-data';
 const USER_PROFILE_KEY = 'mytinerary-user-profile';
+const USER_PROFILES_KEY = 'mytinerary-user-profiles';
 const OWNER_TRIPS_KEY = 'mytinerary-owner-trips';
 
-const TRAVELER_AVATARS = [
+const TRAVELER_PERSONALITIES = [
   { id: 'explorer', name: 'Explorer' },
   { id: 'foodie', name: 'Foodie' },
   { id: 'culture', name: 'Culture Seeker' },
@@ -26,24 +27,160 @@ const TRAVELER_AVATAR_ART = {
 
 function getDefaultAvatarId(name = '') {
   const hash = [...name].reduce((total, character) => total + character.charCodeAt(0), 0);
-  return TRAVELER_AVATARS[hash % TRAVELER_AVATARS.length].id;
+    return createDicebearAvatarId({
+    ...DICEBEAR_LORELEI_DEFAULTS,
+    seed: name && /^[a-zA-Z0-9_-]{1,40}$/.test(name) ? name : `Traveler-${hash}`,
+  });
+}
+
+const CUSTOM_AVATAR_PALETTES = {
+  background: ['#f9bd00', '#f1543f', '#10a58b', '#2875d7', '#973bc8', '#e6426c'],
+  skin: ['#f8d9bd', '#eebd98', '#d89a73', '#a96f54'],
+  hair: ['#171717', '#694433', '#c17d43', '#d6b85c', '#77849b', '#a35454'],
+};
+const CUSTOM_AVATAR_STARTERS = [
+  { name: 'Sunny', config: { background: '#f3c64f', skin: '#f8d9bd', hair: '#171717', style: 'curls', expression: 'smile', glasses: 'none' } },
+  { name: 'Bookish', config: { background: '#8ca9e8', skin: '#eebd98', hair: '#694433', style: 'bob', expression: 'neutral', glasses: 'round' } },
+  { name: 'Daydream', config: { background: '#c4a2d8', skin: '#d89a73', hair: '#171717', style: 'waves', expression: 'grin', glasses: 'none' } },
+  { name: 'Bold', config: { background: '#7dc8c0', skin: '#a96f54', hair: '#171717', style: 'crop', expression: 'smile', glasses: 'square' } },
+];
+const DICEBEAR_VARIANTS = {
+  hair: ['hat', ...Array.from({ length: 63 }, (_, index) => `variant${String(index + 1).padStart(2, '0')}`)],
+  mouth: Array.from({ length: 30 }, (_, index) => `variant${String(index + 1).padStart(2, '0')}`),
+  facialHair: ['off', 'on'],
+  glasses: ['none', ...Array.from({ length: 11 }, (_, index) => `variant${String(index + 1).padStart(2, '0')}`)],
+  accessory: ['none', 'hand', 'handPhone', 'ok', 'okLongArm', 'point', 'pointLongArm', 'waveLongArm', 'waveLongArms', 'waveOkLongArms', 'wavePointLongArms'],
+  clothes: Array.from({ length: 25 }, (_, index) => `variant${String(index + 1).padStart(2, '0')}`),
+  clothesGraphic: ['none', 'electric', 'galaxy', 'saturn'],
+};
+const DICEBEAR_HAIR_PICKER_VARIANTS = ['hat', ...DICEBEAR_VARIANTS.hair.slice(1, 32)];
+const DICEBEAR_OPTIONAL_FEATURES = [];
+const DICEBEAR_LORELEI_DEFAULTS = {
+  seed: 'Dara',
+  background: 'f3c64f',
+  hair: 'variant01',
+  mouth: 'variant01',
+  facialHair: 'off',
+  glasses: 'none',
+  accessory: 'none',
+  clothes: 'variant01',
+  clothesGraphic: 'none',
+};
+const CUSTOM_AVATAR_STYLES = {
+  curls: {
+    back: 'M22 48C13 43 17 31 26 27C27 14 41 13 48 18C57 10 71 17 73 26C85 31 83 45 77 51L73 72H27Z',
+    front: 'M22 39C18 24 30 16 39 20C45 11 56 15 59 20C69 15 79 25 76 39C67 34 65 30 61 26C53 33 39 34 30 28Z',
+  },
+  bob: {
+    back: 'M20 48C17 25 29 15 49 15C70 15 82 29 79 51L75 75Q50 88 25 75Z',
+    front: 'M21 41C17 24 30 15 48 16C67 14 81 28 77 43C69 38 65 31 61 27C51 35 38 36 26 31Z',
+  },
+  waves: {
+    back: 'M22 47C12 38 20 25 28 27C25 14 43 12 49 20C55 10 72 16 72 27C85 25 86 42 77 49L73 76Q50 87 27 76Z',
+    front: 'M22 41C16 28 26 17 38 20C43 12 56 15 60 22C70 17 80 27 77 41C68 36 66 31 61 27C53 35 38 35 27 31Z',
+  },
+  crop: {
+    back: 'M22 47C19 26 31 16 50 16C69 16 81 28 78 48L73 66H27Z',
+    front: 'M22 39C19 24 31 16 49 16C66 15 79 25 77 40C69 36 63 31 60 27C49 33 37 34 25 30Z',
+  },
+  long: {
+    back: 'M20 47C16 25 30 14 50 14C70 14 84 28 80 50L76 88H24Z',
+    front: 'M21 40C17 23 31 14 49 15C69 14 82 27 77 41C67 37 64 31 60 26C51 34 37 35 25 31Z',
+  },
+};
+
+function getCustomAvatarConfig(avatarId) {
+  if (typeof avatarId !== 'string' || !avatarId.startsWith('custom-avatar:')) return null;
+  try {
+    const config = JSON.parse(decodeURIComponent(avatarId.slice('custom-avatar:'.length)));
+    const isPaletteColor = (palette, value) => CUSTOM_AVATAR_PALETTES[palette].includes(value);
+    return {
+      background: isPaletteColor('background', config.background) ? config.background : CUSTOM_AVATAR_PALETTES.background[0],
+      skin: isPaletteColor('skin', config.skin) ? config.skin : CUSTOM_AVATAR_PALETTES.skin[0],
+      hair: isPaletteColor('hair', config.hair) ? config.hair : CUSTOM_AVATAR_PALETTES.hair[0],
+      style: Object.hasOwn(CUSTOM_AVATAR_STYLES, config.style) ? config.style : 'curls',
+      expression: ['smile', 'neutral', 'grin'].includes(config.expression) ? config.expression : 'smile',
+      glasses: ['none', 'round', 'square'].includes(config.glasses) ? config.glasses : 'none',
+    };
+  } catch (error) {
+    return null;
+  }
+}
+
+function createCustomAvatarId(config) {
+  return `custom-avatar:${encodeURIComponent(JSON.stringify(getCustomAvatarConfig(`custom-avatar:${encodeURIComponent(JSON.stringify(config))}`)))}`;
+}
+
+function createDicebearAvatarId(config) {
+  const normalized = getDicebearAvatarConfig(`dicebear-lorelei:${encodeURIComponent(JSON.stringify(config))}`)
+    || { ...DICEBEAR_LORELEI_DEFAULTS };
+  return `dicebear-lorelei:${encodeURIComponent(JSON.stringify(normalized))}`;
+}
+
+function getDicebearAvatarConfig(avatarId) {
+  if (typeof avatarId !== 'string' || !avatarId.startsWith('dicebear-lorelei:')) return null;
+  try {
+    const config = JSON.parse(decodeURIComponent(avatarId.slice('dicebear-lorelei:'.length)));
+    if (typeof config.seed !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(config.seed)) return null;
+    const backgrounds = CUSTOM_AVATAR_PALETTES.background.map((color) => color.slice(1));
+    const normalized = { ...DICEBEAR_LORELEI_DEFAULTS, ...config };
+    return {
+      seed: config.seed,
+      background: backgrounds.includes((config.background || '').toLowerCase())
+        ? config.background.toLowerCase()
+        : backgrounds[0],
+      ...Object.fromEntries(Object.entries(DICEBEAR_VARIANTS).map(([part, variants]) => [
+        part,
+        variants.includes(normalized[part]) ? normalized[part] : DICEBEAR_LORELEI_DEFAULTS[part],
+      ])),
+      ...Object.fromEntries(DICEBEAR_OPTIONAL_FEATURES.map((part) => [
+        part,
+        ['random', 'off', 'on'].includes(normalized[part]) ? normalized[part] : 'random',
+      ])),
+    };
+  } catch (error) {
+    return null;
+  }
 }
 
 function getTravelerAvatar(avatarId, name = '') {
-  return TRAVELER_AVATARS.find((avatar) => avatar.id === avatarId)
-    || TRAVELER_AVATARS.find((avatar) => avatar.id === getDefaultAvatarId(name));
+  if (getDicebearAvatarConfig(avatarId)) return { id: avatarId, name: 'Notionists avatar' };
+  return { id: getDefaultAvatarId(name), name: 'Notionists avatar' };
 }
 
 function getTravelerAvatarDataUri(avatarId, name = '') {
-  const avatar = getTravelerAvatar(avatarId, name);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="#050505"/>${TRAVELER_AVATAR_ART[avatar.id]}</svg>`;
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+  const dicebear = getDicebearAvatarConfig(avatarId);
+  if (dicebear) {
+    const params = new URLSearchParams({
+      seed: dicebear.seed,
+      backgroundColor: dicebear.background,
+      borderRadius: '50',
+      hairVariant: dicebear.hair,
+      mouthVariant: dicebear.mouth,
+      clothesVariant: dicebear.clothes,
+    });
+    params.set('beardProbability', dicebear.facialHair === 'on' ? '100' : '0');
+    params.set('glassesProbability', dicebear.glasses === 'none' ? '0' : '100');
+    if (dicebear.glasses !== 'none') params.set('glassesVariant', dicebear.glasses);
+    params.set('gestureProbability', dicebear.accessory === 'none' ? '0' : '100');
+    if (dicebear.accessory !== 'none') params.set('gestureVariant', dicebear.accessory);
+    params.set('clothesGraphicProbability', dicebear.clothesGraphic === 'none' ? '0' : '100');
+    if (dicebear.clothesGraphic !== 'none') params.set('clothesGraphicVariant', dicebear.clothesGraphic);
+    return `https://api.dicebear.com/10.x/notionists/svg?${params.toString()}`;
+  }
+  return getTravelerAvatarDataUri(getDefaultAvatarId(name));
+}
+
+function setTravelerAvatarImage(image, avatarId, name = '') {
+  image.src = getTravelerAvatarDataUri(avatarId, name);
 }
 
 // Fixed Google Maps API key (restrict it to your domain via HTTP referrer restrictions in Google Cloud Console).
 const GOOGLE_MAPS_API_KEY = window.FIREBASE_CONFIG?.apiKey || '';
 
 const state = loadState();
+if (!Array.isArray(state.packingItems)) state.packingItems = [];
+if (!Array.isArray(state.packingGuidance)) state.packingGuidance = [];
 const userProfile = loadUserProfile();
 const tripOwnership = loadTripOwnership();
 const ownedTripIds = tripOwnership.tripIds;
@@ -60,12 +197,16 @@ let currentDestinationTimeZone = '';
 let collaborationStarted = false;
 let applyingRemoteState = false;
 let cloudSaveTimer = null;
+let localSaveRevision = 0;
+let syncedSaveRevision = 0;
+let saveRevisionTripId = '';
 let aiPlansRemaining = null;
 let aiPlansUnlimited = false;
 let pendingAIRoutePreview = null;
 let pendingAICreatePreview = null;
 let pendingAIActivitySuggestions = null;
 let pendingAIReferencePlaceList = null;
+let activeAIHistoryPreviewId = '';
 let aiReferencePlaces = [];
 let tripPinTargetId = '';
 let activeAccessMembers = {};
@@ -92,13 +233,21 @@ const aitineraryAssistantDock = document.getElementById('aitineraryAssistantDock
 const hideAitineraryBtn = document.getElementById('hideAitineraryBtn');
 const showAitineraryBtn = document.getElementById('showAitineraryBtn');
 const aiPlannerModal = document.getElementById('aiPlannerModal');
+const aiPlannerWorkspace = document.getElementById('aitineraryWorkspace');
+const aiPlannerPanel = aiPlannerModal.querySelector('.ai-planner-modal');
 const aiPlannerForm = document.getElementById('aiPlannerForm');
+const aiPlannerContext = document.querySelector('.ai-planner-context');
 const closeAIPlannerBtn = document.getElementById('closeAIPlannerBtn');
 const generateAIPlanBtn = document.getElementById('generateAIPlanBtn');
 const aiPlannerDestination = document.getElementById('aiPlannerDestination');
 const aiPlannerStartDate = document.getElementById('aiPlannerStartDate');
 const aiPlannerEndDate = document.getElementById('aiPlannerEndDate');
 const aiPlannerPreferences = document.getElementById('aiPlannerPreferences');
+function resizeAIPlannerPreferences() {
+  aiPlannerPreferences.style.height = 'auto';
+  aiPlannerPreferences.style.height = `${Math.min(aiPlannerPreferences.scrollHeight, 132)}px`;
+}
+aiPlannerPreferences.addEventListener('input', resizeAIPlannerPreferences);
 const aiPlacesFileInput = document.getElementById('aiPlacesFileInput');
 const aiPlacesFileSummary = document.getElementById('aiPlacesFileSummary');
 const aiPlacesFileName = document.getElementById('aiPlacesFileName');
@@ -173,10 +322,15 @@ const expenseTotalLabel = document.getElementById('expenseTotalLabel');
 const expenseTotalAmount = document.getElementById('expenseTotalAmount');
 const expenseTotalConverted = document.getElementById('expenseTotalConverted');
 const settlementLog = document.getElementById('settlementLog');
+const walletPaymentActivity = document.getElementById('walletPaymentActivity');
+const walletPaymentActivityTitle = document.getElementById('walletPaymentActivityTitle');
+const walletPaymentPrevBtn = document.getElementById('walletPaymentPrevBtn');
+const walletPaymentNextBtn = document.getElementById('walletPaymentNextBtn');
 const addExpenseBtn = document.getElementById('addExpenseBtn');
 const expenseModalOverlay = document.getElementById('expenseModalOverlay');
 const closeExpenseModalBtn = document.getElementById('closeExpenseModalBtn');
 const expenseForm = document.getElementById('expenseForm');
+const removeExpenseBtn = document.getElementById('removeExpenseBtn');
 // Receipt upload/scan elements removed per request
 let receiptScanStatus = document.getElementById('receiptScanStatus');
 const billMemberInput = document.getElementById('billMember');
@@ -267,15 +421,25 @@ const savedRoutePanel = document.getElementById('savedRoutePanel');
 const savedRoutePlatform = document.getElementById('savedRoutePlatform');
 const spotASelect = document.getElementById('spotASelect');
 const spotBSelect = document.getElementById('spotBSelect');
+const spotAChoice = document.getElementById('spotAChoice');
+const spotBChoice = document.getElementById('spotBChoice');
+const spotAChoiceName = document.getElementById('spotAChoiceName');
+const spotBChoiceName = document.getElementById('spotBChoiceName');
+const spotASuggestions = document.getElementById('spotASuggestions');
+const spotBSuggestions = document.getElementById('spotBSuggestions');
 const spotRouteStatus = document.getElementById('spotRouteStatus');
 const spotRouteResult = document.getElementById('spotRouteResult');
 const spotFareGrid = document.getElementById('spotFareGrid');
 const saveSuggestedRouteBtn = document.getElementById('saveSuggestedRouteBtn');
 const routeSheetHandle = document.getElementById('routeSheetHandle');
+const routePlanningPanel = document.getElementById('routePlanningPanel');
+const routePlanningList = document.getElementById('routePlanningList');
+const mapRequestRouteBtn = document.getElementById('mapRequestRouteBtn');
 
 const topBarTripName = document.getElementById('topBarTripName');
 const topBarDestination = document.getElementById('topBarDestination');
 const topBarBonVoyage = document.getElementById('topBarBonVoyage');
+const itineraryBannerDestination = document.getElementById('itineraryBannerDestination');
 const settingsBtn = document.getElementById('settingsBtn');
 const itineraryProfileBtn = document.getElementById('itineraryProfileBtn');
 const itineraryUserPhoto = document.getElementById('itineraryUserPhoto');
@@ -284,13 +448,42 @@ const tripMemberStrip = document.getElementById('tripMemberStrip');
 const tripMemberAvatars = document.getElementById('tripMemberAvatars');
 const itineraryWelcomeLabel = document.getElementById('itineraryWelcomeLabel');
 const itineraryWelcomeName = document.getElementById('itineraryWelcomeName');
+const itineraryUserWelcome = document.querySelector('.itinerary-user-welcome');
+const desktopNavBottom = document.querySelector('.desktop-nav-bottom');
+const mobileTravelerWelcomeSlot = document.getElementById('mobileTravelerWelcomeSlot');
 const closeSettingsBtn = document.getElementById('closeSettingsBtn');
 const tripSettings = document.getElementById('tripSettings');
 const dayStrip = document.getElementById('dayStrip');
+const scheduleConflictAlerts = document.getElementById('scheduleConflictAlerts');
 const appViews = document.querySelectorAll('[data-app-view]');
 const appTabs = document.querySelectorAll('[data-app-tab]');
 const appTabBar = document.querySelector('.app-tab-bar');
 const appTabIndicator = document.querySelector('.app-tab-indicator');
+const desktopTabSearchInput = document.getElementById('desktopTabSearchInput');
+const desktopTabSearchResults = document.getElementById('desktopTabSearchResults');
+const desktopHelpBtn = document.getElementById('desktopHelpBtn');
+const desktopSettingsBtn = document.getElementById('desktopSettingsBtn');
+const desktopHelpModal = document.getElementById('desktopHelpModal');
+const closeDesktopHelpBtn = document.getElementById('closeDesktopHelpBtn');
+const desktopHelpAI = document.getElementById('desktopHelpAI');
+const desktopAccountBtn = document.getElementById('desktopAccountBtn');
+const desktopAccountLabel = document.getElementById('desktopAccountLabel');
+const desktopUpgradeBtn = document.getElementById('desktopUpgradeBtn');
+const desktopUpgradeLearnMoreBtn = document.getElementById('desktopUpgradeLearnMoreBtn');
+const desktopUpgradeDetails = document.getElementById('desktopUpgradeDetails');
+const desktopUpgradeStatus = document.getElementById('desktopUpgradeStatus');
+
+function placeTravelerWelcomeForViewport() {
+  if (!itineraryUserWelcome || !desktopNavBottom || !mobileTravelerWelcomeSlot) return;
+  const target = window.matchMedia('(min-width: 960px)').matches
+    ? desktopNavBottom
+    : mobileTravelerWelcomeSlot;
+  if (itineraryUserWelcome.parentElement !== target) target.appendChild(itineraryUserWelcome);
+}
+
+placeTravelerWelcomeForViewport();
+window.matchMedia('(min-width: 960px)').addEventListener('change', placeTravelerWelcomeForViewport);
+window.addEventListener('resize', placeTravelerWelcomeForViewport, { passive: true });
 const profileTripName = document.getElementById('profileTripName');
 const profileTicket = document.querySelector('.profile-identity');
 const profileTicketFruit = document.querySelector('.profile-ticket-blueberries');
@@ -325,14 +518,25 @@ const targetCurrencySelect = document.getElementById('targetCurrencySelect');
 const cityPeriods = document.getElementById('cityPeriods');
 const addCityBtn = document.getElementById('addCityBtn');
 const profileImportItineraryInput = document.getElementById('profileImportItineraryInput');
-const profileExportItineraryBtn = document.getElementById('profileExportItineraryBtn');
+const itineraryDownloadTripBtn = document.getElementById('itineraryDownloadTripBtn');
+const itineraryShareTripBtn = document.getElementById('itineraryShareTripBtn');
+const itineraryTripActions = document.getElementById('itineraryTripActions');
+const itineraryTripActionsToggle = document.getElementById('itineraryTripActionsToggle');
 const newTripBtn = document.getElementById('newTripBtn');
 const profileTripLibrary = document.getElementById('profileTripLibrary');
+const tripRemoveDialog = document.getElementById('tripRemoveDialog');
+const tripRemoveTitle = document.getElementById('tripRemoveTitle');
+const tripRemoveMessage = document.getElementById('tripRemoveMessage');
+const tripRemoveSlider = document.getElementById('tripRemoveSlider');
+const tripRemoveSliderThumb = document.getElementById('tripRemoveSliderThumb');
+const tripRemoveSliderFill = document.getElementById('tripRemoveSliderFill');
+const tripRemoveSliderLabel = document.getElementById('tripRemoveSliderLabel');
+const tripRemoveStatus = document.getElementById('tripRemoveStatus');
+const cancelTripRemove = document.getElementById('cancelTripRemove');
 const collaborationStatus = document.getElementById('collaborationStatus');
 const collaborationStatusText = document.getElementById('collaborationStatusText');
 const shareTripBtn = document.getElementById('shareTripBtn');
 const shareTripBtnText = document.getElementById('shareTripBtnText');
-const profileShareTripBtn = document.getElementById('profileShareTripBtn');
 const tripPrivacySettings = document.getElementById('tripPrivacySettings');
 const tripPinEnabledInput = document.getElementById('tripPinEnabled');
 const tripOwnerPinField = document.getElementById('tripOwnerPinField');
@@ -374,6 +578,19 @@ const shoppingHaulTotal = document.getElementById('shoppingHaulTotal');
 const shoppingHaulDone = document.getElementById('shoppingHaulDone');
 const shoppingHaulRemaining = document.getElementById('shoppingHaulRemaining');
 const shoppingHaulPercent = document.getElementById('shoppingHaulPercent');
+const packingAssistantForm = document.getElementById('packingAssistantForm');
+const packingDestinationInput = document.getElementById('packingDestination');
+const packingPassportCountryInput = document.getElementById('packingPassportCountry');
+const packingRequestInput = document.getElementById('packingRequest');
+const generatePackingListBtn = document.getElementById('generatePackingListBtn');
+const packingAssistantStatus = document.getElementById('packingAssistantStatus');
+const packingGuidance = document.getElementById('packingGuidance');
+const packingChecklist = document.getElementById('packingChecklist');
+const packingProgressCount = document.getElementById('packingProgressCount');
+const packingProgress = document.querySelector('.packing-progress');
+const packingProgressFill = document.getElementById('packingProgressFill');
+const packingItemForm = document.getElementById('packingItemForm');
+const packingNewItemInput = document.getElementById('packingNewItem');
 let editingShoppingItem = null;
 let editingShoppingActivity = null;
 let shoppingProductLookupId = 0;
@@ -399,36 +616,87 @@ const profileGoogleLoginBtn = document.getElementById('profileGoogleLoginBtn');
 const profileLogoutBtn = document.getElementById('profileLogoutBtn');
 const profileAccountError = document.getElementById('profileAccountError');
 const userProfileForm = document.getElementById('userProfileForm');
+const profileSetupWizard = document.getElementById('profileSetupWizard');
+const profileSetupForm = document.getElementById('profileSetupForm');
+const profileSetupNameInput = document.getElementById('profileSetupNameInput');
+const profileSetupAvatarGrid = document.getElementById('profileSetupAvatarGrid');
+const profileSetupAvatarPreview = document.getElementById('profileSetupAvatarPreview');
+const profileSetupPersonalityStep = document.getElementById('profileSetupPersonalityStep');
+const profileSetupAvatarSubtitle = document.getElementById('profileSetupAvatarSubtitle');
+const profileSetupHabitsStep = document.getElementById('profileSetupHabitsStep');
+const profileSetupCompleteStep = document.getElementById('profileSetupCompleteStep');
 const userProfileTitle = document.getElementById('userProfileTitle');
+const userProfileDescription = document.getElementById('userProfileDescription');
 const userNameInput = document.getElementById('userNameInput');
 const travelerAvatarGrid = document.getElementById('travelerAvatarGrid');
+const profileSetupProgress = document.getElementById('profileSetupProgress');
+const profileSetupStepLabel = document.getElementById('profileSetupStepLabel');
+const profileSetupProgressFill = document.getElementById('profileSetupProgressFill');
+const profileSetupNameStep = document.getElementById('profileSetupNameStep');
+const profileSetupBackBtn = document.getElementById('profileSetupBackBtn');
+const profileSetupNextBtn = document.getElementById('profileSetupNextBtn');
 const userProfileError = document.getElementById('userProfileError');
-const closeUserProfileBtn = document.getElementById('closeUserProfileBtn');
-// New profile settings elements (font, language, currency)
-const userProfileLanguageSelect = document.getElementById('userProfileLanguageSelect');
-const userProfileCurrencySelect = document.getElementById('userProfileCurrencySelect');
 const profileFontOptions = document.getElementById('profileFontOptions');
+const conflictResolutionToggle = document.getElementById('conflictResolutionToggle');
 let selectedProfileAvatarId = userProfile.avatarId;
+let selectedTravelerPersonality = userProfile.travelerPersonality;
+let profileSetupStep = 1;
 
 const TRANSLATIONS = {
   en: {
+    removingTrip: 'Removing trip…',
+    removeTripTitle: 'Remove this trip?',
+    removeTripOwnedMessage: 'Are you sure you want to remove “{name}”? This permanently deletes the trip and removes access for everyone.',
+    removeTripSharedMessage: 'Are you sure you want to remove “{name}” from your list? You will leave this shared trip.',
+    slideToDeleteTrip: 'Slide to delete',
+    slideToLeaveTrip: 'Slide to leave',
+    cancel: 'Cancel',
+    tripRemoveError: 'Could not remove this trip. Please try again.',
     tripDetails: 'Trip Details', tripName: 'Trip Name', destination: 'Destination', theme: 'Theme', settings: 'Settings', language: 'Language', targetCurrency: 'Target currency',
+    travelerProfile: 'Traveler profile', travelerProfileHint: 'Design your avatar and choose the traveler personality that feels most like you.', travelerPersonality: 'Traveler personality', yourName: 'Your name', saveProfile: 'Save profile', selectFont: 'Select font', conflictResolutionAssistance: 'Conflict-resolution assistance',
     startDate: 'Start Date', endDate: 'End Date', saveClose: 'Save & Close', today: 'TODAY',
-    addItem: 'Add Item', aiPlan: 'Aitinerary', clearDay: 'Clear Day', tripMap: 'Trip Map', route: 'Route', suggestedRoute: 'Suggested route · Google Maps', bestTravelMode: 'Best travel mode', spotA: 'Spot A', spotB: 'Spot B', saveRoute: 'Save route', savedRoutes: 'Saved routes',
-    travelMode: 'Travel Mode', driving: 'Driving', automobile: 'Car', walking: 'Walk', bicycling: 'Bicycle', transit: 'Transit', mapPlatform: 'Map platform',
-    itinerary: 'Itinerary', profile: 'Profile', tripProfile: 'Trip profile', editTrip: 'Edit trip', tripFiles: 'Trip Files', tripFilesHint: 'Load another saved itinerary to replace this trip.', loadAnotherTrip: 'Load another trip', trips: 'Trips', currentTrip: 'Current trip', removeSavedTrip: 'Remove saved trip', removeSavedTripConfirm: 'Remove this saved trip?', days: 'Days', items: 'Items', wallet: 'Wallet', tripBudget: 'Trip budget', totalSpent: 'Total spent', budgetLeft: 'Budget left', currencyExchange: 'Currency Exchange', bills: 'Bills', billsRateNote: 'Credit card amounts apply your entered markup over the European Central Bank (ECB) reference rate.', addExpense: '+ Add Expense',
+    addItem: 'Add Item', aiPlan: 'Aitinerary', clearDay: 'Clear Day', tripMap: 'Map', route: 'Route', suggestedRoute: 'Suggested route · Google Maps', suggestedRouteCard: 'Suggested route', bestTravelMode: 'Best travel mode', spotA: 'Spot A', spotB: 'Spot B', saveRoute: 'Save route', savedRoutes: 'Saved routes',
+    addItem: 'Add Item', aiPlan: 'Aitinerary', clearDay: 'Clear Day', tripMap: 'Map', route: 'Route', suggestedRoute: 'Suggested route · Google Maps', suggestedRouteCard: 'Suggested route', bestTravelMode: 'Best travel mode', spotA: 'Spot A', spotB: 'Spot B', saveRoute: 'Save route', savedRoutes: 'Saved routes', routePlanning: 'Route planning',
+    travelMode: 'Travel Mode', driving: 'Driving', automobile: 'Car', walking: 'Walk', bicycling: 'Bicycle', transit: 'Transit', mapPlatform: 'Map platform', routeDirections: 'Route details', followRouteOnMap: 'Follow the suggested route on the map',
+    publicTransportRoute: 'Public transport route', suggestedTransitRoute: 'Suggested public transport route', rideCount: '{count} rides', rideCountSingular: '{count} ride', transferCount: '{count} transfers', transferCountSingular: '{count} transfer', scheduledNotLive: 'Scheduled times · not live arrivals', liveArrivalFeed: 'Live arrival feed', totalTime: 'Total time', fareUnavailable: 'Not provided',
+    stopCount: '{count} stops', stopCountSingular: '{count} stop', board: 'Board', getOff: 'Get off', showStops: 'Show stops', hideStops: 'Hide stops', nextDeparture: 'Next', showStationOnMap: 'Show station on map', departureInMinutes: 'Departs in {minutes} min', scheduledDepartureReached: 'Scheduled departure time reached',
+    routeUnavailable: 'The map provider did not return a verified service. Check live bus or rail directions in {provider}.', viewProvider: 'View in {provider}', to: 'to',
+    transitEstimateUnavailable: 'Live transit details unavailable; showing an estimate.', noVerifiedTransit: 'No verified public transport service', checkNaverTransit: 'Check live service in Naver Maps',
+    distance: 'Distance', eta: 'ETA', fare: 'Fare', bus: 'Bus', subway: 'Subway', train: 'Train', tram: 'Tram', lightRail: 'Light rail', ferry: 'Ferry', cableCar: 'Cable car',
+    platform: 'Platform', stationEntrance: 'Station entrance', stationExit: 'Station exit', nearestCar: 'Best car position', detailsNotProvided: 'Not provided by the route provider; follow station signs.', resetMapNorth: 'Reset map north',
+    hideSpotSelectors: 'Hide route stops', showSpotSelectors: 'Show route stops',
+    itinerary: 'Itinerary', profile: 'Profile', cart: 'Cart', packingTab: 'Trip prep', tripProfile: 'Trip profile', editTrip: 'Edit trip', tripFiles: 'Trip Files', tripFilesHint: 'Load another saved itinerary to replace this trip.', loadAnotherTrip: 'Load another trip', trips: 'Trips', currentTrip: 'Current trip', removeSavedTrip: 'Remove saved trip', removeSavedTripConfirm: 'Remove this saved trip?', days: 'Days', items: 'Items', wallet: 'Wallet', tripBudget: 'Trip budget', totalSpent: 'Total spent', budgetLeft: 'Budget left', currencyExchange: 'Currency Exchange', bills: 'Bills', billsRateNote: 'Credit card amounts apply your entered markup over the European Central Bank (ECB) reference rate.', addExpense: '+ Add Expense',
     multipleCities: 'Multiple cities', addCity: '+ Add city', city: 'City', remove: 'Remove', editItem: 'Edit Item', saveItem: 'Save Item',
     members: 'Trip members', addMember: '+ Add', memberPlaceholder: 'e.g. Alex', shoppingHaul: 'Shopping Haul', shoppingHaulKicker: 'Shopping haul', shoppingHaulHint: 'Keep every shopping target in one place.', targetItems: 'Target items',
+    packingKicker: 'TRIP PREP', packingTitle: 'Packing list', packingHint: 'Build a checklist that fits your destination and trip.', packingDestination: 'Destination', packingDestinationPlaceholder: 'Where are you going?', packingPassportCountry: 'Passport country', packingVisaHint: '(for visa guidance)', packingPassportPlaceholder: 'e.g. Canada', packingAsk: 'Ask', packingRequestPlaceholder: 'Ask for a packing list, local essentials, weather gear…', packingGenerate: 'Ask Aitinerary for packing suggestions', packingChecklist: 'Your checklist', packingChecklistHint: 'Check items as you pack', packingAddLabel: 'Add an item to your packing list', packingAddPlaceholder: 'Add your own item…', packingAddButton: 'Add item', packingDisclaimer: 'Visa, entry, and electrical advice can change. Confirm requirements for your passport with official sources before you travel.',
     exportItinerary: 'Download trip', importItinerary: 'Load itinerary', newTrip: 'New trip', sharedTrip: 'Shared trip', shareTrip: 'Share trip',
   },
   zh: {
+    removingTrip: '正在移除行程…',
+    removeTripTitle: '要移除此行程嗎？',
+    removeTripOwnedMessage: '確定要移除「{name}」嗎？此操作會永久刪除行程，並撤銷所有人的存取權。',
+    removeTripSharedMessage: '確定要將「{name}」從清單移除嗎？你將離開此共享行程。',
+    slideToDeleteTrip: '滑動以刪除',
+    slideToLeaveTrip: '滑動以離開',
+    cancel: '取消',
+    tripRemoveError: '目前無法移除此行程，請再試一次。',
     tripDetails: '行程詳情', tripName: '行程名稱', destination: '目的地', theme: '主題', settings: '設定', language: '語言', targetCurrency: '目標貨幣',
+    travelerProfile: '旅人個人檔案', travelerProfileHint: '設計你的頭像，並選擇最符合你的旅人性格。', travelerPersonality: '旅人性格', yourName: '你的姓名', saveProfile: '儲存個人檔案', selectFont: '選擇字體', conflictResolutionAssistance: '行程衝突協助',
     startDate: '開始日期', endDate: '結束日期', saveClose: '儲存並關閉', today: '今天',
-    addItem: '新增項目', aiPlan: 'Aitinerary', clearDay: '清除當天', tripMap: '行程地圖', route: '路線', suggestedRoute: '建議路線 · Google 地圖', bestTravelMode: '最佳交通方式', spotA: '地點 A', spotB: '地點 B', saveRoute: '儲存路線', savedRoutes: '已儲存路線',
-    travelMode: '交通方式', driving: '開車', automobile: '汽車', walking: '步行', bicycling: '自行車', transit: '大眾運輸', mapPlatform: '地圖平台',
-    itinerary: '行程', profile: '個人檔案', tripProfile: '行程檔案', editTrip: '編輯行程', tripFiles: '行程檔案', tripFilesHint: '載入另一個已儲存的行程以取代目前行程。', loadAnotherTrip: '載入其他行程', trips: '行程', currentTrip: '目前行程', removeSavedTrip: '移除已儲存行程', removeSavedTripConfirm: '要移除這個已儲存行程嗎？', days: '天', items: '項目', wallet: '錢包', tripBudget: '旅程預算', totalSpent: '已支出', budgetLeft: '剩餘預算', currencyExchange: '貨幣兌換', bills: '帳單', billsRateNote: '信用卡金額會在歐洲央行（ECB）參考匯率上，加計你輸入的加成％。', addExpense: '+ 新增支出',
+    addItem: '新增項目', aiPlan: 'Aitinerary', clearDay: '清除當天', tripMap: '地圖', route: '路線', suggestedRoute: '建議路線 · Google 地圖', suggestedRouteCard: '建議路線', bestTravelMode: '最佳交通方式', spotA: '地點 A', spotB: '地點 B', saveRoute: '儲存路線', savedRoutes: '已儲存路線',
+    addItem: '新增項目', aiPlan: 'Aitinerary', clearDay: '清除當天', tripMap: '地圖', route: '路線', suggestedRoute: '建議路線 · Google 地圖', suggestedRouteCard: '建議路線', bestTravelMode: '最佳交通方式', spotA: '地點 A', spotB: '地點 B', saveRoute: '儲存路線', savedRoutes: '已儲存路線', routePlanning: '路線規劃',
+    travelMode: '交通方式', driving: '開車', automobile: '汽車', walking: '步行', bicycling: '自行車', transit: '大眾運輸', mapPlatform: '地圖平台', routeDirections: '路線詳情', followRouteOnMap: '請依照地圖上的建議路線行駛',
+    publicTransportRoute: '大眾運輸路線', suggestedTransitRoute: '建議大眾運輸路線', rideCount: '{count} 段車程', transferCount: '{count} 次轉乘', transferCountSingular: '{count} 次轉乘', scheduledNotLive: '班次時間 · 非即時到站', liveArrivalFeed: '即時到站資訊', totalTime: '總時間', fareUnavailable: '未提供',
+    stopCount: '{count} 站', stopCountSingular: '{count} 站', board: '上車', getOff: '下車', showStops: '顯示沿途車站', hideStops: '隱藏沿途車站', nextDeparture: '即將', showStationOnMap: '在地圖上顯示車站', departureInMinutes: '{minutes} 分鐘後發車', scheduledDepartureReached: '已到預定發車時間',
+    routeUnavailable: '地圖服務未提供可驗證的班次，請在 {provider} 查看即時公車或鐵路路線。', viewProvider: '在 {provider} 查看', to: '至',
+    transitEstimateUnavailable: '無法取得即時大眾運輸資訊，以下為估算路線。', noVerifiedTransit: '沒有可驗證的大眾運輸班次', checkNaverTransit: '請在 Naver Maps 查看即時班次',
+    distance: '距離', eta: '預計時間', fare: '車資', bus: '公車', subway: '地鐵', train: '火車', tram: '路面電車', lightRail: '輕軌', ferry: '渡輪', cableCar: '纜車',
+    platform: '月台', stationEntrance: '車站入口', stationExit: '車站出口', nearestCar: '建議車廂位置', detailsNotProvided: '路線服務未提供此資訊，請依照車站指示。', resetMapNorth: '將地圖恢復朝北',
+    hideSpotSelectors: '隱藏路線地點', showSpotSelectors: '顯示路線地點',
+    itinerary: '行程', profile: '個人檔案', cart: '購物車', packingTab: '旅程準備', tripProfile: '行程檔案', editTrip: '編輯行程', tripFiles: '行程檔案', tripFilesHint: '載入另一個已儲存的行程以取代目前行程。', loadAnotherTrip: '載入其他行程', trips: '行程', currentTrip: '目前行程', removeSavedTrip: '移除已儲存行程', removeSavedTripConfirm: '要移除這個已儲存行程嗎？', days: '天', items: '項目', wallet: '錢包', tripBudget: '旅程預算', totalSpent: '已支出', budgetLeft: '剩餘預算', currencyExchange: '貨幣兌換', bills: '帳單', billsRateNote: '信用卡金額會在歐洲央行（ECB）參考匯率上，加計你輸入的加成％。', addExpense: '+ 新增支出',
     multipleCities: '多城市行程', addCity: '+ 新增城市', city: '城市', remove: '移除', editItem: '編輯項目', saveItem: '儲存項目',
     members: '同行成員', addMember: '+ 新增', memberPlaceholder: '例如：小明', shoppingHaul: '購物清單', shoppingHaulKicker: '購物整理', shoppingHaulHint: '把所有想買的商品集中在這裡。', targetItems: '目標商品',
+    packingKicker: '出發準備', packingTitle: '行李清單', packingHint: '依照目的地和旅程建立專屬清單。', packingDestination: '目的地', packingDestinationPlaceholder: '你要去哪裡？', packingPassportCountry: '護照簽發國家／地區', packingVisaHint: '（提供簽證參考）', packingPassportPlaceholder: '例如：加拿大', packingAsk: '詢問', packingRequestPlaceholder: '詢問行李清單、當地必需品或天氣裝備…', packingGenerate: '詢問 Aitinerary 行李建議', packingChecklist: '你的清單', packingChecklistHint: '打包時勾選已完成項目', packingAddLabel: '新增行李清單項目', packingAddPlaceholder: '新增自訂項目…', packingAddButton: '新增項目', packingDisclaimer: '簽證、入境和電器資訊可能變動。出發前請向官方來源確認符合護照身分的最新規定。',
     exportItinerary: '下載行程', importItinerary: '載入行程', newTrip: '新行程', sharedTrip: '共享行程', shareTrip: '分享行程',
   },
 };
@@ -437,9 +705,170 @@ function t(key) {
   return TRANSLATIONS[state.language || 'en'][key] || TRANSLATIONS.en[key] || key;
 }
 
+function transitText(key, values = {}) {
+  return t(key).replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
+}
+
+function localizeTransitVehicle(vehicle = '') {
+  const normalized = String(vehicle).trim().toLowerCase();
+  const koreanKeys = {
+    '버스': 'bus',
+    '시내버스': 'bus',
+    '간선버스': 'bus',
+    '지선버스': 'bus',
+    '광역버스': 'bus',
+    '마을버스': 'bus',
+    '지하철': 'subway',
+    '도시철도': 'subway',
+    '전철': 'subway',
+    '기차': 'train',
+    '열차': 'train',
+    '철도': 'train',
+    '트램': 'tram',
+    '노면전차': 'tram',
+    '경전철': 'lightRail',
+    '페리': 'ferry',
+    '여객선': 'ferry',
+    '케이블카': 'cableCar',
+  };
+  if (koreanKeys[normalized]) return t(koreanKeys[normalized]);
+  const keys = {
+    bus: 'bus',
+    subway: 'subway',
+    metro: 'subway',
+    train: 'train',
+    rail: 'train',
+    tram: 'tram',
+    'light rail': 'lightRail',
+    light_rail: 'lightRail',
+    metro_rail: 'lightRail',
+    heavy_rail: 'train',
+    commuter_train: 'train',
+    ferry: 'ferry',
+    'cable car': 'cableCar',
+  };
+  return keys[normalized] ? t(keys[normalized]) : (vehicle || t('transit'));
+}
+
+function isRailTransitVehicle(vehicle = '') {
+  return /subway|metro|train|rail|tram|지하철|도시철도|전철|기차|열차|철도|트램|노면전차|경전철/i.test(String(vehicle));
+}
+
+function localizeTransitRailText(value = '') {
+  let text = String(value).trim();
+  const eungamName = state.language === 'zh' ? '鷹岩' : 'Eungam';
+  text = text
+    .replace(/응암\s*(?:방면|방향)/g, state.language === 'zh' ? '鷹岩站' : 'Eungam Station')
+    .replace(/응암역?/g, state.language === 'zh' ? '鷹岩站' : 'Eungam Station');
+  if (text === '응암') text = eungamName;
+  const knownLines = state.language === 'zh'
+    ? [
+        ['수인분당선', '水仁盆唐線'],
+        ['경의중앙선', '京義中央線'],
+        ['신분당선', '新盆唐線'],
+        ['공항철도', '機場鐵道'],
+        ['경춘선', '京春線'],
+        ['분당선', '盆唐線'],
+        ['우이신설선', '牛耳新設線'],
+        ['의정부경전철', '議政府輕電鐵'],
+        ['용인경전철', '龍仁輕電鐵'],
+        ['외선순환', '外線循環'],
+        ['내선순환', '內線循環'],
+        ['방향', '方向'],
+        ['방면', '方向'],
+      ]
+    : [
+        ['수인분당선', 'Suin-Bundang Line'],
+        ['경의중앙선', 'Gyeongui-Jungang Line'],
+        ['신분당선', 'Shinbundang Line'],
+        ['공항철도', 'Airport Railroad'],
+        ['경춘선', 'Gyeongchun Line'],
+        ['분당선', 'Bundang Line'],
+        ['우이신설선', 'Ui-Sinseol Line'],
+        ['의정부경전철', 'Uijeongbu Light Rail'],
+        ['용인경전철', 'Yongin EverLine'],
+        ['외선순환', 'counterclockwise circulation'],
+        ['내선순환', 'clockwise circulation'],
+        ['방향', 'direction'],
+        ['방면', 'direction'],
+      ];
+  const localized = knownLines.reduce((result, [source, translated]) => result.replaceAll(source, translated), text)
+    .replace(/([0-9]+)호선/g, state.language === 'zh' ? '$1號線' : 'Line $1');
+  return localized
+    .replace(/버스정류장|정류장/g, state.language === 'zh' ? '公車站' : ' bus stop')
+    .replace(/출구/g, state.language === 'zh' ? '號出口' : ' Exit')
+    .replace(/역/g, state.language === 'zh' ? '站' : ' Station')
+    .replace(/버스/g, state.language === 'zh' ? '公車' : 'Bus');
+}
+
+function formatTransitAccessValue(value) {
+  if (!value) return '';
+  if (typeof value === 'string' || typeof value === 'number') return String(value);
+  return value.name || value.text || value.displayName || value.number || '';
+}
+
+function formatTransitFare(value) {
+  if (!value) return '';
+  if (typeof value === 'string') return value;
+  if (value.text || value.displayName) return value.text || value.displayName;
+  if (!value.currencyCode || (value.units == null && value.nanos == null)) return '';
+  const amount = Number(value.units || 0) + Number(value.nanos || 0) / 1e9;
+  try {
+    return new Intl.NumberFormat(state.language === 'zh' ? 'zh-TW' : 'en', {
+      style: 'currency',
+      currency: value.currencyCode,
+    }).format(amount);
+  } catch {
+    return `${amount} ${value.currencyCode}`;
+  }
+}
+
+function formatTransitMinutes(durationText = '') {
+  const text = String(durationText);
+  const hours = Number(text.match(/(\d+)\s*h/i)?.[1]) || 0;
+  const minutes = Number(text.match(/(\d+)\s*m/i)?.[1]) || 0;
+  const totalMinutes = hours * 60 + minutes;
+  if (totalMinutes) return state.language === 'zh' ? `${totalMinutes} 分鐘` : `${totalMinutes} minutes`;
+  return text;
+}
+
+function resetMapNorth() {
+  if (!map) return;
+  if (isLeafletMapProvider() && window.L) {
+    const routeBounds = mapViewMode === 'route' && typeof suggestedPolyline?.getBounds === 'function'
+      ? suggestedPolyline.getBounds()
+      : null;
+    if (routeBounds?.isValid()) {
+      map.fitBounds(routeBounds, { padding: [60, 60], animate: true });
+      return;
+    }
+    const markerPoints = markers.map((marker) => marker.getLatLng?.()).filter(Boolean);
+    if (markerPoints.length) {
+      map.fitBounds(L.latLngBounds(markerPoints), { padding: [48, 48], animate: true });
+      return;
+    }
+    map.setView(map.getCenter(), map.getZoom(), { animate: true });
+    return;
+  }
+  if (activeMapProvider === 'google') map.setHeading(0);
+}
+
 function applyTranslations() {
   const language = state.language || 'en';
+  if (mapRequestRouteBtn) {
+    const routeActionLabel = language === 'zh' ? '顯示路線' : 'Show route';
+    mapRequestRouteBtn.title = routeActionLabel;
+    mapRequestRouteBtn.setAttribute('aria-label', routeActionLabel);
+  }
   document.documentElement.lang = language === 'zh' ? 'zh-Hant' : 'en';
+  renderCityPeriods();
+  applyLocalizedDateTimePickers();
+  if (activityDatePicker) {
+    activityDatePicker.set('locale', getActivityDateLocale());
+    activityDatePicker.set('altFormat', language === 'zh' ? 'Y年n月j日' : 'm/d/Y');
+    const confirmButton = activityDatePicker.calendarContainer.querySelector('.flatpickr-confirm');
+    if (confirmButton) confirmButton.textContent = language === 'zh' ? '套用' : 'Apply';
+  }
   languageSelect.value = language;
   document.querySelectorAll('[data-i18n]').forEach((element) => {
     element.textContent = t(element.dataset.i18n);
@@ -447,9 +876,13 @@ function applyTranslations() {
   document.querySelectorAll('[data-i18n-placeholder]').forEach((element) => {
     element.placeholder = t(element.dataset.i18nPlaceholder);
   });
+  const northResetButton = document.getElementById('mapToggleLegendBtn');
+  if (northResetButton) {
+    northResetButton.title = t('resetMapNorth');
+    northResetButton.setAttribute('aria-label', northResetButton.title);
+  }
   if (collaborationStatus?.dataset.status) updateCollaborationStatus(collaborationStatus.dataset.status);
   settingsBtn.setAttribute('aria-label', language === 'zh' ? '編輯行程' : 'Edit trip');
-  renderCityPeriods();
   renderMembers();
   updateAIPlanUsage();
 }
@@ -482,6 +915,7 @@ function loadState() {
     savedRoutes: [],
     aiSearchHistory: [],
     walletTargetCurrency: 'HKD',
+    conflictResolutionAssistance: true,
     fontFamily: '',
     fontSize: 15,
   };
@@ -498,6 +932,31 @@ function loadTripOwnership() {
   } catch (error) {
     return { uid: '', tripIds: new Set() };
   }
+}
+
+function startCleanAccountProfile(account) {
+  const language = state.language || 'en';
+  const theme = state.theme || 'cobalt';
+  const activeTripId = requestedTripId || createTripId();
+  Object.keys(state).forEach((key) => delete state[key]);
+  Object.assign(state, {
+    tripName: '', tripDestination: '', tripStartDate: '', tripEndDate: '', multipleCities: false,
+    cities: [], members: [], memberProfiles: {}, language, departureFlight: '', returnFlight: '', geocodeCache: {},
+    activities: [], bills: [], routeFees: {}, settlementLogs: [], walletBudget: 0, packingItems: [], packingGuidance: [], theme,
+    savedRoutes: [], aiSearchHistory: [], walletTargetCurrency: 'HKD', tripLibrary: [], activeTripId,
+  });
+  ownedTripIds.clear();
+  ownershipUid = account?.uid || '';
+  localStorage.removeItem(OWNER_TRIPS_KEY);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  userProfile.name = '';
+  userProfile.avatarId = getDefaultAvatarId('Traveler');
+  userProfile.travelerPersonality = TRAVELER_PERSONALITIES[0].id;
+  userProfile.planningHabit = '';
+  userProfile.setupComplete = false;
+  userProfile.uid = account?.uid || '';
+  localStorage.removeItem(USER_PROFILE_KEY);
+  init(true);
 }
 
 function saveTripOwnership() {
@@ -589,10 +1048,38 @@ function loadUserProfile() {
     return {
       name,
       avatarId: getTravelerAvatar(saved.avatarId, name).id,
+      travelerPersonality: TRAVELER_PERSONALITIES.some((personality) => personality.id === saved.travelerPersonality)
+        ? saved.travelerPersonality
+        : TRAVELER_PERSONALITIES[0].id,
+      planningHabit: saved.planningHabit || '',
+      setupComplete: typeof saved.setupComplete === 'boolean' ? saved.setupComplete : Boolean(name),
+      uid: typeof saved.uid === 'string' ? saved.uid : '',
     };
   } catch (error) {
-    return { name: '', avatarId: TRAVELER_AVATARS[0].id };
+    return {
+      name: '',
+      avatarId: getDefaultAvatarId('Traveler'),
+      travelerPersonality: TRAVELER_PERSONALITIES[0].id,
+      planningHabit: '',
+      setupComplete: false,
+      uid: '',
+    };
   }
+}
+
+function persistUserProfile() {
+  const uid = window.itinerarySync?.getUid?.() || userProfile.uid;
+  if (uid) {
+    userProfile.uid = uid;
+    try {
+      const profiles = JSON.parse(localStorage.getItem(USER_PROFILES_KEY) || '{}');
+      profiles[uid] = { ...userProfile };
+      localStorage.setItem(USER_PROFILES_KEY, JSON.stringify(profiles));
+    } catch (error) {
+      console.error('Could not save account profile', error);
+    }
+  }
+  localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(userProfile));
 }
 
 function renderTripMemberAvatars() {
@@ -600,12 +1087,10 @@ function renderTripMemberAvatars() {
   tripMemberAvatars.innerHTML = '';
   
   // Render every member of the trip (including ourselves so the owner is always visible here)
-  const memberNames = [...new Set((state.members || []).filter((name) => name))];
+  const currentUserName = userProfile.name || (state.language === 'zh' ? '旅人' : 'Traveler');
+  const memberNames = [...new Set([...(state.members || []), currentUserName].filter((name) => name))];
   
-  // Display all members if we want to scroll them horizontally of there are more than 5
-  // We no longer slice the list to a maximum of 4 elements or render overflows
-  const visibleMembers = memberNames;
-  visibleMembers.forEach((name) => {
+  memberNames.forEach((name) => {
     const wrapper = document.createElement('div');
     wrapper.className = 'trip-member-avatar-wrapper';
 
@@ -614,10 +1099,10 @@ function renderTripMemberAvatars() {
     
     const isMe = name.trim().toLowerCase() === userProfile.name.trim().toLowerCase();
     const avatarId = isMe ? userProfile.avatarId : state.memberProfiles?.[name];
-    image.src = getTravelerAvatarDataUri(avatarId, name);
     image.alt = name;
     image.title = name;
     wrapper.appendChild(image);
+    setTravelerAvatarImage(image, avatarId, name);
 
     // Resolve owner credentials either by ownershipUid or local owned flag
     const accessMember = Object.entries(activeAccessMembers).find(([, member]) => member?.name === name);
@@ -654,6 +1139,7 @@ function renderTripMemberAvatars() {
             btn.type = 'button';
             btn.className = 'emoji-picker-btn';
             btn.textContent = emoji;
+            window.MorphiconsIcons?.render(btn);
             btn.addEventListener('click', async (e) => {
               e.stopPropagation();
               picker.remove();
@@ -692,8 +1178,16 @@ function renderTripMemberAvatars() {
 
     tripMemberAvatars.appendChild(wrapper);
   });
+  if (memberNames.length > 2) {
+    const overflowBadge = document.createElement('span');
+    overflowBadge.className = 'trip-member-avatar-overflow';
+    overflowBadge.textContent = `+${memberNames.length - 2}`;
+    overflowBadge.setAttribute('role', 'img');
+    overflowBadge.setAttribute('aria-label', `${memberNames.length - 2} more trip members`);
+    tripMemberAvatars.appendChild(overflowBadge);
+  }
   // The strip is visible if there is at least one trip member (our list includes ourselves now)
-  tripMemberStrip.classList.toggle('hidden', memberNames.length <= 1);
+  tripMemberStrip.classList.toggle('hidden', memberNames.length === 0);
 }
 
 function renderUserProfile() {
@@ -703,14 +1197,19 @@ function renderUserProfile() {
   itineraryWelcomeName.textContent = name;
   itineraryUserInitial.textContent = initial;
   [itineraryUserPhoto].forEach((image) => {
-    image.src = getTravelerAvatarDataUri(userProfile.avatarId, name);
+    setTravelerAvatarImage(image, userProfile.avatarId, name);
     image.alt = `${name} - ${getTravelerAvatar(userProfile.avatarId, name).name}`;
     image.classList.remove('hidden');
   });
   itineraryUserInitial.classList.add('hidden');
 
   // Render our own speech bubble if we sent an emoji recently
-  const myUid = window.itinerarySync?.getUid?.();
+  let myUid = '';
+  try {
+    myUid = window.itinerarySync?.getUid?.() || '';
+  } catch (error) {
+    myUid = '';
+  }
   const myPresence = myUid ? activeOnlineMembers[myUid] : null;
   const now = Date.now();
   if (myPresence && myPresence.emoji && myPresence.emojiTime && (now - myPresence.emojiTime) < 5000) {
@@ -731,47 +1230,622 @@ function renderUserProfile() {
   renderTripMemberAvatars();
 }
 
-function renderTravelerAvatarGrid() {
-  travelerAvatarGrid.innerHTML = '';
-  TRAVELER_AVATARS.forEach((avatar) => {
+function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
+  if (!targetGrid) return;
+  targetGrid.classList.add('traveler-avatar-grid-single');
+  targetGrid.innerHTML = '';
+  const customAvatar = getCustomAvatarConfig(selectedProfileAvatarId);
+  let loreleiDraft = getDicebearAvatarConfig(selectedProfileAvatarId) || { ...DICEBEAR_LORELEI_DEFAULTS };
+  let updateLoreleiPreview = () => {};
+  let updateCustomPreview = () => {};
+  let selectedLoreleiOption = null;
+  const customDraft = customAvatar || {
+    background: CUSTOM_AVATAR_PALETTES.background[0],
+    skin: CUSTOM_AVATAR_PALETTES.skin[0],
+    hair: CUSTOM_AVATAR_PALETTES.hair[0],
+    style: 'curls',
+    expression: 'smile',
+    glasses: 'none',
+  };
+  let customOption;
+  customOption = document.createElement('button');
+  customOption.type = 'button';
+  customOption.className = 'traveler-avatar-option traveler-avatar-custom-option';
+  customOption.dataset.avatarId = 'custom';
+  customOption.setAttribute('role', 'radio');
+  customOption.setAttribute('aria-checked', String(Boolean(customAvatar)));
+  customOption.classList.toggle('selected', Boolean(customAvatar));
+  customOption.hidden = true;
+  const customImage = document.createElement('img');
+  customImage.src = getTravelerAvatarDataUri(createCustomAvatarId(customDraft));
+  customImage.alt = '';
+  const customLabel = document.createElement('span');
+  customLabel.textContent = 'Create your own';
+  customOption.append(customImage, customLabel);
+  customOption.addEventListener('click', () => {
+    selectedLoreleiOption = null;
+    selectedProfileAvatarId = createCustomAvatarId(customDraft);
+    targetGrid.querySelectorAll('.traveler-avatar-option').forEach((option) => {
+      const selected = option === customOption;
+      option.classList.toggle('selected', selected);
+      option.setAttribute('aria-checked', String(selected));
+    });
+    updateCustomPreview();
+    updateLoreleiPreview();
+  });
+  targetGrid.appendChild(customOption);
+
+  const currentDylanId = getDicebearAvatarConfig(selectedProfileAvatarId)
+    ? createDicebearAvatarId(loreleiDraft)
+    : createDicebearAvatarId(DICEBEAR_LORELEI_DEFAULTS);
+  selectedProfileAvatarId = currentDylanId;
+  const dylanOption = document.createElement('button');
+  dylanOption.type = 'button';
+  dylanOption.className = 'traveler-avatar-option traveler-avatar-lorelei-option selected';
+  dylanOption.dataset.avatarId = currentDylanId;
+  dylanOption.setAttribute('role', 'radio');
+  dylanOption.setAttribute('aria-label', 'Your avatar');
+  dylanOption.setAttribute('aria-checked', 'true');
+  const dylanOptionImage = document.createElement('img');
+  setTravelerAvatarImage(dylanOptionImage, currentDylanId);
+  dylanOptionImage.alt = '';
+  const dylanOptionLabel = document.createElement('span');
+  dylanOptionLabel.textContent = 'Your avatar';
+  dylanOption.append(dylanOptionImage, dylanOptionLabel);
+  dylanOption.addEventListener('click', () => {
+    selectedLoreleiOption = dylanOption;
+    selectedProfileAvatarId = dylanOption.dataset.avatarId;
+    loreleiDraft = getDicebearAvatarConfig(selectedProfileAvatarId) || { ...DICEBEAR_LORELEI_DEFAULTS };
+    updateCustomPreview();
+    updateLoreleiPreview();
+  });
+  selectedLoreleiOption = dylanOption;
+  targetGrid.appendChild(dylanOption);
+
+  let editor = targetGrid.nextElementSibling;
+  if (!editor?.classList.contains('avatar-creator')) {
+    editor = document.createElement('section');
+    editor.className = 'avatar-creator';
+    editor.setAttribute('aria-label', 'Custom avatar creator');
+    targetGrid.insertAdjacentElement('afterend', editor);
+  }
+  if (editor.nextElementSibling?.classList.contains('avatar-lorelei-creator')) {
+    editor.nextElementSibling.remove();
+  }
+  editor.innerHTML = '';
+  const preview = document.createElement('div');
+  preview.className = 'avatar-creator-preview';
+  const previewImage = document.createElement('img');
+  previewImage.alt = 'Custom avatar preview';
+  preview.appendChild(previewImage);
+  const controls = document.createElement('div');
+  controls.className = 'avatar-creator-controls';
+  const starterSection = document.createElement('div');
+  starterSection.className = 'avatar-creator-starters';
+  const starterHeading = document.createElement('span');
+  starterHeading.className = 'avatar-swatch-title';
+  starterHeading.textContent = 'Starter faces';
+  const starterList = document.createElement('div');
+  starterList.className = 'avatar-starter-list';
+  CUSTOM_AVATAR_STARTERS.forEach((starter) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'traveler-avatar-option';
-    button.dataset.avatarId = avatar.id;
-    button.setAttribute('role', 'radio');
-    button.setAttribute('aria-checked', String(avatar.id === selectedProfileAvatarId));
-    button.classList.toggle('selected', avatar.id === selectedProfileAvatarId);
+    button.className = 'avatar-starter-option';
+    button.setAttribute('aria-label', `${starter.name} avatar`);
+    button.setAttribute('aria-pressed', 'false');
     const image = document.createElement('img');
-    image.src = getTravelerAvatarDataUri(avatar.id);
     image.alt = '';
-    const label = document.createElement('span');
-    label.textContent = avatar.name;
-    button.append(image, label);
+    image.src = getTravelerAvatarDataUri(createCustomAvatarId(starter.config));
+    const name = document.createElement('span');
+    name.textContent = starter.name;
+    button.append(image, name);
     button.addEventListener('click', () => {
-      selectedProfileAvatarId = avatar.id;
-      travelerAvatarGrid.querySelectorAll('.traveler-avatar-option').forEach((option) => {
-        const selected = option.dataset.avatarId === selectedProfileAvatarId;
+      Object.assign(customDraft, starter.config);
+      selectedProfileAvatarId = createCustomAvatarId(customDraft);
+      targetGrid.querySelectorAll('.traveler-avatar-option').forEach((option) => {
+        const selected = option === customOption;
         option.classList.toggle('selected', selected);
         option.setAttribute('aria-checked', String(selected));
       });
+      updateCustomPreview();
     });
-    travelerAvatarGrid.appendChild(button);
+    starterList.appendChild(button);
   });
+  starterSection.append(starterHeading, starterList);
+  const selectControls = document.createElement('div');
+  selectControls.className = 'avatar-creator-selects';
+  [
+    ['style', 'Hairstyle', [['curls', 'Curly'], ['bob', 'Bob'], ['waves', 'Wavy'], ['crop', 'Short'], ['long', 'Long']]],
+    ['expression', 'Expression', [['smile', 'Smile'], ['neutral', 'Neutral'], ['grin', 'Grin']]],
+    ['glasses', 'Glasses', [['none', 'None'], ['round', 'Round'], ['square', 'Square']]],
+  ].forEach(([key, labelText, options]) => {
+    const label = document.createElement('label');
+    label.className = 'avatar-creator-select-label';
+    const labelContent = document.createElement('span');
+    labelContent.textContent = labelText;
+    const select = document.createElement('select');
+    select.dataset.avatarPart = key;
+    options.forEach(([value, text]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      select.appendChild(option);
+    });
+    select.value = customDraft[key];
+    label.append(labelContent, select);
+    selectControls.appendChild(label);
+  });
+  controls.append(starterSection, selectControls);
+  const swatchGroups = document.createElement('div');
+  swatchGroups.className = 'avatar-creator-swatches';
+  [
+    ['background', 'Circle color'],
+    ['skin', 'Skin tone'],
+    ['hair', 'Hair color'],
+  ].forEach(([key, labelText]) => {
+    const group = document.createElement('div');
+    group.className = 'avatar-swatch-group';
+    const title = document.createElement('span');
+    title.className = 'avatar-swatch-title';
+    title.textContent = labelText;
+    const swatches = document.createElement('div');
+    swatches.className = 'avatar-swatch-list';
+    CUSTOM_AVATAR_PALETTES[key].forEach((color) => {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = 'avatar-color-swatch';
+      swatch.style.setProperty('--swatch-color', color);
+      swatch.dataset.avatarPart = key;
+      swatch.dataset.color = color;
+      swatch.setAttribute('aria-label', `${labelText}: ${color}`);
+      swatch.setAttribute('aria-pressed', String(customDraft[key] === color));
+      swatch.classList.toggle('selected', customDraft[key] === color);
+      swatches.appendChild(swatch);
+    });
+    group.append(title, swatches);
+    swatchGroups.appendChild(group);
+  });
+  controls.appendChild(swatchGroups);
+  editor.append(preview, controls);
+
+  const loreleiEditor = document.createElement('section');
+  loreleiEditor.className = 'avatar-creator avatar-lorelei-creator';
+  loreleiEditor.setAttribute('aria-label', 'Notionists avatar editor');
+  const loreleiPreview = document.createElement('div');
+  loreleiPreview.className = 'avatar-creator-preview';
+  const loreleiPreviewImage = document.createElement('img');
+  loreleiPreviewImage.alt = 'Notionists avatar preview';
+  loreleiPreview.appendChild(loreleiPreviewImage);
+  const customizationToggle = document.createElement('button');
+  customizationToggle.type = 'button';
+  customizationToggle.className = 'avatar-preview-edit';
+  customizationToggle.setAttribute('aria-label', 'Customize avatar');
+  customizationToggle.setAttribute('aria-expanded', 'false');
+  customizationToggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 5 4 4M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z"/><path d="M13.5 6.5 17.5 10.5"/></svg>';
+  loreleiPreview.appendChild(customizationToggle);
+  const avatarSetupStep = targetGrid.closest('#profileSetupPersonalityStep');
+  if (avatarSetupStep) {
+    const customizeCue = document.createElement('span');
+    customizeCue.className = 'avatar-customize-cue';
+    customizeCue.setAttribute('aria-hidden', 'true');
+    customizeCue.textContent = 'Click me!';
+    loreleiPreview.appendChild(customizeCue);
+  }
+  const loreleiControls = document.createElement('div');
+  loreleiControls.className = 'avatar-creator-controls';
+
+  const personalitySection = document.createElement('div');
+  personalitySection.className = 'avatar-personality-section';
+  const personalityTitle = document.createElement('span');
+  personalityTitle.className = 'avatar-swatch-title';
+  personalityTitle.textContent = 'Traveler personality';
+  const personalityPills = document.createElement('div');
+  personalityPills.className = 'avatar-personality-pills';
+  TRAVELER_PERSONALITIES.forEach((personality) => {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'avatar-personality-pill';
+    pill.dataset.travelerPersonality = personality.id;
+    pill.setAttribute('aria-pressed', String(personality.id === selectedTravelerPersonality));
+    pill.textContent = personality.name;
+    pill.addEventListener('click', () => {
+      selectedTravelerPersonality = personality.id;
+      personalityPills.querySelectorAll('.avatar-personality-pill').forEach((item) => {
+        item.setAttribute('aria-pressed', String(item === pill));
+      });
+    });
+    personalityPills.appendChild(pill);
+  });
+  personalitySection.append(personalityTitle, personalityPills);
+
+  const randomizeButton = document.createElement('button');
+  randomizeButton.type = 'button';
+  randomizeButton.className = 'avatar-randomize-all';
+  randomizeButton.setAttribute('aria-label', 'Randomize all avatar features');
+  randomizeButton.title = 'Randomize all';
+  randomizeButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 3h4v4M3 7h2.5a5 5 0 0 1 4.2 2.3l4.6 7.4a5 5 0 0 0 4.2 2.3H21m0 0-4-4m4 4-4 4M3 17h2.5a5 5 0 0 0 3.7-1.7M14.3 8.7A5 5 0 0 1 18 7h3m0 0-4-4m4 4-4 4"/></svg>';
+
+  const createFeatureSection = (title, feature, options, labelForOption = (value) => value) => {
+    const section = document.createElement('div');
+    section.className = 'avatar-feature-section';
+    const sectionTitle = document.createElement('span');
+    sectionTitle.className = 'avatar-swatch-title';
+    sectionTitle.textContent = title;
+    const tiles = document.createElement('div');
+    tiles.className = 'avatar-feature-tiles';
+    options.forEach((value) => {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'avatar-feature-tile';
+      tile.dataset.avatarFeature = feature;
+      tile.dataset.avatarValue = value;
+      tile.setAttribute('aria-label', `${title}: ${labelForOption(value)}`);
+      tile.setAttribute('aria-pressed', String(loreleiDraft[feature] === value));
+      const tileImage = document.createElement('img');
+      tileImage.alt = '';
+      tileImage.loading = 'lazy';
+      const tileLabel = document.createElement('span');
+      tileLabel.textContent = labelForOption(value);
+      tile.append(tileImage, tileLabel);
+      setTravelerAvatarImage(tileImage, createDicebearAvatarId({ ...loreleiDraft, [feature]: value }));
+      tile.addEventListener('click', () => {
+        loreleiDraft[feature] = value;
+        selectedProfileAvatarId = createDicebearAvatarId(loreleiDraft);
+        if (selectedLoreleiOption) {
+          selectedLoreleiOption.dataset.avatarId = selectedProfileAvatarId;
+          setTravelerAvatarImage(selectedLoreleiOption.querySelector('img'), selectedProfileAvatarId);
+        }
+        targetGrid.querySelectorAll('.traveler-avatar-option').forEach((option) => {
+          const selected = option.dataset.avatarId === selectedProfileAvatarId;
+          option.classList.toggle('selected', selected);
+          option.setAttribute('aria-checked', String(selected));
+        });
+        updateCustomPreview();
+        updateLoreleiPreview();
+      });
+      tiles.appendChild(tile);
+    });
+    section.append(sectionTitle, tiles);
+    return section;
+  };
+
+  const facialHairSection = createFeatureSection('Beard', 'facialHair', DICEBEAR_VARIANTS.facialHair, (value) => (
+    value === 'on' ? 'On' : 'Off'
+  ));
+  const glassesSection = createFeatureSection('Glasses', 'glasses', DICEBEAR_VARIANTS.glasses, (value) => (
+    value === 'none' ? 'None' : `Style ${value.slice(-2)}`
+  ));
+  const accessoriesSection = createFeatureSection('Gesture', 'accessory', DICEBEAR_VARIANTS.accessory, (value) => (
+    value === 'none' ? 'None' : value.replace(/([A-Z])/g, ' $1')
+  ));
+  const moodSection = createFeatureSection('Expression', 'mouth', DICEBEAR_VARIANTS.mouth, (value) => (
+    `Expression ${value.slice(-2)}`
+  ));
+  const hairFeatureSection = createFeatureSection('Hair style', 'hair', DICEBEAR_HAIR_PICKER_VARIANTS, (value) => (
+    value === 'hat' ? 'Hat' : `Style ${value.slice(-2)}`
+  ));
+  const outfitSection = createFeatureSection('Outfit', 'clothes', DICEBEAR_VARIANTS.clothes, (value) => (
+    `Outfit ${value.slice(-2)}`
+  ));
+  const combineFeatureSections = (...sections) => {
+    const combined = document.createElement('div');
+    combined.className = 'avatar-feature-panel-content';
+    combined.append(...sections);
+    return combined;
+  };
+
+  const createColorSection = (title, feature, colors) => {
+    const section = document.createElement('div');
+    section.className = 'avatar-feature-section avatar-color-feature-section';
+    section.setAttribute('aria-label', title);
+    const sectionTitle = document.createElement('span');
+    sectionTitle.className = 'avatar-swatch-title';
+    sectionTitle.textContent = title;
+    const swatches = document.createElement('div');
+    swatches.className = 'avatar-swatch-list';
+    colors.forEach((color) => {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = 'avatar-color-swatch avatar-lorelei-color-swatch';
+      swatch.style.setProperty('--swatch-color', color);
+      swatch.dataset.loreleiColor = color.slice(1);
+      swatch.dataset.avatarColorPart = feature;
+      swatch.setAttribute('aria-label', `${title}: ${color}`);
+      swatches.appendChild(swatch);
+    });
+    section.append(sectionTitle, swatches);
+    return section;
+  };
+
+  const featureBrowser = document.createElement('div');
+  featureBrowser.className = 'avatar-feature-browser';
+  const featureNavigation = document.createElement('div');
+  featureNavigation.className = 'avatar-feature-navigation';
+  const featureTabs = document.createElement('div');
+  featureTabs.className = 'avatar-feature-tabs';
+  featureTabs.setAttribute('role', 'tablist');
+  featureTabs.setAttribute('aria-label', 'Avatar features');
+  const featurePanels = document.createElement('div');
+  featurePanels.className = 'avatar-feature-panels';
+  const featureDefinitions = [
+    {
+      id: 'hair',
+      label: 'Hair',
+      panel: combineFeatureSections(
+        hairFeatureSection,
+      ),
+    },
+    {
+      id: 'face',
+      label: 'Face',
+      panel: combineFeatureSections(
+        facialHairSection,
+        glassesSection,
+      ),
+    },
+    {
+      id: 'accessories',
+      label: 'Accessories',
+      panel: combineFeatureSections(
+        accessoriesSection,
+        createFeatureSection('Clothing graphic', 'clothesGraphic', DICEBEAR_VARIANTS.clothesGraphic, (value) => (
+          value === 'none' ? 'None' : value
+        )),
+      ),
+    },
+    { id: 'expression', label: 'Expression', panel: moodSection },
+    { id: 'outfit', label: 'Outfit', panel: outfitSection },
+    { id: 'background', label: 'Background', panel: createColorSection('Circle background', 'background', CUSTOM_AVATAR_PALETTES.background) },
+  ];
+  featureDefinitions.forEach((definition, index) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'avatar-feature-tab';
+    tab.id = `avatar-feature-tab-${definition.id}`;
+    tab.dataset.avatarTab = definition.id;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', `avatar-feature-panel-${definition.id}`);
+    tab.setAttribute('aria-selected', String(index === 0));
+    tab.tabIndex = index === 0 ? 0 : -1;
+    tab.textContent = definition.label;
+    const panel = definition.panel;
+    panel.id = `avatar-feature-panel-${definition.id}`;
+    panel.dataset.avatarPanel = definition.id;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tab.id);
+    panel.hidden = index !== 0;
+    tab.addEventListener('click', () => {
+      featureTabs.querySelectorAll('.avatar-feature-tab').forEach((item) => {
+        const active = item === tab;
+        item.setAttribute('aria-selected', String(active));
+        item.tabIndex = active ? 0 : -1;
+      });
+      featurePanels.querySelectorAll('[data-avatar-panel]').forEach((item) => {
+        item.hidden = item !== panel;
+      });
+    });
+    featureTabs.appendChild(tab);
+    featurePanels.appendChild(panel);
+  });
+  featureNavigation.append(featureTabs, randomizeButton);
+  featureBrowser.append(featureNavigation, featurePanels);
+
+  const customizationPanel = document.createElement('div');
+  customizationPanel.className = 'avatar-customization-panel';
+  customizationPanel.id = `${targetGrid.id || 'travelerAvatarGrid'}CustomizationPanel`;
+  customizationPanel.hidden = true;
+  customizationPanel.append(featureBrowser, personalitySection);
+  const profileDetails = targetGrid.closest('form')?.querySelector('.traveler-profile-edit-fields');
+  if (profileDetails) profileDetails.hidden = true;
+  customizationToggle.setAttribute('aria-controls', customizationPanel.id);
+  customizationToggle.addEventListener('click', () => {
+    const isExpanded = customizationToggle.getAttribute('aria-expanded') === 'true';
+    const isOpening = !isExpanded;
+    customizationToggle.setAttribute('aria-expanded', String(!isExpanded));
+    customizationToggle.setAttribute('aria-label', isExpanded ? 'Customize avatar' : 'Close avatar customization');
+    customizationPanel.hidden = isExpanded;
+    if (profileDetails) profileDetails.hidden = isExpanded;
+    if (avatarSetupStep) {
+      const subtitle = isOpening
+        ? 'Choose colors, features, and a traveler style to make it yours.'
+        : 'Choose an avatar, then tap the pencil to make it yours.';
+      avatarSetupStep.classList.toggle('is-customizing', isOpening);
+      profileSetupAvatarSubtitle.textContent = subtitle;
+      userProfileDescription.textContent = subtitle;
+    }
+    if (isOpening && window.gsap && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const target = avatarSetupStep ? loreleiEditor : customizationPanel;
+      window.gsap.fromTo(
+        target,
+        { autoAlpha: 0.85, y: 14 },
+        { autoAlpha: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,visibility,transform' },
+      );
+    }
+  });
+  loreleiControls.append(customizationPanel);
+  loreleiEditor.append(loreleiPreview, loreleiControls);
+  editor.insertAdjacentElement('afterend', loreleiEditor);
+
+  updateCustomPreview = () => {
+    previewImage.src = getTravelerAvatarDataUri(createCustomAvatarId(customDraft));
+    customImage.src = previewImage.src;
+    customOption.setAttribute('aria-checked', String(getCustomAvatarConfig(selectedProfileAvatarId) !== null));
+    customOption.classList.toggle('selected', getCustomAvatarConfig(selectedProfileAvatarId) !== null);
+    editor.querySelectorAll('.avatar-creator-select-label select').forEach((select) => {
+      select.value = customDraft[select.dataset.avatarPart];
+    });
+    starterList.querySelectorAll('.avatar-starter-option').forEach((button, index) => {
+      const selected = Object.entries(CUSTOM_AVATAR_STARTERS[index].config)
+        .every(([key, value]) => customDraft[key] === value);
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+    editor.querySelectorAll('.avatar-color-swatch').forEach((swatch) => {
+      const selected = customDraft[swatch.dataset.avatarPart] === swatch.dataset.color;
+      swatch.classList.toggle('selected', selected);
+      swatch.setAttribute('aria-pressed', String(selected));
+    });
+    editor.hidden = Boolean(getDicebearAvatarConfig(selectedProfileAvatarId));
+  };
+  updateLoreleiPreview = () => {
+    loreleiEditor.querySelectorAll('[data-lorelei-part]').forEach((control) => {
+      const part = control.dataset.loreleiPart;
+      control.value = loreleiDraft[part];
+    });
+    loreleiEditor.querySelectorAll('.avatar-lorelei-color-swatch').forEach((swatch) => {
+      const selected = loreleiDraft[swatch.dataset.avatarColorPart] === swatch.dataset.loreleiColor;
+      swatch.classList.toggle('selected', selected);
+      swatch.setAttribute('aria-pressed', String(selected));
+    });
+    loreleiEditor.querySelectorAll('.avatar-feature-tile[data-avatar-feature]').forEach((tile) => {
+      const selected = loreleiDraft[tile.dataset.avatarFeature] === tile.dataset.avatarValue;
+      tile.classList.toggle('selected', selected);
+      tile.setAttribute('aria-pressed', String(selected));
+    });
+    const avatarId = createDicebearAvatarId(loreleiDraft);
+    setTravelerAvatarImage(loreleiPreviewImage, avatarId);
+    loreleiEditor.hidden = !getDicebearAvatarConfig(selectedProfileAvatarId);
+    if (profileSetupAvatarPreview && getDicebearAvatarConfig(selectedProfileAvatarId)) {
+      let profilePreviewImage = profileSetupAvatarPreview.querySelector('img');
+      if (!profilePreviewImage) {
+        profilePreviewImage = document.createElement('img');
+        profilePreviewImage.alt = '';
+        profileSetupAvatarPreview.replaceChildren(profilePreviewImage);
+      }
+      setTravelerAvatarImage(profilePreviewImage, avatarId);
+    }
+  };
+  randomizeButton.addEventListener('click', () => {
+    const randomValues = new Uint32Array(1);
+    if (window.crypto?.getRandomValues) window.crypto.getRandomValues(randomValues);
+    const randomIndex = (values) => {
+      if (!values.length) return undefined;
+      if (window.crypto?.getRandomValues) {
+        window.crypto.getRandomValues(randomValues);
+        return values[randomValues[0] % values.length];
+      }
+      return values[Math.floor(Math.random() * values.length)];
+    };
+    loreleiDraft.seed = window.crypto?.getRandomValues
+      ? [...randomValues].map((value) => value.toString(36)).join('').slice(0, 10)
+      : Math.random().toString(36).slice(2, 12);
+    loreleiDraft.hair = randomIndex(DICEBEAR_HAIR_PICKER_VARIANTS);
+    loreleiDraft.mouth = randomIndex(DICEBEAR_VARIANTS.mouth);
+    loreleiDraft.facialHair = randomIndex(DICEBEAR_VARIANTS.facialHair);
+    loreleiDraft.glasses = randomIndex(DICEBEAR_VARIANTS.glasses);
+    loreleiDraft.accessory = randomIndex(DICEBEAR_VARIANTS.accessory);
+    loreleiDraft.clothes = randomIndex(DICEBEAR_VARIANTS.clothes);
+    loreleiDraft.clothesGraphic = randomIndex(DICEBEAR_VARIANTS.clothesGraphic);
+    loreleiDraft.background = randomIndex(CUSTOM_AVATAR_PALETTES.background.map((color) => color.slice(1)));
+    selectedProfileAvatarId = createDicebearAvatarId(loreleiDraft);
+    if (selectedLoreleiOption) {
+      selectedLoreleiOption.dataset.avatarId = selectedProfileAvatarId;
+      setTravelerAvatarImage(selectedLoreleiOption.querySelector('img'), selectedProfileAvatarId);
+    }
+    loreleiEditor.querySelectorAll('.avatar-feature-tile[data-avatar-feature]').forEach((tile) => {
+      setTravelerAvatarImage(tile.querySelector('img'), createDicebearAvatarId({
+        ...loreleiDraft,
+        [tile.dataset.avatarFeature]: tile.dataset.avatarValue,
+      }));
+    });
+    targetGrid.querySelectorAll('.traveler-avatar-option').forEach((option) => {
+      const selected = option.dataset.avatarId === selectedProfileAvatarId;
+      option.classList.toggle('selected', selected);
+      option.setAttribute('aria-checked', String(selected));
+    });
+    updateCustomPreview();
+    updateLoreleiPreview();
+  });
+  editor.addEventListener('change', (event) => {
+    const part = event.target.dataset.avatarPart;
+    if (!part || !['style', 'expression', 'glasses'].includes(part)) return;
+    customDraft[part] = event.target.value;
+    selectedProfileAvatarId = createCustomAvatarId(customDraft);
+    targetGrid.querySelectorAll('.traveler-avatar-option').forEach((option) => {
+      const selected = option === customOption;
+      option.classList.toggle('selected', selected);
+      option.setAttribute('aria-checked', String(selected));
+    });
+    updateCustomPreview();
+  });
+  editor.addEventListener('click', (event) => {
+    const swatch = event.target.closest('.avatar-color-swatch');
+    if (!swatch) return;
+    customDraft[swatch.dataset.avatarPart] = swatch.dataset.color;
+    selectedProfileAvatarId = createCustomAvatarId(customDraft);
+    targetGrid.querySelectorAll('.traveler-avatar-option').forEach((option) => {
+      const selected = option === customOption;
+      option.classList.toggle('selected', selected);
+      option.setAttribute('aria-checked', String(selected));
+    });
+    updateCustomPreview();
+  });
+  loreleiEditor.addEventListener('click', (event) => {
+    const swatch = event.target.closest('.avatar-lorelei-color-swatch');
+    if (!swatch) return;
+    loreleiDraft[swatch.dataset.avatarColorPart] = swatch.dataset.loreleiColor;
+    selectedProfileAvatarId = createDicebearAvatarId(loreleiDraft);
+    if (selectedLoreleiOption) {
+      selectedLoreleiOption.dataset.avatarId = selectedProfileAvatarId;
+      setTravelerAvatarImage(selectedLoreleiOption.querySelector('img'), selectedProfileAvatarId);
+    }
+    targetGrid.querySelectorAll('.traveler-avatar-option').forEach((option) => {
+      const selected = option.dataset.avatarId === selectedProfileAvatarId;
+      option.classList.toggle('selected', selected);
+      option.setAttribute('aria-checked', String(selected));
+    });
+    updateCustomPreview();
+    updateLoreleiPreview();
+  });
+  updateCustomPreview();
+  updateLoreleiPreview();
 }
 
-function openUserProfileModal(isFirstRun = false) {
-  userProfileModal.dataset.firstRun = String(isFirstRun);
-  userProfileTitle.textContent = isFirstRun ? 'Set up your profile' : '';
-  userNameInput.value = userProfile.name;
+function openUserProfileModal() {
+  userProfileModal.dataset.firstRun = 'true';
+  profileSetupStep = 1;
+  profileSetupPersonalityStep.classList.remove('is-customizing');
+  profileSetupAvatarSubtitle.textContent = 'Choose an avatar, then tap the pencil to make it yours.';
+  userProfileModal.classList.add('is-onboarding');
+  profileSetupWizard.classList.remove('hidden');
+  profileSetupNameInput.value = userProfile.name;
   selectedProfileAvatarId = userProfile.avatarId;
-  renderTravelerAvatarGrid();
+  selectedTravelerPersonality = userProfile.travelerPersonality;
+  renderTravelerAvatarGrid(profileSetupAvatarGrid);
+  const existingHabit = profileSetupForm.querySelector(`input[name="planningHabit"][value="${userProfile.planningHabit}"]`);
+  if (existingHabit) existingHabit.checked = true;
   userProfileError.textContent = '';
-  closeUserProfileBtn.classList.toggle('hidden', isFirstRun);
+  renderProfileSetupStep();
   userProfileModal.classList.remove('hidden');
   document.body.classList.add('user-profile-pending');
+  profileSetupWizard.classList.remove('is-name-input-focused');
   // Ensure account action buttons reflect current sign-in state
   try { renderAccountControls(window.itinerarySync?.getCurrentUser?.()); } catch (e) { /* ignore */ }
-  setTimeout(() => (isFirstRun ? travelerAvatarGrid.querySelector('.selected') : userNameInput).focus(), 0);
+}
+
+function renderProfileSetupStep() {
+  const isFirstRun = userProfileModal.dataset.firstRun === 'true';
+  if (!isFirstRun) return;
+  const steps = [
+    { title: 'First, what is your name?', description: 'Your travel companions will see this name.' },
+    { title: 'Design your avatar', description: 'Choose an avatar, then tap the pencil to make it yours.' },
+    { title: 'How do you plan?', description: 'Tell us how you usually keep track of things.' },
+    { title: "You're all set!", description: 'Your traveler profile is ready. Let’s start planning your next trip.' },
+  ];
+  const step = steps[profileSetupStep - 1];
+  profileSetupWizard.classList.toggle('is-name-step', profileSetupStep === 1);
+  profileSetupNameStep.classList.toggle('hidden', profileSetupStep !== 1);
+  profileSetupPersonalityStep.classList.toggle('hidden', profileSetupStep !== 2);
+  profileSetupHabitsStep.classList.toggle('hidden', profileSetupStep !== 3);
+  profileSetupCompleteStep.classList.toggle('hidden', profileSetupStep !== 4);
+  profileSetupStepLabel.textContent = `STEP ${profileSetupStep} OF 4`;
+  profileSetupProgressFill.style.width = `${(profileSetupStep / 4) * 100}%`;
+  userProfileTitle.textContent = step.title;
+  userProfileDescription.textContent = step.description;
+  profileSetupBackBtn.disabled = false;
+  profileSetupBackBtn.textContent = profileSetupStep === 1 ? 'Back to login' : 'Back';
+  profileSetupNextBtn.textContent = profileSetupStep === 4 ? "Let's start" : 'Next';
+  profileSetupNameInput.required = profileSetupStep === 1;
 }
 
 function renderAccountControls(account = window.itinerarySync?.getCurrentUser?.()) {
@@ -782,28 +1856,35 @@ function renderAccountControls(account = window.itinerarySync?.getCurrentUser?.(
     : 'Guest trips are available on this device only.';
   profileGoogleLoginBtn.classList.toggle('hidden', isGoogleAccount);
   profileLogoutBtn.classList.toggle('hidden', !isGoogleAccount);
+  desktopAccountLabel.textContent = isGoogleAccount ? 'Log out' : 'Log in';
+  desktopAccountBtn.setAttribute('aria-label', isGoogleAccount ? 'Log out' : 'Log in');
+  desktopAccountBtn.dataset.accountAction = isGoogleAccount ? 'logout' : 'login';
 }
 
 function finishAccountSignIn(account) {
   if (!account) return false;
-  if (!account.anonymous && account.displayName && !userProfile.name) {
-    const name = account.displayName.trim().slice(0, 40);
-    userProfile.name = name;
-    userProfile.avatarId = getTravelerAvatar(userProfile.avatarId, name).id;
-    try {
-      localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(userProfile));
-      if (!state.memberProfiles || typeof state.memberProfiles !== 'object') state.memberProfiles = {};
-      state.memberProfiles[name] = userProfile.avatarId;
-      saveState();
-    } catch (e) {
-      console.warn('Could not save auto-populated user profile', e);
-    }
+  let accountProfile = null;
+  try {
+    accountProfile = JSON.parse(localStorage.getItem(USER_PROFILES_KEY) || '{}')[account.uid] || null;
+  } catch (error) {
+    console.error('Could not load account profile', error);
+  }
+  if (accountProfile) {
+    Object.assign(userProfile, accountProfile, { uid: account.uid });
+    localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(userProfile));
+  } else if (userProfile.uid === account.uid) {
+    persistUserProfile();
+  } else if (!userProfile.uid && userProfile.setupComplete && userProfile.name && !account.anonymous) {
+    userProfile.uid = account.uid;
+    persistUserProfile();
+  } else {
+    startCleanAccountProfile(account);
   }
   loginGate.classList.add('hidden');
   document.body.classList.remove('login-pending');
   renderAccountControls(account);
   renderUserProfile();
-  if (!userProfile.name) openUserProfileModal(true);
+  if (!userProfile.setupComplete) openUserProfileModal();
   else if (!collaborationStarted) initializeCollaboration();
   return true;
 }
@@ -811,9 +1892,9 @@ function finishAccountSignIn(account) {
 async function initializeAccountGate() {
   loginError.textContent = '';
   try {
-    // Check if there is an active valid user session restored synchronously by Google and keep it in mind
+    // Reuse any session restored by Firebase, including a persistent guest session.
     const preCheckUser = window.itinerarySync?.getCurrentUser?.();
-    if (preCheckUser && !preCheckUser.anonymous) {
+    if (preCheckUser) {
       window.__IS_AUTHENTICATED__ = true;
       finishAccountSignIn(preCheckUser);
       return;
@@ -824,7 +1905,7 @@ async function initializeAccountGate() {
     await window.itinerarySync.authenticate();
 
     const redirectAccount = await window.itinerarySync.completeGoogleRedirect();
-    if (redirectAccount && !redirectAccount.anonymous) {
+    if (redirectAccount) {
       // Re-evaluate and restore the requested trip ID from history URL recovered from localStorage
       requestedTripId = new URLSearchParams(window.location.search).get('trip');
       if (requestedTripId && /^[a-zA-Z0-9_-]{8,80}$/.test(requestedTripId)) {
@@ -835,16 +1916,16 @@ async function initializeAccountGate() {
       return;
     }
     
-    // Explicitly fallback if anonymous session was restored instead of Google Redirect result
+    // Firebase restores guests as anonymous users; keep those sessions active too.
     const currentRestoredUser = window.itinerarySync.getCurrentUser();
-    if (currentRestoredUser && !currentRestoredUser.anonymous) {
+    if (currentRestoredUser) {
       window.__IS_AUTHENTICATED__ = true;
       finishAccountSignIn(currentRestoredUser);
       return;
     }
 
     const account = window.itinerarySync.getCurrentUser();
-    if (account && !account.anonymous) {
+    if (account) {
       window.__IS_AUTHENTICATED__ = true;
       finishAccountSignIn(account);
     }
@@ -917,9 +1998,16 @@ guestSignInBtn.addEventListener('click', async () => {
   guestSignInBtn.disabled = true;
   loginError.textContent = '';
   try {
-    await window.itinerarySync.authenticate();
-    finishAccountSignIn(window.itinerarySync.getCurrentUser());
+    requestedTripId = '';
+    const guestUrl = new URL(window.location.href);
+    guestUrl.searchParams.delete('trip');
+    window.history.replaceState(null, '', guestUrl);
+    const account = await window.itinerarySync.startFreshGuestSession();
+    if (!account?.anonymous) throw new Error('Could not start a fresh guest session');
+    startCleanAccountProfile(account);
+    finishAccountSignIn(account);
   } catch (error) {
+    console.error('Guest sign-in failed', error?.code || error);
     loginError.textContent = 'Could not start a guest session. Please try again.';
   } finally {
     guestSignInBtn.disabled = false;
@@ -960,26 +2048,108 @@ profileLogoutBtn.addEventListener('click', async () => {
   }
 });
 
-function closeUserProfileModal() {
-  if (userProfileModal.dataset.firstRun === 'true' && !userProfile.name) return;
+profileSetupBackBtn.addEventListener('click', async () => {
+  if (profileSetupStep === 1) {
+    profileSetupBackBtn.disabled = true;
+    userProfileError.textContent = '';
+    try {
+      await window.itinerarySync.signOut();
+      userProfileModal.classList.add('hidden');
+      userProfileModal.classList.remove('is-onboarding');
+      document.body.classList.remove('user-profile-pending');
+      document.body.classList.add('login-pending');
+      window.__IS_AUTHENTICATED__ = false;
+      loginGate.classList.remove('hidden');
+      loginError.textContent = '';
+      googleSignInBtn.focus();
+    } catch (error) {
+      userProfileError.textContent = 'Could not return to sign in. Please try again.';
+      profileSetupBackBtn.disabled = false;
+    }
+    return;
+  }
+  profileSetupStep -= 1;
+  userProfileError.textContent = '';
+  renderProfileSetupStep();
+  if (profileSetupStep === 1) profileSetupNameInput.focus();
+  else if (profileSetupStep === 2) profileSetupAvatarGrid.querySelector('.selected')?.focus();
+  else if (profileSetupStep === 3) profileSetupHabitsStep.querySelector('input:checked')?.focus();
+  else profileSetupNextBtn.focus();
+});
+
+profileSetupForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  userProfileError.textContent = '';
+  if (profileSetupStep === 1) {
+    if (!profileSetupNameInput.value.trim()) {
+      userProfileError.textContent = 'Enter your name to continue.';
+      profileSetupNameInput.focus();
+      return;
+    }
+    profileSetupStep = 2;
+    renderProfileSetupStep();
+    profileSetupAvatarGrid.querySelector('.selected')?.focus();
+    return;
+  }
+  if (profileSetupStep === 2) {
+    profileSetupStep = 3;
+    renderProfileSetupStep();
+    profileSetupHabitsStep.querySelector('input:checked')?.focus();
+    return;
+  }
+  if (profileSetupStep === 3) {
+    const planningHabit = profileSetupForm.querySelector('input[name="planningHabit"]:checked')?.value;
+    if (!planningHabit) {
+      userProfileError.textContent = 'Choose the planning style that fits you best.';
+      profileSetupHabitsStep.querySelector('input')?.focus();
+      return;
+    }
+    profileSetupStep = 4;
+    renderProfileSetupStep();
+    profileSetupNextBtn.focus();
+    return;
+  }
+
+  const planningHabit = profileSetupForm.querySelector('input[name="planningHabit"]:checked')?.value;
+  const name = profileSetupNameInput.value.trim().slice(0, 40);
+  userProfile.name = name;
+  userProfile.avatarId = getTravelerAvatar(selectedProfileAvatarId, name).id;
+  userProfile.travelerPersonality = selectedTravelerPersonality;
+  userProfile.planningHabit = planningHabit;
+  userProfile.setupComplete = true;
+  userProfile.uid = window.itinerarySync?.getUid?.() || userProfile.uid;
+  try {
+    persistUserProfile();
+  } catch (error) {
+    userProfileError.textContent = 'Could not save your profile. Try again.';
+    return;
+  }
+  if (!state.memberProfiles || typeof state.memberProfiles !== 'object') state.memberProfiles = {};
+  state.memberProfiles[name] = userProfile.avatarId;
+  saveState();
+  renderUserProfile();
   userProfileModal.classList.add('hidden');
   document.body.classList.remove('user-profile-pending');
-}
+  if (!collaborationStarted) initializeCollaboration();
+});
 
 userProfileForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const name = userNameInput.value.trim().slice(0, 40);
   if (!name) {
-    userProfileError.textContent = 'Enter your name.';
+    document.getElementById('profileEditError').textContent = 'Enter your name.';
     return;
   }
   const previousName = userProfile.name;
   userProfile.name = name;
   userProfile.avatarId = getTravelerAvatar(selectedProfileAvatarId, name).id;
+  userProfile.travelerPersonality = selectedTravelerPersonality;
+  userProfile.setupComplete = true;
+  userProfile.uid = window.itinerarySync?.getUid?.() || userProfile.uid;
   try {
-    localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(userProfile));
+    persistUserProfile();
   } catch (error) {
-    userProfileError.textContent = 'Could not save your profile. Try again.';
+    document.getElementById('profileEditError').textContent = 'Could not save your profile. Try again.';
     return;
   }
   if (!state.memberProfiles || typeof state.memberProfiles !== 'object') state.memberProfiles = {};
@@ -987,34 +2157,34 @@ userProfileForm.addEventListener('submit', (event) => {
   state.memberProfiles[name] = userProfile.avatarId;
   saveState();
   renderUserProfile();
-  closeUserProfileModal();
+  document.getElementById('profileEditError').textContent = '';
+  const customizationToggle = userProfileForm.querySelector('.avatar-preview-edit');
+  const customizationPanel = userProfileForm.querySelector('.avatar-customization-panel');
+  const profileDetails = userProfileForm.querySelector('.traveler-profile-edit-fields');
+  if (customizationToggle) {
+    customizationToggle.setAttribute('aria-expanded', 'false');
+    customizationToggle.setAttribute('aria-label', 'Customize avatar');
+  }
+  if (customizationPanel) customizationPanel.hidden = true;
+  if (profileDetails) profileDetails.hidden = true;
   if (!collaborationStarted) initializeCollaboration();
 });
 
-itineraryProfileBtn.addEventListener('click', () => openUserProfileModal(false));
-closeUserProfileBtn.addEventListener('click', closeUserProfileModal);
+itineraryProfileBtn.addEventListener('click', () => {
+  userNameInput.value = userProfile.name;
+  selectedProfileAvatarId = userProfile.avatarId;
+  selectedTravelerPersonality = userProfile.travelerPersonality;
+  renderTravelerAvatarGrid();
+  document.getElementById('profileEditError').textContent = '';
+  setActiveAppView('profile');
+});
 
-// Initialize profile modal settings selects and persist changes
-if (userProfileLanguageSelect) {
-  userProfileLanguageSelect.value = state.language || 'en';
-  userProfileLanguageSelect.addEventListener('change', (e) => {
-    state.language = e.target.value;
-    saveState();
-    renderUserProfile();
-  });
-}
-
-if (userProfileCurrencySelect) {
-  userProfileCurrencySelect.value = state.targetCurrency || state.walletTargetCurrency || 'HKD';
-  userProfileCurrencySelect.addEventListener('change', (e) => {
-    const code = e.target.value;
-    state.targetCurrency = code;
-    state.walletTargetCurrency = code;
-    if (targetCurrencySelect) targetCurrencySelect.value = code;
-    saveState();
-    renderUserProfile();
-  });
-}
+conflictResolutionToggle.checked = state.conflictResolutionAssistance !== false;
+conflictResolutionToggle.addEventListener('change', () => {
+  state.conflictResolutionAssistance = conflictResolutionToggle.checked;
+  saveState();
+  render();
+});
 
 // Initialize font controls and apply saved preferences
 function applyFontSettings() {
@@ -1081,74 +2251,41 @@ if (profileFontOptions) {
 applyFontSettings();
 applyTitleStyling();
 
-// Map spot selectors toggle (Spot A / Spot B)
-(function initMapSpotToggle() {
+// Day-pill visibility control
+(function initDayPillToggle() {
+  const toggle = document.getElementById('dayPillToggle');
+  const legend = document.getElementById('mapLegend');
+  if (!toggle || !legend) return;
+
+  toggle.addEventListener('click', () => {
+    const isExpanded = toggle.getAttribute('aria-expanded') === 'true';
+    legend.hidden = isExpanded;
+    toggle.setAttribute('aria-expanded', String(!isExpanded));
+    const label = isExpanded ? 'Expand day pills' : 'Collapse day pills';
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
+  });
+})();
+
+// Map compass reset control
+(function initMapCompassReset() {
   const mapStage = document.querySelector('.map-stage');
-  const toggleBtn = document.getElementById('mapToggleSpotSelectBtn');
-  const toolbar = document.querySelector('.map-route-toolbar');
   const toggleLegendBtn = document.getElementById('mapToggleLegendBtn');
   const mapLegend = document.getElementById('mapLegend');
-  if (!toggleBtn || !mapStage || !toolbar) return;
+  if (!mapStage) return;
 
-  // set initial state from saved state
-  const hidden = !!state.mapSpotSelectHidden;
-  if (hidden) mapStage.classList.add('spot-select-hidden');
-  toggleBtn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
-  toggleBtn.title = hidden ? 'Show spot selectors' : 'Hide spot selectors';
-
-  toggleBtn.addEventListener('click', () => {
-    const nowHidden = mapStage.classList.toggle('spot-select-hidden');
-    toggleBtn.setAttribute('aria-pressed', nowHidden ? 'true' : 'false');
-    toggleBtn.title = nowHidden ? 'Show spot selectors' : 'Hide spot selectors';
-    state.mapSpotSelectHidden = !!nowHidden;
-    saveState();
-  });
-  // Update visible label/icon to save space when collapsed
-  const labelSpan = toggleBtn.querySelector('.map-toggle-label');
-  function refreshToggleLabel(hiddenState) {
-    if (!labelSpan) return;
-    if (hiddenState) {
-      labelSpan.style.display = 'none';
-    } else {
-      labelSpan.style.display = '';
-      labelSpan.textContent = ''; // Keep label text empty to match the clean design in the reference image
-    }
-  }
-  // apply initial label state
-  refreshToggleLabel(hidden);
-  // observe changes
-  toggleBtn.addEventListener('click', () => refreshToggleLabel(mapStage.classList.contains('spot-select-hidden')));
-
-  // Map Legend toggle setup
   if (toggleLegendBtn && mapLegend) {
-    const legendHidden = !!state.mapLegendHidden;
-    if (legendHidden) {
-      mapLegend.style.display = 'none';
-      toggleLegendBtn.setAttribute('aria-pressed', 'true');
-      toggleLegendBtn.style.background = 'linear-gradient(#fff,#f3f3f3)';
-      toggleLegendBtn.style.color = 'var(--theme-accent-dark, #10285f)';
-    } else {
-      mapLegend.style.display = '';
-      toggleLegendBtn.setAttribute('aria-pressed', 'false');
-      toggleLegendBtn.style.background = 'var(--theme-accent-dark, #10285f)';
-      toggleLegendBtn.style.color = '#ffffff';
-    }
-
+    toggleLegendBtn.title = t('resetMapNorth');
+    toggleLegendBtn.setAttribute('aria-label', t('resetMapNorth'));
+    toggleLegendBtn.removeAttribute('aria-pressed');
     toggleLegendBtn.addEventListener('click', () => {
-      const nowLegendHidden = mapLegend.style.display === '';
-      if (nowLegendHidden) {
-        mapLegend.style.display = 'none';
-        toggleLegendBtn.setAttribute('aria-pressed', 'true');
-        toggleLegendBtn.style.background = 'linear-gradient(#fff,#f3f3f3)';
-        toggleLegendBtn.style.color = 'var(--theme-accent-dark, #10285f)';
-      } else {
-        mapLegend.style.display = '';
-        toggleLegendBtn.setAttribute('aria-pressed', 'false');
-        toggleLegendBtn.style.background = 'var(--theme-accent-dark, #10285f)';
-        toggleLegendBtn.style.color = '#ffffff';
+      resetMapNorth();
+      if (mapStage) {
+        mapStage.classList.remove('map-compass-reset');
+        void mapStage.offsetWidth;
+        mapStage.classList.add('map-compass-reset');
+        setTimeout(() => mapStage.classList.remove('map-compass-reset'), 420);
       }
-      state.mapLegendHidden = nowLegendHidden;
-      saveState();
     });
   }
 })();
@@ -1160,9 +2297,17 @@ function saveState() {
   if (!collaborationStarted || applyingRemoteState || !window.itinerarySync?.isConfigured()) return;
   clearTimeout(cloudSaveTimer);
   const tripId = state.activeTripId;
+  if (saveRevisionTripId !== tripId) {
+    saveRevisionTripId = tripId;
+    localSaveRevision = 0;
+    syncedSaveRevision = 0;
+  }
+  const saveRevision = ++localSaveRevision;
   const snapshot = createTripSnapshot();
-  cloudSaveTimer = setTimeout(() => {
-    if (state.activeTripId === tripId) window.itinerarySync.save(tripId, snapshot);
+  cloudSaveTimer = setTimeout(async () => {
+    if (state.activeTripId !== tripId) return;
+    const saved = await window.itinerarySync.save(tripId, snapshot);
+    if (saved) syncedSaveRevision = Math.max(syncedSaveRevision, saveRevision);
   }, 350);
 }
 
@@ -1201,6 +2346,7 @@ function updateCollaborationStatus(status) {
 
 function applyRemoteTrip(remoteState) {
   if (!remoteState || typeof remoteState !== 'object') return;
+  if (saveRevisionTripId === state.activeTripId && localSaveRevision > syncedSaveRevision) return;
   
   // To avoid interrupting the current user's active session, disrupting inputs or jumping pages,
   // we do not force-merge the remote state automatically if other members are online/modifying.
@@ -1326,9 +2472,9 @@ async function shareActiveTripLink() {
       return;
     }
     await navigator.clipboard.writeText(shareData.url);
-    const label = profileShareTripBtn.querySelector('span');
-    label.textContent = state.language === 'zh' ? '連結已複製' : 'Link copied';
-    setTimeout(() => { label.textContent = t('shareTrip'); }, 1800);
+    const originalTitle = itineraryShareTripBtn.title;
+    itineraryShareTripBtn.title = state.language === 'zh' ? '連結已複製' : 'Link copied';
+    setTimeout(() => { itineraryShareTripBtn.title = originalTitle; }, 1800);
   } catch (error) {
     if (error?.name !== 'AbortError') {
       window.prompt(state.language === 'zh' ? '複製此行程連結' : 'Copy this trip link', shareData.url);
@@ -1491,12 +2637,12 @@ exitSharedTripBtn.addEventListener('click', () => {
 function initializeCollaboration() {
   collaborationStarted = true;
   if (requestedTripId) document.body.classList.add('trip-access-pending');
-  if (profileShareTripBtn) profileShareTripBtn.addEventListener('click', shareActiveTripLink);
-  connectActiveTrip().then(async () => {
-    const switchedTrip = await reconcileTripLibraryFromCloud();
-    if (switchedTrip) await connectActiveTrip();
+  (async () => {
+    if (!requestedTripId) await reconcileTripLibraryFromCloud();
+    await connectActiveTrip();
+    await reconcileTripLibraryFromCloud();
     await refreshTripLibraryOwnership();
-  });
+  })();
 }
 
 function init(skipCollaboration = false) {
@@ -1516,6 +2662,7 @@ function init(skipCollaboration = false) {
   if (!Array.isArray(state.savedRoutes)) state.savedRoutes = [];
   if (!Array.isArray(state.aiSearchHistory)) state.aiSearchHistory = [];
   if (!state.walletTargetCurrency) state.walletTargetCurrency = 'HKD';
+  if (typeof state.conflictResolutionAssistance !== 'boolean') state.conflictResolutionAssistance = true;
   if (!Array.isArray(state.cities)) state.cities = [];
   if (!Array.isArray(state.members)) state.members = [];
   if (!state.memberProfiles || typeof state.memberProfiles !== 'object') state.memberProfiles = {};
@@ -1542,8 +2689,10 @@ function init(skipCollaboration = false) {
 
 languageSelect.addEventListener('change', () => {
   state.language = languageSelect.value === 'zh' ? 'zh' : 'en';
+  const refreshTransitRoute = mapViewMode === 'route' && routeModeSelect.value === 'TRANSIT';
   saveState();
   render();
+  if (refreshTransitRoute && mapsApiLoaded) requestSuggestedRoute();
 });
 
 themeButtons.forEach((button) => {
@@ -1652,7 +2801,161 @@ tripOwnerPinInput.addEventListener('input', () => {
 });
 
 appTabs.forEach((tab) => {
-  tab.addEventListener('click', () => setActiveAppView(tab.dataset.appTab));
+  tab.addEventListener('click', () => {
+    if (tab.dataset.appTab === 'aitinerary') openAIPlanner();
+    else {
+      if (tab.dataset.appTab === 'profile') prepareTravelerProfileEditor();
+      setActiveAppView(tab.dataset.appTab);
+    }
+  });
+});
+
+const searchableTabAliases = {
+  itinerary: ['plan', 'schedule', 'trip'],
+  map: ['maps', 'places', 'route'],
+  wallet: ['bills', 'budget', 'expenses', 'money', 'trip analysis'],
+  shopping: ['cart', 'shopping list', 'buy'],
+  aitinerary: ['ai', 'ai chat', 'assistant', 'planner'],
+  profile: ['account', 'settings', 'traveler']
+};
+
+function prepareTravelerProfileEditor() {
+  userNameInput.value = userProfile.name;
+  selectedProfileAvatarId = userProfile.avatarId;
+  selectedTravelerPersonality = userProfile.travelerPersonality;
+  renderTravelerAvatarGrid();
+  document.getElementById('profileEditError').textContent = '';
+}
+
+function getTabSearchMatches(query) {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  if (!normalizedQuery) return [];
+  return [...appTabs].filter((tab) => {
+    if (getComputedStyle(tab).display === 'none') return false;
+    const label = tab.textContent.trim().toLocaleLowerCase();
+    const aliases = searchableTabAliases[tab.dataset.appTab] || [];
+    return label.includes(normalizedQuery) || aliases.some((alias) => alias.includes(normalizedQuery));
+  });
+}
+
+function closeTabSearchResults() {
+  desktopTabSearchResults.classList.add('hidden');
+  desktopTabSearchResults.replaceChildren();
+  desktopTabSearchInput.setAttribute('aria-expanded', 'false');
+  desktopTabSearchInput.removeAttribute('aria-activedescendant');
+}
+
+function renderTabSearchResults() {
+  const matches = getTabSearchMatches(desktopTabSearchInput.value);
+  desktopTabSearchResults.replaceChildren();
+  if (!matches.length) {
+    if (desktopTabSearchInput.value.trim()) {
+      const emptyState = document.createElement('p');
+      emptyState.className = 'desktop-tab-search-empty';
+      emptyState.textContent = 'No matching tabs';
+      desktopTabSearchResults.append(emptyState);
+      desktopTabSearchResults.classList.remove('hidden');
+      desktopTabSearchInput.setAttribute('aria-expanded', 'true');
+    } else {
+      closeTabSearchResults();
+    }
+    return matches;
+  }
+
+  matches.forEach((tab, index) => {
+    const result = document.createElement('button');
+    result.type = 'button';
+    result.id = `desktopTabSearchResult-${index}`;
+    result.className = 'desktop-tab-search-result';
+    result.setAttribute('role', 'option');
+    result.setAttribute('aria-selected', 'false');
+    const icon = tab.querySelector('svg')?.cloneNode(true);
+    const label = document.createElement('span');
+    label.textContent = tab.textContent.trim();
+    if (icon) result.append(icon);
+    result.append(label);
+    result.addEventListener('click', () => {
+      tab.click();
+      desktopTabSearchInput.value = '';
+      closeTabSearchResults();
+      desktopTabSearchInput.blur();
+    });
+    desktopTabSearchResults.append(result);
+  });
+  desktopTabSearchResults.classList.remove('hidden');
+  desktopTabSearchInput.setAttribute('aria-expanded', 'true');
+  return matches;
+}
+
+desktopTabSearchInput.addEventListener('input', renderTabSearchResults);
+desktopTabSearchInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    closeTabSearchResults();
+    desktopTabSearchInput.blur();
+    return;
+  }
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    const firstResult = desktopTabSearchResults.querySelector('.desktop-tab-search-result');
+    firstResult?.click();
+  }
+});
+document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k' && window.matchMedia('(min-width: 960px)').matches) {
+    event.preventDefault();
+    desktopTabSearchInput.focus();
+    desktopTabSearchInput.select();
+  }
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!event.target.closest('.desktop-tab-search')) closeTabSearchResults();
+});
+
+desktopSettingsBtn.addEventListener('click', () => {
+  setActiveAppView('profile');
+  requestAnimationFrame(() => {
+    document.getElementById('profileSettingsTitle')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+});
+desktopAccountBtn.addEventListener('click', () => {
+  const isGoogleAccount = desktopAccountBtn.dataset.accountAction === 'logout';
+  if (isGoogleAccount) profileLogoutBtn.click();
+  else {
+    setActiveAppView('profile');
+    requestAnimationFrame(() => profileGoogleLoginBtn.click());
+  }
+});
+desktopUpgradeBtn.addEventListener('click', () => {
+  desktopUpgradeStatus.textContent = 'Mytinerary Pro is coming soon.';
+});
+desktopUpgradeLearnMoreBtn.addEventListener('click', () => {
+  const isExpanded = desktopUpgradeLearnMoreBtn.getAttribute('aria-expanded') === 'true';
+  desktopUpgradeLearnMoreBtn.setAttribute('aria-expanded', String(!isExpanded));
+  desktopUpgradeDetails.hidden = isExpanded;
+});
+desktopHelpBtn.addEventListener('click', () => {
+  desktopHelpModal.classList.remove('hidden');
+  closeDesktopHelpBtn.focus();
+});
+closeDesktopHelpBtn.addEventListener('click', () => desktopHelpModal.classList.add('hidden'));
+desktopHelpModal.addEventListener('click', (event) => {
+  if (event.target === desktopHelpModal) desktopHelpModal.classList.add('hidden');
+});
+desktopHelpModal.querySelectorAll('[data-help-view]').forEach((button) => {
+  button.addEventListener('click', () => {
+    setActiveAppView(button.dataset.helpView);
+    desktopHelpModal.classList.add('hidden');
+  });
+});
+desktopHelpAI.addEventListener('click', () => {
+  desktopHelpModal.classList.add('hidden');
+  openAIPlanner();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !desktopHelpModal.classList.contains('hidden')) {
+    desktopHelpModal.classList.add('hidden');
+    desktopHelpBtn.focus();
+  }
 });
 
 profileTripName.addEventListener('click', () => {
@@ -1680,10 +2983,18 @@ document.addEventListener('keydown', (event) => {
 });
 
 function setActiveAppView(viewName) {
+  if (viewName === 'aitinerary'
+    && aiPlannerPanel.parentElement !== aiPlannerWorkspace) {
+    openAIPlanner();
+    return;
+  }
   document.body.dataset.activeView = viewName;
-  settingsBtn.setAttribute('aria-label', viewName === 'profile'
+  const isProfileView = viewName === 'profile';
+  settingsBtn.setAttribute('aria-label', isProfileView
     ? (state.language === 'zh' ? '新增行程' : 'Add trip')
     : (state.language === 'zh' ? '編輯行程' : 'Edit trip'));
+  const settingsLabel = settingsBtn.querySelector('.new-trip-label');
+  if (settingsLabel) settingsLabel.textContent = isProfileView ? 'New' : 'Edit';
   appViews.forEach((view) => {
     view.classList.toggle('app-view-hidden', view.dataset.appView !== viewName);
   });
@@ -1709,7 +3020,7 @@ function setActiveAppView(viewName) {
   if (viewName === 'map' && mapsApiLoaded) {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        if (activeMapProvider === 'naver') map.invalidateSize({ animate: false });
+        if (isLeafletMapProvider()) map.invalidateSize({ animate: false });
         else google.maps.event.trigger(map, 'resize');
         updateMapMarkers();
       });
@@ -1728,9 +3039,22 @@ function updateAppTabIndicator() {
 
 window.addEventListener('resize', updateAppTabIndicator);
 
+let nameInputViewportBaseline = window.visualViewport?.height || window.innerHeight;
+
 function updateKeyboardViewportHeight() {
-  const viewportHeight = window.visualViewport?.height || window.innerHeight;
+  const visualViewport = window.visualViewport;
+  const viewportHeight = visualViewport?.height || window.innerHeight;
+  const nameFieldFocused = document.activeElement?.id === 'profileSetupNameInput';
+
+  if (nameFieldFocused) {
+    profileSetupWizard.classList.toggle('is-name-input-focused', viewportHeight < nameInputViewportBaseline - 80);
+  } else {
+    nameInputViewportBaseline = viewportHeight;
+    profileSetupWizard.classList.remove('is-name-input-focused');
+  }
+
   document.documentElement.style.setProperty('--app-visual-height', `${Math.round(viewportHeight)}px`);
+  document.documentElement.style.setProperty('--app-visual-offset-top', `${Math.round(visualViewport?.offsetTop || 0)}px`);
 }
 
 function keepPopupFieldVisible(event) {
@@ -1744,6 +3068,14 @@ function keepPopupFieldVisible(event) {
 updateKeyboardViewportHeight();
 window.visualViewport?.addEventListener('resize', updateKeyboardViewportHeight);
 window.visualViewport?.addEventListener('scroll', updateKeyboardViewportHeight);
+document.getElementById('profileSetupNameInput')?.addEventListener('focus', () => {
+  nameInputViewportBaseline = window.visualViewport?.height || window.innerHeight;
+  profileSetupWizard.classList.add('is-name-input-focused');
+});
+document.getElementById('profileSetupNameInput')?.addEventListener('blur', () => {
+  profileSetupWizard.classList.remove('is-name-input-focused');
+  requestAnimationFrame(updateKeyboardViewportHeight);
+});
 document.addEventListener('focusin', keepPopupFieldVisible);
 
 setActiveAppView('itinerary');
@@ -1887,7 +3219,55 @@ function downloadItinerary() {
   URL.revokeObjectURL(url);
 }
 
-profileExportItineraryBtn.addEventListener('click', downloadItinerary);
+itineraryDownloadTripBtn.addEventListener('click', downloadItinerary);
+itineraryShareTripBtn.addEventListener('click', shareActiveTripLink);
+
+if (itineraryTripActions && itineraryTripActionsToggle) {
+  const setTripActionsExpanded = (expanded) => {
+    itineraryTripActionsToggle.setAttribute('aria-expanded', String(expanded));
+    const label = expanded ? 'Collapse trip actions' : 'Expand trip actions';
+    itineraryTripActionsToggle.setAttribute('aria-label', label);
+    itineraryTripActionsToggle.title = label;
+
+    window.clearTimeout(itineraryTripActions.collapseTimer);
+    window.clearTimeout(itineraryTripActions.transitionTimer);
+    if (expanded) {
+      itineraryTripActions.hidden = false;
+      itineraryTripActions.inert = false;
+      itineraryTripActions.setAttribute('aria-hidden', 'false');
+      itineraryTripActions.transitionTimer = window.setTimeout(() => {
+        if (itineraryTripActionsToggle.getAttribute('aria-expanded') === 'true') {
+          itineraryTripActions.classList.remove('is-collapsed');
+        }
+      }, 20);
+      return;
+    }
+
+    itineraryTripActions.inert = true;
+    itineraryTripActions.setAttribute('aria-hidden', 'true');
+    itineraryTripActions.classList.add('is-collapsed');
+    if (itineraryTripActions.hidden) return;
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 180;
+    itineraryTripActions.collapseTimer = window.setTimeout(() => {
+      if (itineraryTripActionsToggle.getAttribute('aria-expanded') === 'false') {
+        itineraryTripActions.hidden = true;
+      }
+    }, duration);
+  };
+
+  const initiallyExpanded = !window.matchMedia('(max-width: 640px)').matches;
+  itineraryTripActions.hidden = !initiallyExpanded;
+  itineraryTripActions.inert = !initiallyExpanded;
+  itineraryTripActions.setAttribute('aria-hidden', String(!initiallyExpanded));
+  if (!initiallyExpanded) itineraryTripActions.classList.add('is-collapsed');
+  itineraryTripActionsToggle.setAttribute('aria-expanded', String(initiallyExpanded));
+  const initialLabel = initiallyExpanded ? 'Collapse trip actions' : 'Expand trip actions';
+  itineraryTripActionsToggle.setAttribute('aria-label', initialLabel);
+  itineraryTripActionsToggle.title = initialLabel;
+  itineraryTripActionsToggle.addEventListener('click', () => {
+    setTripActionsExpanded(itineraryTripActionsToggle.getAttribute('aria-expanded') !== 'true');
+  });
+}
 
 newTripBtn.addEventListener('click', () => {
   saveState();
@@ -2040,12 +3420,12 @@ activityForm.addEventListener('submit', async (e) => {
     if (currentNaverUrl) {
       // Skip the warning and allow submitting
     } else {
-      await koreaPlaceLocalizationPromise;
-      if (submissionId !== activitySubmissionId || document.getElementById('activityDate').value !== date) return;
       const localizedLocation = activityLocationInput.value.trim();
       const localizedAddress = activityDescriptionInput.value.trim() || currentPlaceAddress;
-      if (!/[가-힣]/.test(localizedLocation) || !/[가-힣]/.test(localizedAddress)) {
-        if (localizedLocation && !currentPlaceId && !/[가-힣]/.test(localizedLocation)) {
+      const hasUnlocalizedText = (localizedLocation && !/[가-힣]/.test(localizedLocation))
+        || (localizedAddress && !/[가-힣]/.test(localizedAddress));
+      if (hasUnlocalizedText && !currentPlaceId) {
+        if (localizedLocation && !/[가-힣]/.test(localizedLocation)) {
           const requestId = ++placeLookupRequestId;
           placeLookupStatus.textContent = state.language === 'zh' ? '正在轉換搜尋字詞為韓文…' : 'Translating the search to Korean…';
           const translated = await retryGooglePlacesInKorean(localizedLocation, requestId);
@@ -2240,12 +3620,14 @@ activityForm.addEventListener('submit', async (e) => {
       state.activities.push(card);
     });
   }
+  const savedDayIndex = getTripDays().indexOf(savedActivity?.date);
+  if (savedDayIndex >= 0) selectedDayIndex = savedDayIndex;
   saveState();
-  render();
   activityForm.reset();
   shoppingItemsDraft = [];
   editingActivityId = null;
   closeActivityModal();
+  render();
 });
 
 addActivityBtn.addEventListener('click', () => {
@@ -2253,6 +3635,13 @@ addActivityBtn.addEventListener('click', () => {
 });
 
 aiPlanBtn.addEventListener('click', openAIPlanner);
+document.querySelector('.ai-prompt-starters')?.addEventListener('click', (event) => {
+  const starter = event.target.closest('[data-ai-prompt]');
+  if (!starter) return;
+  aiPlannerPreferences.value = starter.dataset.aiPrompt;
+  resizeAIPlannerPreferences();
+  aiPlannerPreferences.focus();
+});
 hideAitineraryBtn.addEventListener('click', () => setAitineraryLauncherHidden(true));
 showAitineraryBtn.addEventListener('click', () => setAitineraryLauncherHidden(false));
 closeAIPlannerBtn.addEventListener('click', closeAIPlanner);
@@ -2380,11 +3769,19 @@ async function openAIPlanner() {
   aiPlannerStartDate.readOnly = false;
   aiPlannerEndDate.readOnly = false;
   setAitineraryAskButton(false);
-  aiPlannerModal.classList.remove('hidden');
+  aiPlannerPanel.setAttribute('aria-modal', 'false');
+  aiPlannerWorkspace.appendChild(aiPlannerPanel);
+  aiPlannerModal.classList.add('hidden');
+  aiPlannerContext.open = false;
+  setActiveAppView('aitinerary');
+  if (window.matchMedia('(min-width: 960px)').matches) aiPlannerPreferences.focus();
   renderAISearchHistory();
-  aiPlannerDestination.focus();
   await refreshAIUsageStatus();
 }
+
+aiPlannerForm.addEventListener('invalid', (event) => {
+  if (event.target.closest('.ai-planner-context')) aiPlannerContext.open = true;
+}, true);
 
 async function refreshAIUsageStatus() {
   aiPlannerUsageRemaining.textContent = state.language === 'zh' ? '正在檢查額度…' : 'Checking usage…';
@@ -2420,22 +3817,21 @@ function setAIUsage(usage) {
 function closeAIPlanner() {
   if (generateAIPlanBtn.disabled) return;
   clearAIRoutePreview();
-  aiPlannerModal.classList.add('hidden');
+  setActiveAppView('itinerary');
+  aiPlanBtn.focus();
 }
 
 function setAIThinking(isThinking) {
   aiPlannerForm.setAttribute('aria-busy', String(isThinking));
   aiThinkingIndicator.classList.toggle('hidden', !isThinking);
+  aiPlannerDetailsTitle.classList.toggle('is-thinking', isThinking);
 }
 
 function setAitineraryAskButton(isThinking) {
-  generateAIPlanBtn.replaceChildren();
-  const icon = document.createElement('span');
-  icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = '✦';
-  generateAIPlanBtn.append(icon, document.createTextNode(isThinking
-    ? (state.language === 'zh' ? ' Aitinerary 思考中…' : ' Aitinerary is thinking…')
-    : (state.language === 'zh' ? ' 詢問 Aitinerary' : ' Ask Aitinerary')));
+  generateAIPlanBtn.classList.toggle('is-thinking', isThinking);
+  generateAIPlanBtn.setAttribute('aria-label', isThinking
+    ? (state.language === 'zh' ? 'Aitinerary 思考中' : 'Aitinerary is thinking')
+    : (state.language === 'zh' ? '詢問 Aitinerary' : 'Ask Aitinerary'));
 }
 
 function setAitineraryLauncherHidden(isHidden, persist = true) {
@@ -2451,6 +3847,7 @@ function clearAIRoutePreview() {
   pendingAICreatePreview = null;
   pendingAIActivitySuggestions = null;
   pendingAIReferencePlaceList = null;
+  activeAIHistoryPreviewId = '';
   aiRoutePreviewList.innerHTML = '';
   aiRoutePreviewSummary.textContent = '';
   aiRoutePreview.classList.add('hidden');
@@ -2489,11 +3886,16 @@ function saveAISearchHistory(action) {
 }
 
 function openAISearchHistoryEntry(entry) {
+  if (activeAIHistoryPreviewId === entry.id && !aiRoutePreview.classList.contains('hidden')) {
+    clearAIRoutePreview();
+    return;
+  }
   clearAIRoutePreview();
   aiPlannerDestination.value = entry.destination || '';
   aiPlannerStartDate.value = entry.startDate || '';
   aiPlannerEndDate.value = entry.endDate || '';
   aiPlannerPreferences.value = entry.prompt || '';
+  resizeAIPlannerPreferences();
   if (entry.action === 'optimize-route' && Array.isArray(entry.data)) {
     pendingAIRoutePreview = JSON.parse(JSON.stringify(entry.data));
     renderAIRoutePreview();
@@ -2507,6 +3909,7 @@ function openAISearchHistoryEntry(entry) {
     aiPlannerStatus.textContent = state.language === 'zh' ? '此歷史預覽已無法開啟。' : 'This saved preview is no longer available.';
     return;
   }
+  activeAIHistoryPreviewId = entry.id;
   aiPlannerStatus.textContent = state.language === 'zh' ? '已開啟最近的 Aitinerary 預覽。確認後即可套用。' : 'Recent Aitinerary preview opened. Review it before applying.';
 }
 
@@ -3231,7 +4634,7 @@ function renderAIReferencePlaceList() {
       addedIcon.dataset.lucide = 'check';
       addedIcon.setAttribute('aria-hidden', 'true');
       addButton.append(addedIcon, document.createTextNode(state.language === 'zh' ? '已新增' : 'Added'));
-      window.lucide?.createIcons({ nodes: [addButton] });
+      window.MorphiconsIcons?.render(addButton);
       aiPlannerStatus.textContent = state.language === 'zh'
         ? `${place.location || place.title} 已新增至 ${activityDate}。`
         : `${place.location || place.title} added to ${activityDate}.`;
@@ -3243,7 +4646,7 @@ function renderAIReferencePlaceList() {
   });
   aiRoutePreview.classList.remove('hidden');
   applyAIRouteBtn.classList.add('hidden');
-  window.lucide?.createIcons({ nodes: [aiRoutePreviewList] });
+  window.MorphiconsIcons?.render(aiRoutePreviewList);
 }
 
 function applyOptimizedActivityOrder(activities, routePreview) {
@@ -3282,6 +4685,7 @@ function applyAIRoutePreview() {
     saveState();
     selectedDayIndex = 0;
     aiPlannerPreferences.value = '';
+    resizeAIPlannerPreferences();
     clearAIRoutePreview();
     aiPlannerModal.classList.add('hidden');
     setActiveAppView('itinerary');
@@ -3619,9 +5023,9 @@ aiPlannerForm.addEventListener('submit', async (event) => {
   clearAIRoutePreview();
   generateAIPlanBtn.disabled = true;
   closeAIPlannerBtn.disabled = true;
+  aiPlannerStatus.textContent = state.language === 'zh' ? 'Aitinerary 正在理解你的要求並選擇合適的操作。' : 'Aitinerary is interpreting your request and choosing the right action.';
   setAIThinking(true);
   setAitineraryAskButton(true);
-  aiPlannerStatus.textContent = state.language === 'zh' ? 'Aitinerary 正在理解你的要求並選擇合適的操作。' : 'Aitinerary is interpreting your request and choosing the right action.';
   try {
     if (isSavedPlaceListRequest(aiPlannerPreferences.value)) {
       aiPlannerStatus.textContent = state.language === 'zh' ? '正在整理附件中的所有地點…' : 'Preparing every place from the attachment…';
@@ -3971,6 +5375,7 @@ function openActivityModal(activity = null) {
   
   if (!activity) toggleCardFields(activityPaymentMethodInput, activityCardNetworkField, activityCardMarkupField, activityCardRateHint);
   activityModalOverlay.classList.remove('hidden');
+  document.body.classList.add('activity-modal-open');
 }
 
 function toggleFlightDetails(category) {
@@ -3999,16 +5404,17 @@ function initActivityDatePicker(mode = 'single') {
   try {
     activityDatePicker = flatpickr(activityDateInput, {
       mode: mode,
+      locale: getActivityDateLocale(),
       dateFormat: 'Y-m-d',
       altInput: true,
-      altFormat: 'Y-m-d',
+      altFormat: state.language === 'zh' ? 'Y年n月j日' : 'm/d/Y',
       allowInput: true,
       // Minimal SVG Chevrons matching Shadcn UI / Radix Lucide icons
       prevArrow: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left"><path d="m15 18-6-6 6-6"/></svg>`,
       nextArrow: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right"><path d="m9 18 6-6-6-6"/></svg>`,
       plugins: (typeof confirmDate !== 'undefined') ? [new confirmDate({
         confirmIcon: '',
-        confirmText: 'Apply',
+        confirmText: state.language === 'zh' ? '套用' : 'Apply',
         showAlways: true,
         theme: 'light'
       })] : [],
@@ -4035,6 +5441,46 @@ function initActivityDatePicker(mode = 'single') {
   } catch (e) {
     console.warn('flatpickr init failed on activityDate', e);
   }
+}
+
+function applyLocalizedDateTimePickers() {
+  if (typeof flatpickr === 'undefined') return;
+  const language = state.language || 'en';
+  const locale = getActivityDateLocale();
+  document.querySelectorAll('input[type="date"], input[type="time"]').forEach((input) => {
+    input.lang = language === 'zh' ? 'zh-TW' : 'en';
+  });
+
+  const picker = document.getElementById('activityDate')?._flatpickr;
+  if (!picker) return;
+  picker.set('locale', locale);
+  picker.set('altFormat', language === 'zh' ? 'Y年n月j日' : 'm/d/Y');
+  if (picker.altInput) picker.altInput.lang = language === 'zh' ? 'zh-TW' : 'en';
+  if (picker.selectedDates.length) picker.setDate(picker.selectedDates, false);
+  else picker.clear(false);
+  picker.redraw();
+}
+
+function getActivityDateLocale() {
+  if (state.language !== 'zh') return 'default';
+  return {
+    weekdays: {
+      shorthand: ['日', '一', '二', '三', '四', '五', '六'],
+      longhand: ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'],
+    },
+    months: {
+      shorthand: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+      longhand: ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'],
+    },
+    firstDayOfWeek: 1,
+    ordinal: () => '日',
+    rangeSeparator: ' 至 ',
+    weekAbbreviation: '週',
+    scrollTitle: '使用滑鼠滾輪切換',
+    toggleTitle: '點擊切換 12/24 小時制',
+    yearAriaLabel: '年份',
+    time_24hr: true,
+  };
 }
 
 function handleCategoryDatePickerSwitch(category) {
@@ -4342,6 +5788,7 @@ function closeActivityModal() {
   placeLookupRequestId += 1;
   koreaPlaceLocalizationId += 1;
   activityModalOverlay.classList.add('hidden');
+  document.body.classList.remove('activity-modal-open');
 }
 
 function updateActivityExpenseHint(date) {
@@ -4441,15 +5888,36 @@ function isKoreaDestination(destination) {
     || /(^|\s)(seoul|busan|jeju|incheon|daegu|daejeon|gwangju|suwon|gyeongju|gangneung|ulsan|jeonju|pohang)(\s|$)/.test(normalized);
 }
 
+function isJapanDestination(destination) {
+  const normalized = String(destination || '').toLocaleLowerCase().replace(/[.,]/g, ' ');
+  return /(^|\s)(japan|日本|日本国)(\s|$)/.test(normalized)
+    || /(^|\s)(tokyo|kyoto|osaka|yokohama|sapporo|fukuoka|nagoya|hiroshima|nara|kobe|okinawa|hokkaido)(\s|$)/.test(normalized)
+    || /(東京|京都|大阪|横浜|札幌|福岡|名古屋|広島|奈良|神戸|沖縄|北海道)/.test(normalized);
+}
+
 function getMapProviderForDate(date) {
   return isKoreaDestination(getCityForDate(date)) ? 'naver' : 'google';
 }
 
+function getMapCanvasProviderForDate(date) {
+  const destination = getCityForDate(date);
+  if (isKoreaDestination(destination)) return 'naver';
+  if (isJapanDestination(destination)) return 'osm';
+  return 'google';
+}
+
+function getTripMapProviderForState(tripState) {
+  const destinations = tripState?.multipleCities
+    ? (tripState.cities || []).map((city) => city.destination).filter(Boolean)
+    : [tripState?.tripDestination].filter(Boolean);
+  if (destinations.length && destinations.every(isKoreaDestination)) return 'naver';
+  if (destinations.length && destinations.every(isJapanDestination)) return 'osm';
+  return 'google';
+}
+
 function getTripMapProvider() {
-  const destinations = state.multipleCities
-    ? state.cities.map((city) => city.destination).filter(Boolean)
-    : [state.tripDestination].filter(Boolean);
-  return destinations.length && destinations.every(isKoreaDestination) ? 'naver' : 'google';
+  const selectedDate = getTripDays()[selectedDayIndex];
+  return selectedDate ? getMapCanvasProviderForDate(selectedDate) : getTripMapProviderForState(state);
 }
 
 function toISODate(date) {
@@ -4485,8 +5953,11 @@ function renderDayStrip(days) {
 
   days.forEach((dateStr, index) => {
     const date = new Date(dateStr + 'T00:00:00');
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'day-card' + (index === selectedDayIndex ? ' selected' : '');
+    card.setAttribute('aria-pressed', String(index === selectedDayIndex));
+    card.setAttribute('aria-label', date.toLocaleDateString(state.language === 'zh' ? 'zh-TW' : 'en-US', { dateStyle: 'full' }));
     card.style.borderTop = `3px solid ${getDayColor(index)}`;
 
     const badge = document.createElement('span');
@@ -4524,6 +5995,7 @@ async function loadTodayWeather(dateStr, city) {
   todayTimeLocation.textContent = city ? `Time in ${city}` : 'Time in destination';
   todayWeatherDescription.textContent = state.language === 'zh' ? '天氣預報' : 'Forecast';
   todayTemperature.textContent = '—°C';
+  todayWeatherIcon.dataset.morphiconsState = '';
   todayWeatherIcon.textContent = '☀';
   todayBadge.className = 'today-badge weather-default weather-text-light';
   if (!city) return;
@@ -4606,6 +6078,7 @@ function applyTodayWeather(weather) {
   const weatherClass = value.includes('rain') ? 'weather-rain'
     : value.includes('snow') ? 'weather-snow'
       : value.includes('cloud') ? 'weather-cloudy' : 'weather-sunny';
+  todayWeatherIcon.dataset.morphiconsState = weatherClass;
   todayWeatherIcon.textContent = weatherClass === 'weather-rain' ? '☂'
     : weatherClass === 'weather-snow' ? '❄'
       : weatherClass === 'weather-cloudy' ? '☁' : '☀';
@@ -4744,6 +6217,7 @@ function renderTopBar() {
     : [state.tripDestination].filter(Boolean);
   const destinationLabel = destinations.join(' · ');
   topBarDestination.textContent = destinationLabel || (state.language === 'zh' ? '你的' : 'Your');
+  itineraryBannerDestination.textContent = destinationLabel || (state.language === 'zh' ? '你的目的地' : 'Your destination');
   topBarBonVoyage.textContent = getBonVoyagePhrase(destinations[0] || state.tripDestination);
   greetingScript.textContent = getGreetingScript(state.tripDestination);
 }
@@ -4760,18 +6234,33 @@ let mapsApiLoaded = false;
 let mapsApiLoading = false;
 let placeAutocomplete = null;
 let addressAutocomplete = null;
+let legacyAutocompleteFallbackActive = false;
+let modernPlacesLibrary = null;
+let modernPlaceSuggestionsBound = false;
+let modernPlaceSuggestionsLoading = false;
+let modernPlaceSuggestionsTimer = null;
+let modernPlaceSuggestionsRequestId = 0;
+let modernPlaceSessionToken = null;
+let modernPlacePredictions = new Map();
+let legacyPlacePredictions = new Map();
+let activePlaceSuggestionIndex = -1;
+let placeSuggestionEventsBound = false;
 let activeMapProvider = '';
-let koreaMapResizeObserver = null;
+let leafletMapResizeObserver = null;
 let googleMapsLanguage = '';
+
+function isLeafletMapProvider(provider = activeMapProvider) {
+  return provider === 'naver' || provider === 'osm';
+}
 
 function loadTripMapProvider() {
   const provider = getTripMapProvider();
   if (provider === activeMapProvider && (mapsApiLoaded || mapsApiLoading)) return;
   mapMarkerRenderToken += 1;
   mapRenderToken += 1;
-  if (activeMapProvider === 'naver' && typeof map?.remove === 'function') map.remove();
-  koreaMapResizeObserver?.disconnect();
-  koreaMapResizeObserver = null;
+  if (isLeafletMapProvider() && typeof map?.remove === 'function') map.remove();
+  leafletMapResizeObserver?.disconnect();
+  leafletMapResizeObserver = null;
   activeMapProvider = provider;
   mapsApiLoaded = false;
   mapsApiLoading = false;
@@ -4780,36 +6269,57 @@ function loadTripMapProvider() {
   placesService = null;
   directionsService = null;
   tripMapEl.replaceChildren();
-  if (provider === 'naver') {
-    loadKoreaMap();
+  if (isLeafletMapProvider(provider)) {
+    loadLeafletMap();
   } else {
     loadGoogleMaps(GOOGLE_MAPS_API_KEY);
   }
 }
 
-function loadKoreaMap() {
+function getJapanMapCenter(destination) {
+  const normalized = String(destination || '').toLocaleLowerCase();
+  if (/tokyo|東京/.test(normalized)) return { center: [35.6812, 139.7671], zoom: 11 };
+  if (/kyoto|京都/.test(normalized)) return { center: [35.0116, 135.7681], zoom: 11 };
+  if (/osaka|大阪/.test(normalized)) return { center: [34.6937, 135.5023], zoom: 11 };
+  if (/yokohama|横浜/.test(normalized)) return { center: [35.4437, 139.638], zoom: 11 };
+  if (/sapporo|札幌/.test(normalized)) return { center: [43.0618, 141.3545], zoom: 11 };
+  if (/fukuoka|福岡/.test(normalized)) return { center: [33.5904, 130.4017], zoom: 11 };
+  if (/nagoya|名古屋/.test(normalized)) return { center: [35.1815, 136.9066], zoom: 11 };
+  if (/hiroshima|広島/.test(normalized)) return { center: [34.3853, 132.4553], zoom: 11 };
+  if (/nara|奈良/.test(normalized)) return { center: [34.6851, 135.8048], zoom: 11 };
+  if (/kobe|神戸/.test(normalized)) return { center: [34.6901, 135.1955], zoom: 11 };
+  if (/okinawa|沖縄/.test(normalized)) return { center: [26.2124, 127.6809], zoom: 10 };
+  return { center: [36.2048, 138.2529], zoom: 5 };
+}
+
+function loadLeafletMap() {
   if (!window.L) {
-    mapStatus.textContent = state.language === 'zh' ? '無法載入韓國地圖。' : 'The Korea map could not load.';
+    mapStatus.textContent = state.language === 'zh' ? '無法載入地圖。' : 'The map could not load.';
     mapStatus.style.display = 'block';
     return;
   }
   mapsApiLoaded = true;
   mapsApiLoading = false;
-  map = L.map(tripMapEl, { zoomControl: true }).setView([36.5, 127.8], 7);
+  const activeDate = getTripDays()[selectedDayIndex];
+  const destination = getCityForDate(activeDate) || state.tripDestination;
+  const initialView = activeMapProvider === 'osm'
+    ? getJapanMapCenter(destination)
+    : { center: [36.5, 127.8], zoom: 7 };
+  map = L.map(tripMapEl, { zoomControl: false }).setView(initialView.center, initialView.zoom);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors',
   }).addTo(map);
-  koreaMapResizeObserver = new ResizeObserver((entries) => {
+  leafletMapResizeObserver = new ResizeObserver((entries) => {
     const bounds = entries[0]?.contentRect;
-    if (!bounds || bounds.width < 1 || bounds.height < 1 || activeMapProvider !== 'naver') return;
+    if (!bounds || bounds.width < 1 || bounds.height < 1 || !isLeafletMapProvider()) return;
     map.invalidateSize({ animate: false, pan: false });
   });
-  koreaMapResizeObserver.observe(tripMapEl);
+  leafletMapResizeObserver.observe(tripMapEl);
   setTimeout(() => {
-    if (activeMapProvider === 'naver' && map) map.invalidateSize({ animate: false, pan: false });
+    if (isLeafletMapProvider() && map) map.invalidateSize({ animate: false, pan: false });
   }, 250);
-  loadKoreaRatingService();
+  loadMapPlaceServices();
   tripMapEl.style.display = 'block';
   mapStatus.style.display = 'none';
   updateMapMarkers();
@@ -4817,7 +6327,7 @@ function loadKoreaMap() {
   renderDayStrip(getTripDays());
 }
 
-function loadKoreaRatingService() {
+function loadMapPlaceServices() {
   if (!GOOGLE_MAPS_API_KEY || GOOGLE_MAPS_API_KEY === 'YOUR_GOOGLE_MAPS_API_KEY' || GOOGLE_MAPS_API_KEY.length < 20) return;
   window.gm_authFailure = () => {
     restoreActivityLocationInput();
@@ -4826,28 +6336,23 @@ function loadKoreaRatingService() {
   
   const targetLang = getGoogleMapsTargetLanguage();
   const initializePlaces = () => {
-    if (!window.google?.maps?.places || activeMapProvider !== 'naver') return;
+    if (!window.google?.maps?.places || !isLeafletMapProvider()) return;
     placesService = new google.maps.places.PlacesService(document.createElement('div'));
     geocoder = new google.maps.Geocoder();
     directionsService = new google.maps.DirectionsService();
     setupPlaceAutocomplete();
-    if (mapViewMode === 'day') updateKoreaMapMarkers();
-    else if (routeModeSelect.value === 'TRANSIT') requestSuggestedRoute();
+    if (mapViewMode === 'day') updateMapMarkers();
+    else if (activeMapProvider === 'naver' && routeModeSelect.value === 'TRANSIT') requestSuggestedRoute();
   };
-  if (window.google?.maps?.places && googleMapsLanguage === targetLang) {
+  if (window.google?.maps?.places) {
+    googleMapsLanguage ||= targetLang;
     initializePlaces();
     return;
   }
-  const existingScript = document.getElementById('googleMapsApiScript');
-  if (existingScript && googleMapsLanguage !== targetLang) {
-    existingScript.remove();
-    try {
-      delete window.google;
-    } catch (e) {
-      window.google = undefined;
-    }
-    mapsApiLoaded = false;
-    mapsApiLoading = false;
+  const reusableScript = document.getElementById('googleMapsApiScript');
+  if (reusableScript) {
+    reusableScript.addEventListener('load', initializePlaces, { once: true });
+    return;
   }
   
   const script = document.createElement('script');
@@ -4857,6 +6362,10 @@ function loadKoreaRatingService() {
   script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}&libraries=places,geometry&language=${targetLang}${regionParam}`;
   script.async = true;
   script.addEventListener('load', initializePlaces, { once: true });
+  script.addEventListener('error', () => {
+    restoreActivityLocationInput();
+    placeLookupStatus.textContent = 'Google Places could not load. Check the Maps JavaScript API and Places API key restrictions.';
+  }, { once: true });
   document.head.appendChild(script);
 }
 
@@ -4909,20 +6418,20 @@ function loadGoogleMaps(apiKey) {
   }
 
   const targetLang = getGoogleMapsTargetLanguage();
-  const existingScript = document.getElementById('googleMapsApiScript');
-  
-  // Force a full clean reload if the translation language has changed (e.g. switching between Korea and non-Korea destinations)
-  if (existingScript && googleMapsLanguage && googleMapsLanguage !== targetLang) {
-    existingScript.remove();
-    try {
-      delete window.google;
-    } catch (e) {
-      window.google = undefined;
-    }
-    mapsApiLoaded = false;
+  if (window.google?.maps?.places) {
+    mapsApiLoaded = true;
     mapsApiLoading = false;
+    googleMapsLanguage ||= targetLang;
+    window.__initTripMap?.();
+    return;
   }
-
+  const existingScript = document.getElementById('googleMapsApiScript');
+  if (existingScript) {
+    if (mapsApiLoaded || mapsApiLoading) return;
+    mapsApiLoading = true;
+    existingScript.addEventListener('load', () => window.__initTripMap?.(), { once: true });
+    return;
+  }
   if (mapsApiLoaded || mapsApiLoading) return;
 
   mapsApiLoading = true;
@@ -4993,21 +6502,321 @@ function restoreActivityLocationInput() {
   setTimeout(restore, 0);
 }
 
+async function setupModernPlaceSuggestions() {
+  if (modernPlaceSuggestionsLoading || (modernPlaceSuggestionsBound && modernPlacesLibrary)) return;
+  if (locationSuggestions.parentElement !== document.body) document.body.appendChild(locationSuggestions);
+  if (!window.google?.maps?.importLibrary) {
+    setupLegacyPlaceAutocomplete();
+    return;
+  }
+  modernPlaceSuggestionsLoading = true;
+  try {
+    modernPlacesLibrary = await google.maps.importLibrary('places');
+    if (!modernPlacesLibrary.AutocompleteSuggestion) {
+      setupLegacyPlaceAutocomplete();
+      if (!placeAutocomplete) placeLookupStatus.textContent = 'Google Autocomplete is unavailable. Enable Places API access for this key.';
+      return;
+    }
+    if (!modernPlaceSuggestionsBound) {
+      modernPlaceSuggestionsBound = true;
+      activityLocationInput.addEventListener('input', requestModernPlaceSuggestions);
+      activityLocationInput.addEventListener('keydown', handlePlaceSuggestionKeydown);
+    }
+    if (!placeSuggestionEventsBound) {
+      placeSuggestionEventsBound = true;
+      document.addEventListener('pointerdown', (event) => {
+        if (!event.target.closest?.('.activity-location-field, .place-suggestions')) hidePlaceSuggestions();
+      });
+      document.addEventListener('scroll', positionPlaceSuggestions, true);
+      window.addEventListener('resize', positionPlaceSuggestions);
+      window.visualViewport?.addEventListener('resize', positionPlaceSuggestions);
+    }
+    if (activityLocationInput.value.trim().length >= 2) requestModernPlaceSuggestions();
+  } catch (error) {
+    console.error('Google Places suggestion library failed to load', error);
+    setupLegacyPlaceAutocomplete();
+    if (!placeAutocomplete) placeLookupStatus.textContent = 'Google Autocomplete could not load. Enable Places API access for this key.';
+  } finally {
+    modernPlaceSuggestionsLoading = false;
+  }
+}
+
+function hidePlaceSuggestions() {
+  locationSuggestions.hidden = true;
+  activityLocationInput.setAttribute('aria-expanded', 'false');
+  activityLocationInput.removeAttribute('aria-activedescendant');
+  activePlaceSuggestionIndex = -1;
+}
+
+function renderPlaceSuggestions(predictions) {
+  locationSuggestions.replaceChildren();
+  modernPlacePredictions = new Map();
+  predictions.forEach((prediction, index) => {
+    const key = String(index);
+    modernPlacePredictions.set(key, prediction);
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.id = `place-suggestion-${index}`;
+    option.className = 'place-suggestion-option';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+    const primary = document.createElement('strong');
+    primary.textContent = prediction.mainText?.text || prediction.text?.text || '';
+    const secondaryText = prediction.secondaryText?.text || '';
+    option.appendChild(primary);
+    if (secondaryText) {
+      const secondary = document.createElement('span');
+      secondary.textContent = secondaryText;
+      option.appendChild(secondary);
+    }
+    option.addEventListener('mousedown', (event) => event.preventDefault());
+    option.addEventListener('click', () => selectModernPlaceSuggestion(prediction));
+    locationSuggestions.appendChild(option);
+  });
+  locationSuggestions.hidden = predictions.length === 0;
+  activityLocationInput.setAttribute('aria-expanded', String(predictions.length > 0));
+  activityLocationInput.removeAttribute('aria-activedescendant');
+  activePlaceSuggestionIndex = -1;
+  if (predictions.length) {
+    placeLookupStatus.textContent = '';
+    requestAnimationFrame(positionPlaceSuggestions);
+  }
+}
+
+function positionPlaceSuggestions() {
+  if (locationSuggestions.hidden || !activityLocationInput.isConnected) return;
+  const inputBounds = activityLocationInput.getBoundingClientRect();
+  const viewportHeight = window.visualViewport?.height || window.innerHeight;
+  const availableBelow = Math.max(0, viewportHeight - inputBounds.bottom - 8);
+  const availableAbove = Math.max(0, inputBounds.top - 8);
+  const openAbove = availableBelow < 160 && availableAbove > availableBelow;
+  const available = openAbove ? availableAbove : availableBelow;
+  const maxHeight = Math.min(288, Math.max(96, available));
+  locationSuggestions.style.left = `${Math.max(8, inputBounds.left)}px`;
+  locationSuggestions.style.width = `${Math.min(inputBounds.width, window.innerWidth - 16)}px`;
+  locationSuggestions.style.maxHeight = `${maxHeight}px`;
+  locationSuggestions.style.top = openAbove
+    ? `${Math.max(8, inputBounds.top - Math.min(locationSuggestions.scrollHeight, maxHeight) - 6)}px`
+    : `${inputBounds.bottom + 6}px`;
+}
+
+function handlePlaceSuggestionKeydown(event) {
+  const options = [...locationSuggestions.querySelectorAll('[role="option"]')];
+  if (event.key === 'Escape') {
+    hidePlaceSuggestions();
+    return;
+  }
+  if (!options.length || locationSuggestions.hidden) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const direction = event.key === 'ArrowDown' ? 1 : -1;
+    activePlaceSuggestionIndex = (activePlaceSuggestionIndex + direction + options.length) % options.length;
+    options.forEach((option, index) => option.setAttribute('aria-selected', String(index === activePlaceSuggestionIndex)));
+    activityLocationInput.setAttribute('aria-activedescendant', options[activePlaceSuggestionIndex].id);
+  } else if (event.key === 'Enter' && activePlaceSuggestionIndex >= 0) {
+    event.preventDefault();
+    options[activePlaceSuggestionIndex].click();
+  }
+}
+
+function requestModernPlaceSuggestions() {
+  clearTimeout(modernPlaceSuggestionsTimer);
+  const requestId = ++modernPlaceSuggestionsRequestId;
+  const input = activityLocationInput.value.trim();
+  hidePlaceSuggestions();
+  locationSuggestions.replaceChildren();
+  modernPlacePredictions.clear();
+  legacyPlacePredictions.clear();
+  if (input.length < 2 || !modernPlacesLibrary?.AutocompleteSuggestion) {
+    hidePlaceSuggestions();
+    locationSuggestions.replaceChildren();
+    modernPlacePredictions.clear();
+    return;
+  }
+  modernPlaceSuggestionsTimer = setTimeout(async () => {
+    try {
+      const isKorea = getMapProviderForDate(document.getElementById('activityDate').value) === 'naver';
+      const request = {
+        input,
+        language: isKorea ? 'ko' : 'en',
+        sessionToken: modernPlaceSessionToken
+          || (modernPlacesLibrary.AutocompleteSessionToken
+            ? (modernPlaceSessionToken = new modernPlacesLibrary.AutocompleteSessionToken())
+            : undefined),
+      };
+      if (isKorea) request.includedRegionCodes = ['kr'];
+      const result = await modernPlacesLibrary.AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+      if (requestId !== modernPlaceSuggestionsRequestId || activityLocationInput.value.trim() !== input) return;
+      const predictions = (result.suggestions || [])
+        .map((suggestion) => suggestion.placePrediction)
+        .filter((prediction) => prediction && (prediction.mainText?.text || prediction.text?.text));
+      renderPlaceSuggestions(predictions);
+      if (!predictions.length) {
+        placeLookupStatus.textContent = isKorea && !/[가-힣]/.test(input)
+          ? 'No Korean Google place suggestions are available. Try a Korean venue or neighborhood name.'
+          : 'Google returned no place suggestions for this search.';
+      }
+    } catch (error) {
+      if (requestId !== modernPlaceSuggestionsRequestId) return;
+      console.error('Google Places autocomplete request failed', error);
+      const errorCode = error?.code || error?.name || 'unknown error';
+      placeLookupStatus.textContent = `Google Autocomplete failed (${errorCode}). Enable Places API (New) or check key restrictions.`;
+    }
+  }, 220);
+}
+
+async function selectModernPlaceSuggestion(prediction) {
+  if (!prediction) return;
+  clearTimeout(modernPlaceSuggestionsTimer);
+  modernPlaceSuggestionsRequestId += 1;
+  hidePlaceSuggestions();
+  const requestId = ++placeLookupRequestId;
+  placeLookupStatus.textContent = state.language === 'zh' ? '正在載入地點資料…' : 'Loading place details…';
+  try {
+    const place = prediction.toPlace();
+    await place.fetchFields({
+      fields: [
+        'displayName', 'formattedAddress', 'addressComponents', 'location', 'id', 'types',
+        'rating', 'userRatingCount', 'websiteURI', 'nationalPhoneNumber',
+        'internationalPhoneNumber', 'regularOpeningHours',
+      ],
+    });
+    if (requestId !== placeLookupRequestId) return;
+    const location = place.location;
+    const normalizedPlace = {
+      name: place.displayName?.text || place.displayName || prediction.mainText?.text || prediction.text?.text || '',
+      formatted_address: place.formattedAddress || '',
+      address_components: (place.addressComponents || []).map((component) => ({
+        long_name: component.longText || component.long_name || '',
+        short_name: component.shortText || component.short_name || '',
+        types: component.types || [],
+      })),
+      geometry: location ? { location: { lat: () => location.lat(), lng: () => location.lng() } } : null,
+      place_id: place.id || prediction.placeId || '',
+      types: place.types || [],
+      rating: place.rating || '',
+      user_ratings_total: place.userRatingCount || 0,
+      website: place.websiteURI || '',
+      formatted_phone_number: place.nationalPhoneNumber || '',
+      international_phone_number: place.internationalPhoneNumber || '',
+      opening_hours: { weekday_text: place.regularOpeningHours?.weekdayDescriptions || [] },
+    };
+    const cleanPlaceName = normalizedPlace.name.trim();
+    currentPlaceAddress = getKoreanGoogleAddress(normalizedPlace) || normalizedPlace.formatted_address;
+    activityLocationInput.value = cleanPlaceName;
+    activityDescriptionInput.value = currentPlaceAddress;
+    currentPlaceId = normalizedPlace.place_id;
+    currentPlaceCoordinates = location ? { lat: location.lat(), lng: location.lng() } : null;
+    currentGoogleReviewCount = Number(normalizedPlace.user_ratings_total) || 0;
+    currentPlaceWebsite = normalizedPlace.website;
+    activityWebsiteInput.value = currentPlaceWebsite;
+    currentPlaceOpeningHours = normalizedPlace.opening_hours.weekday_text;
+    currentPlaceOpeningHoursEnabled = currentPlaceOpeningHours.length > 0;
+    activityRatingInput.value = normalizedPlace.rating;
+    activityCategoryInput.value = inferActivityCategory(normalizedPlace.types, activityCategoryInput.value || 'other');
+    toggleFlightDetails(activityCategoryInput.value);
+    toggleShoppingDetails(activityCategoryInput.value);
+    toggleBookingDetails(activityCategoryInput.value);
+    document.getElementById('activityContactDetails').value = normalizedPlace.international_phone_number || normalizedPlace.formatted_phone_number;
+    updateOpeningHoursUI();
+    modernPlaceSessionToken = null;
+    locationSuggestions.replaceChildren();
+    modernPlacePredictions.clear();
+    const isKoreaPlace = getMapProviderForDate(document.getElementById('activityDate').value) === 'naver';
+    if (isKoreaPlace && (!/[가-힣]/.test(cleanPlaceName) || !/[가-힣]/.test(currentPlaceAddress))) {
+      placeLookupStatus.textContent = state.language === 'zh' ? '正在轉換為韓文地點資料…' : 'Converting to Korean place details…';
+      void localizeKoreaActivityPlace(normalizedPlace, cleanPlaceName, requestId);
+    } else {
+      if (isKoreaPlace) currentNaverPlaceName = cleanPlaceName;
+      placeLookupStatus.textContent = '';
+    }
+  } catch (error) {
+    console.error('Google place details request failed', error);
+    placeLookupStatus.textContent = 'Could not load this place. Check Places API access and try again.';
+  }
+}
+
+function selectLegacyPlaceSuggestion(prediction) {
+  if (!placesService || !prediction?.place_id) return;
+  const requestId = ++placeLookupRequestId;
+  placeLookupStatus.textContent = state.language === 'zh' ? '正在載入地點資料…' : 'Loading place details…';
+  placesService.getDetails({
+    placeId: prediction.place_id,
+    fields: [
+      'name', 'formatted_address', 'address_components', 'rating', 'user_ratings_total',
+      'place_id', 'types', 'geometry', 'formatted_phone_number',
+      'international_phone_number', 'website', 'opening_hours',
+    ],
+  }, (place, status) => {
+    if (requestId !== placeLookupRequestId) return;
+    if (status !== google.maps.places.PlacesServiceStatus.OK || !place) {
+      placeLookupStatus.textContent = 'Could not load this place. Check Places API access and try again.';
+      return;
+    }
+    modernPlacePredictions.clear();
+    hidePlaceSuggestions();
+    locationSuggestions.replaceChildren();
+    activityLocationInput.value = place.name || prediction.name || '';
+    currentPlaceAddress = getKoreanGoogleAddress(place) || place.formatted_address || '';
+    activityDescriptionInput.value = currentPlaceAddress;
+    currentPlaceId = place.place_id || prediction.place_id || '';
+    currentPlaceCoordinates = place.geometry?.location
+      ? { lat: place.geometry.location.lat(), lng: place.geometry.location.lng() }
+      : null;
+    currentGoogleReviewCount = Number(place.user_ratings_total) || 0;
+    currentPlaceWebsite = place.website || '';
+    activityWebsiteInput.value = currentPlaceWebsite;
+    currentPlaceOpeningHours = place.opening_hours?.weekday_text || null;
+    currentPlaceOpeningHoursEnabled = Boolean(currentPlaceOpeningHours?.length);
+    activityRatingInput.value = place.rating || '';
+    activityCategoryInput.value = inferActivityCategory(place.types, activityCategoryInput.value || 'other');
+    document.getElementById('activityContactDetails').value = place.international_phone_number || place.formatted_phone_number || '';
+    updateOpeningHoursUI();
+    toggleFlightDetails(activityCategoryInput.value);
+    toggleShoppingDetails(activityCategoryInput.value);
+    toggleBookingDetails(activityCategoryInput.value);
+    modernPlaceSessionToken = null;
+    placeLookupStatus.textContent = '';
+    const isKoreaPlace = getMapProviderForDate(document.getElementById('activityDate').value) === 'naver';
+    if (isKoreaPlace && (!/[가-힣]/.test(place.name || '') || !/[가-힣]/.test(currentPlaceAddress))) {
+      placeLookupStatus.textContent = state.language === 'zh' ? '正在轉換為韓文地點資料…' : 'Converting to Korean place details…';
+      void localizeKoreaActivityPlace(place, place.name, requestId);
+    } else {
+      if (isKoreaPlace) currentNaverPlaceName = place.name;
+    }
+  });
+}
+
 function setupPlaceAutocomplete() {
-  if (placeAutocomplete || !window.google?.maps?.places?.Autocomplete) return;
+  if (placeAutocomplete || (modernPlaceSuggestionsBound && modernPlacesLibrary) || !window.google?.maps?.places) return;
+  setupModernPlaceSuggestions();
+}
+
+function setupLegacyPlaceAutocomplete() {
+  if (placeAutocomplete) return true;
+  if (!window.google?.maps?.places?.Autocomplete) return false;
   const autocompleteOptions = {
     fields: ['name', 'formatted_address', 'address_components', 'rating', 'user_ratings_total', 'editorial_summary', 'place_id', 'types', 'geometry', 'formatted_phone_number', 'international_phone_number', 'website', 'opening_hours'],
   };
   if (getMapProviderForDate(document.getElementById('activityDate').value) === 'naver') {
     autocompleteOptions.componentRestrictions = { country: 'kr' };
   }
-  placeAutocomplete = new google.maps.places.Autocomplete(activityLocationInput, autocompleteOptions);
+  try {
+    placeAutocomplete = new google.maps.places.Autocomplete(activityLocationInput, autocompleteOptions);
+  } catch (error) {
+    console.warn('Google legacy Autocomplete is unavailable', error);
+    return false;
+  }
+  legacyAutocompleteFallbackActive = true;
+  placeLookupStatus.textContent = '';
   updatePlaceAutocompleteRestrictions(document.getElementById('activityDate').value);
   placeAutocomplete.addListener('place_changed', () => {
     const place = placeAutocomplete.getPlace();
     if (!place || !place.name) return;
+    modernPlaceSuggestionsRequestId += 1;
+    clearTimeout(modernPlaceSuggestionsTimer);
     placeLookupRequestId += 1;
-    
+
     // Extract address details
     currentPlaceAddress = getKoreanGoogleAddress(place) || place.formatted_address || '';
     
@@ -5016,7 +6825,7 @@ function setupPlaceAutocomplete() {
     // we should NOT override the user's custom location name with a generic fallback unless the field was originally empty or exactly identical.
     let cleanPlaceName = place.name.trim();
     const isNameAddress = /^[가-힣0-9-\s]+(?:구|동|로|길|도|시)(?:\s+[0-9]+)?/.test(cleanPlaceName);
-    
+
     if (isNameAddress && currentPlaceAddress) {
       // Keep the user's custom typed location name if they have already entered a distinct name or address in the input field!
       const currentLocInput = activityLocationInput.value.trim();
@@ -5052,10 +6861,9 @@ function setupPlaceAutocomplete() {
     const hasGoogleKoreanAddress = /[가-힣]/.test(currentPlaceAddress);
     if (isKoreaPlace && (!hasGoogleKoreanName || !hasGoogleKoreanAddress)) {
       placeLookupStatus.textContent = state.language === 'zh' ? '正在轉換為韓文地點資料…' : 'Converting to Korean place details…';
-      koreaPlaceLocalizationPromise = localizeKoreaActivityPlace(place, place.name, placeLookupRequestId);
+      void localizeKoreaActivityPlace(place, place.name, placeLookupRequestId);
     } else {
       if (isKoreaPlace) currentNaverPlaceName = place.name;
-      koreaPlaceLocalizationPromise = Promise.resolve();
     }
   });
 
@@ -5110,12 +6918,17 @@ function setupPlaceAutocomplete() {
     const hasGoogleKoreanAddress = /[가-힣]/.test(currentPlaceAddress);
     if (isKoreaPlace && (!hasGoogleKoreanName || !hasGoogleKoreanAddress)) {
       placeLookupStatus.textContent = state.language === 'zh' ? '正在轉換為韓文地點資料…' : 'Converting to Korean place details…';
-      koreaPlaceLocalizationPromise = localizeKoreaActivityPlace(place, place.name, placeLookupRequestId);
+      void localizeKoreaActivityPlace(place, place.name, placeLookupRequestId);
     } else {
       if (isKoreaPlace) currentNaverPlaceName = place.name;
-      koreaPlaceLocalizationPromise = Promise.resolve();
     }
   });
+
+  if (activityLocationInput.value.trim().length >= 2) {
+    requestAnimationFrame(() => activityLocationInput.dispatchEvent(new Event('input', { bubbles: true })));
+  }
+
+  return true;
 }
 
 function updatePlaceAutocompleteRestrictions(date) {
@@ -5208,13 +7021,8 @@ async function localizeKoreaActivityPlace(place, fallbackName, requestId) {
     if (!currentPlaceCoordinates && Number.isFinite(localizedPlace?.latitude) && Number.isFinite(localizedPlace?.longitude)) {
       currentPlaceCoordinates = { lat: localizedPlace.latitude, lng: localizedPlace.longitude };
     }
-    locationSuggestions.innerHTML = '';
-    places.slice(0, 5).forEach((suggestion) => {
-      const option = document.createElement('option');
-      option.value = suggestion.naverPlaceName || suggestion.name || '';
-      option.label = suggestion.address || '';
-      locationSuggestions.appendChild(option);
-    });
+    hidePlaceSuggestions();
+    locationSuggestions.replaceChildren();
     placeLookupStatus.textContent = '';
   } catch (error) {
     console.error('Korea place localization failed', error);
@@ -5250,7 +7058,6 @@ async function retryGooglePlacesInKorean(searchText, requestId) {
 
 let placeLookupRequestId = 0;
 let koreaPlaceLocalizationId = 0;
-let koreaPlaceLocalizationPromise = Promise.resolve();
 
 activityLocationInput.addEventListener('input', () => {
   // If the address field is currently populated/selected from a Google Suggestion, 
@@ -5275,7 +7082,6 @@ activityLocationInput.addEventListener('input', () => {
   currentPlaceOpeningHoursEnabled = false;
   updateOpeningHoursUI();
   koreaPlaceLocalizationId += 1;
-  koreaPlaceLocalizationPromise = Promise.resolve();
 });
 
 document.getElementById('activityDate').addEventListener('change', (event) => {
@@ -5290,7 +7096,7 @@ document.getElementById('activityDate').addEventListener('change', (event) => {
 
 
 function clearMarkers() {
-  if (activeMapProvider === 'naver') {
+  if (isLeafletMapProvider()) {
     markers.forEach((marker) => marker.remove());
     markers = [];
     activeActivityInfoMarker = null;
@@ -5319,9 +7125,14 @@ function createMapSpotDetails(activity, place = null) {
   title.textContent = place?.name || activity.location || activity.title;
   const activityTitle = document.createElement('span');
   activityTitle.textContent = activity.title;
+  activityTitle.className = 'map-spot-activity';
+  const time = document.createElement('small');
+  time.className = 'map-spot-time';
+  time.textContent = activity.time || '';
   const address = document.createElement('small');
   address.textContent = place?.formatted_address || activity.address || activity.description || '';
   body.append(title, activityTitle);
+  if (time.textContent) body.appendChild(time);
   if (address.textContent) body.appendChild(address);
   if (photo) {
     const attribution = document.createElement('small');
@@ -5357,37 +7168,34 @@ function openMapSpotDetails(marker, activity) {
   );
 }
 
-function placeMarker(position, color, activity, dayIndex) {
-  if (activeMapProvider === 'naver') {
-    const marker = L.circleMarker([position.lat, position.lng], {
-      radius: 9, fillColor: color, fillOpacity: 1, color: '#fff', weight: 2,
-    }).addTo(map);
+function placeMarker(position, color, activity, dayIndex, stopNumber) {
+  if (isLeafletMapProvider()) {
+    const icon = L.divIcon({
+      className: 'activity-map-marker',
+      html: `<span style="--marker-color:${color}"><b>${stopNumber}</b></span>`,
+      iconSize: [30, 36],
+      iconAnchor: [15, 34],
+      popupAnchor: [0, -30],
+    });
+    const marker = L.marker([position.lat, position.lng], { icon }).addTo(map);
     marker.bindPopup(createMapSpotDetails(activity));
-    marker.bindTooltip(`Day ${dayIndex + 1} · ${activity.title}`);
+    marker.bindTooltip(`Day ${dayIndex + 1} · Stop ${stopNumber} · ${activity.title}`);
     markers.push(marker);
-    return;
+    return marker;
   }
   const marker = new google.maps.Marker({
     position,
     map,
-    title: `Day ${dayIndex + 1} · ${activity.title}`,
-    label: {
-      text: String(dayIndex + 1),
-      color: '#fff',
-      fontSize: '11px',
-      fontWeight: '600',
-    },
+    title: `Day ${dayIndex + 1} · Stop ${stopNumber} · ${activity.title}`,
     icon: {
-      path: google.maps.SymbolPath.CIRCLE,
-      fillColor: color,
-      fillOpacity: 1,
-      strokeColor: '#fff',
-      strokeWeight: 2,
-      scale: 10,
+      url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="38" height="46" viewBox="0 0 38 46"><path d="M19 2C9.6 2 2 9.6 2 19c0 12 17 25 17 25s17-13 17-25C36 9.6 28.4 2 19 2Z" fill="${color}" stroke="${getComputedStyle(document.documentElement).getPropertyValue('--theme-surface').trim() || '#fff'}" stroke-width="3"/><circle cx="19" cy="18" r="10" fill="none" stroke="rgba(255,255,255,.45)"/><text x="19" y="22" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="11" font-weight="700" fill="#fff">${stopNumber}</text></svg>`)}`,
+      scaledSize: new google.maps.Size(38, 46),
+      anchor: new google.maps.Point(19, 44),
     },
   });
   marker.addListener('click', () => openMapSpotDetails(marker, activity));
   markers.push(marker);
+  return marker;
 }
 
 function updateMapMarkers() {
@@ -5395,18 +7203,27 @@ function updateMapMarkers() {
     updateKoreaMapMarkers();
     return;
   }
+  if (activeMapProvider === 'osm') {
+    updateOpenStreetMapMarkers();
+    return;
+  }
   if (!map || !geocoder) return;
   clearMarkers();
   const renderToken = ++mapMarkerRenderToken;
 
   const days = getTripDays();
-  const validDates = new Set(days);
-  const locatable = state.activities.filter((activity) => activity.location && validDates.has(activity.date));
+  const selectedDate = days[selectedDayIndex];
+  const locatable = state.activities
+    .filter((activity) => selectedDate && activity.location && isActivityOnDate(activity, selectedDate))
+    .sort((first, second) => (
+      (first.time || (first.category === 'hotel' ? '08:00' : ''))
+        .localeCompare(second.time || (second.category === 'hotel' ? '08:00' : ''))
+    ));
 
   if (!locatable.length) {
     mapStatus.textContent = state.language === 'zh'
-      ? '此行程尚未新增地點。'
-      : 'Add locations to your trip to see their pins here.';
+      ? '這一天尚未新增地點。'
+      : 'Add a location to this day to see its pin here.';
     mapStatus.style.display = 'block';
     return;
   }
@@ -5415,15 +7232,15 @@ function updateMapMarkers() {
   const bounds = new google.maps.LatLngBounds();
   let failedCount = 0;
 
-  locatable.forEach((activity) => {
-    const dayIndex = days.indexOf(activity.date);
+  locatable.forEach((activity, index) => {
+    const dayIndex = selectedDayIndex;
     const color = getDayColor(dayIndex);
     const activityCity = getCityForDate(activity.date);
     const query = activityCity ? `${activity.location}, ${activityCity}` : activity.location;
     const cached = state.geocodeCache[query];
 
     if (cached) {
-      placeMarker(cached, color, activity, dayIndex);
+      placeMarker(cached, color, activity, dayIndex, index + 1);
       bounds.extend(cached);
       if (mapViewMode === 'day') map.fitBounds(bounds);
       return;
@@ -5436,7 +7253,7 @@ function updateMapMarkers() {
         const coords = { lat: loc.lat(), lng: loc.lng() };
         state.geocodeCache[query] = coords;
         saveState();
-        placeMarker(coords, color, activity, dayIndex);
+        placeMarker(coords, color, activity, dayIndex, index + 1);
         bounds.extend(coords);
         if (mapViewMode === 'day') map.fitBounds(bounds);
       } else {
@@ -5448,13 +7265,92 @@ function updateMapMarkers() {
   });
 }
 
+function updateOpenStreetMapMarkers() {
+  if (!map || !window.L) return;
+  clearMarkers();
+  const renderToken = ++mapRenderToken;
+  const days = getTripDays();
+  const selectedDate = days[selectedDayIndex];
+  const locatable = state.activities
+    .filter((activity) => activity.location && isActivityOnDate(activity, selectedDate))
+    .sort((first, second) => (
+      (first.time || (first.category === 'hotel' ? '08:00' : ''))
+        .localeCompare(second.time || (second.category === 'hotel' ? '08:00' : ''))
+    ));
+  if (!locatable.length) {
+    mapStatus.textContent = state.language === 'zh' ? '這一天尚未新增地點。' : 'Add a location to this day to see its pin.';
+    mapStatus.style.display = 'block';
+    return;
+  }
+
+  const bounds = L.latLngBounds([]);
+  let unresolvedCount = 0;
+  const addLocation = (activity, coordinates) => {
+    if (renderToken !== mapRenderToken || activeMapProvider !== 'osm') return;
+    const dayIndex = days.indexOf(activity.date);
+    const stopNumber = locatable.indexOf(activity) + 1;
+    placeMarker(coordinates, getDayColor(dayIndex), activity, dayIndex, stopNumber);
+    bounds.extend(coordinates);
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [48, 48], maxZoom: 14 });
+  };
+
+  locatable.forEach((activity) => {
+    const city = getCityForDate(activity.date);
+    const query = city ? `${activity.location}, ${city}` : activity.location;
+    const hasCoordinates = activity.latitude !== null && activity.latitude !== undefined && activity.latitude !== ''
+      && activity.longitude !== null && activity.longitude !== undefined && activity.longitude !== ''
+      && Number.isFinite(Number(activity.latitude)) && Number.isFinite(Number(activity.longitude));
+    const coordinates = hasCoordinates
+      ? { lat: Number(activity.latitude), lng: Number(activity.longitude) }
+      : state.geocodeCache[query];
+    if (coordinates) {
+      addLocation(activity, coordinates);
+      return;
+    }
+    if (!geocoder) {
+      unresolvedCount += 1;
+      return;
+    }
+    geocoder.geocode({ address: query }, (results, status) => {
+      if (renderToken !== mapRenderToken || activeMapProvider !== 'osm') return;
+      if (status === 'OK' && results?.[0]) {
+        const location = results[0].geometry.location;
+        const resolved = { lat: location.lat(), lng: location.lng() };
+        state.geocodeCache[query] = resolved;
+        saveState();
+        addLocation(activity, resolved);
+      } else {
+        unresolvedCount += 1;
+      }
+      if (unresolvedCount) {
+        mapStatus.textContent = state.language === 'zh'
+          ? '部分地點尚未能定位，請從地點建議中選擇地址。'
+          : 'Some locations could not be placed. Choose an address from the place suggestions.';
+        mapStatus.style.display = 'block';
+      }
+    });
+  });
+  if (bounds.isValid()) mapStatus.style.display = 'none';
+  else if (!geocoder) {
+    mapStatus.textContent = state.language === 'zh'
+      ? '請從地點建議中選擇地址以顯示地圖標記。'
+      : 'Choose an address from the place suggestions to show map pins.';
+    mapStatus.style.display = 'block';
+  }
+}
+
 async function updateKoreaMapMarkers() {
   if (!map || !window.L) return;
   clearMarkers();
   const renderToken = ++mapRenderToken;
   const days = getTripDays();
   const selectedDate = days[selectedDayIndex];
-  const locatable = state.activities.filter((activity) => activity.location && isActivityOnDate(activity, selectedDate));
+  const locatable = state.activities
+    .filter((activity) => activity.location && isActivityOnDate(activity, selectedDate))
+    .sort((first, second) => (
+      (first.time || (first.category === 'hotel' ? '08:00' : ''))
+        .localeCompare(second.time || (second.category === 'hotel' ? '08:00' : ''))
+    ));
   if (!locatable.length) {
     mapStatus.textContent = state.language === 'zh' ? '這一天尚未新增地點。' : 'Add a location to this day to see its pin here.';
     mapStatus.style.display = 'block';
@@ -5462,23 +7358,51 @@ async function updateKoreaMapMarkers() {
   }
   mapStatus.style.display = 'none';
   const bounds = L.latLngBounds([]);
+  const cachedMarkers = new Map();
   let searchKoreaPlaces = null;
-  if (window.itinerarySync?.isConfigured()) {
-    try {
-      await window.itinerarySync.authenticate();
-      searchKoreaPlaces = firebase.app().functions('asia-east2').httpsCallable('searchKoreaPlaces');
-    } catch (error) {
-      console.error('Korea map authentication failed', error);
+  let searchKoreaPlacesPromise = null;
+  const getKoreaPlaceSearcher = async () => {
+    if (searchKoreaPlaces) return searchKoreaPlaces;
+    if (!window.itinerarySync?.isConfigured()) return null;
+    if (!searchKoreaPlacesPromise) {
+      searchKoreaPlacesPromise = (async () => {
+        try {
+          await window.itinerarySync.authenticate();
+          return firebase.app().functions('asia-east2').httpsCallable('searchKoreaPlaces');
+        } catch (error) {
+          console.error('Korea map authentication failed', error);
+          return null;
+        }
+      })();
     }
-  }
-  for (const activity of locatable) {
+    searchKoreaPlaces = await searchKoreaPlacesPromise;
+    return searchKoreaPlaces;
+  };
+  locatable.forEach((activity, stopIndex) => {
+    const latitude = Number(activity.latitude);
+    const longitude = Number(activity.longitude);
+    const coordinates = Number.isFinite(latitude) && Number.isFinite(longitude)
+      ? { lat: latitude, lng: longitude }
+      : state.geocodeCache[`korea:${activity.address || activity.location}`];
+    if (!coordinates) return;
+    const dayIndex = days.indexOf(activity.date);
+    const marker = placeMarker(coordinates, getDayColor(dayIndex), activity, dayIndex, stopIndex + 1);
+    cachedMarkers.set(activity, marker);
+    bounds.extend([coordinates.lat, coordinates.lng]);
+  });
+  if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40] });
+
+  for (const [stopIndex, activity] of locatable.entries()) {
     if (mapViewMode !== 'day' || renderToken !== mapRenderToken) return;
     const dayIndex = days.indexOf(activity.date);
     const cacheKey = `korea:${activity.address || activity.location}`;
-    const activityCoordinates = Number.isFinite(activity.latitude) && Number.isFinite(activity.longitude)
-      ? { lat: activity.latitude, lng: activity.longitude }
+    const latitude = Number(activity.latitude);
+    const longitude = Number(activity.longitude);
+    const activityCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude)
+      ? { lat: latitude, lng: longitude }
       : null;
     let cached = activityCoordinates || state.geocodeCache[cacheKey];
+    let marker = cachedMarkers.get(activity);
     const needsGoogleVerification = placesService && !['google-places', 'korea-localized'].includes(activity.koreaCoordinateSource);
     if (!cached || !activity.naverPlaceName || needsGoogleVerification) {
       const locationRevisionAtStart = getActivityLocationRevision(activity);
@@ -5506,12 +7430,16 @@ async function updateKoreaMapMarkers() {
           activity.googleReviewCount = Number(googlePlace.user_ratings_total) || activity.googleReviewCount || 0;
           activity.category = inferActivityCategory(googlePlace.types, activity.category || 'other');
           activity.koreaCoordinateSource = 'google-places';
-        } else if (searchKoreaPlaces) {
+        } else {
           const query = [activity.address || activity.location, activity.title, city].filter(Boolean).join(' ');
-          const result = await searchKoreaPlaces({ query });
+          const search = await getKoreaPlaceSearcher();
           if (enrichmentIsStale()) continue;
-          place = result.data?.places?.[0];
-          if (place) activity.koreaCoordinateSource = 'nominatim';
+          if (search) {
+            const result = await search({ query });
+            if (enrichmentIsStale()) continue;
+            place = result.data?.places?.[0];
+            if (place) activity.koreaCoordinateSource = 'nominatim';
+          }
         }
         if (Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude)) {
           cached = { lat: place.latitude, lng: place.longitude };
@@ -5533,7 +7461,8 @@ async function updateKoreaMapMarkers() {
     }
     if (mapViewMode !== 'day' || renderToken !== mapRenderToken) return;
     if (cached) {
-      placeMarker(cached, getDayColor(dayIndex), activity, dayIndex);
+      if (marker) marker.setLatLng([cached.lat, cached.lng]);
+      else marker = placeMarker(cached, getDayColor(dayIndex), activity, dayIndex, stopIndex + 1);
       bounds.extend([cached.lat, cached.lng]);
     }
   }
@@ -5568,10 +7497,17 @@ function findGoogleKoreaPlace(query) {
   });
 }
 
-let suggestedRouteRenderer = null;
 let suggestedMarkers = [];
 let suggestedPolyline = null;
+let googleRouteLines = [];
+let googleRouteOptions = [];
+let selectedGoogleRouteIndex = 0;
+let googleRouteSelectHandler = null;
+let transitCountdownTimer = null;
+let activeTransitCountdown = null;
+let selectedTransitStationMarker = null;
 let currentSuggestedRoute = null;
+let googleTransitRouteUsesCurrentTime = false;
 let mapViewMode = 'day';
 let mapRenderToken = 0;
 let mapMarkerRenderToken = 0;
@@ -5582,13 +7518,14 @@ function getRouteModeStyle(mode) {
   const themeAccentSoft = themeStyles.getPropertyValue('--theme-accent-soft').trim() || '#cce9ff';
   return {
     DRIVING: { color: themeAccent, casingColor: themeAccentSoft, opacity: 0.96, weight: 6 },
-    WALKING: { color: '#23875a', casingColor: '#d8f3e5', opacity: 0.95, weight: 5, dashArray: '4 8' },
-    BICYCLING: { color: '#d17818', casingColor: '#ffedcf', opacity: 0.95, weight: 5, dashArray: '12 7' },
-    TRANSIT: { color: '#2867d8', casingColor: '#dce8ff', opacity: 0.95, weight: 6 },
+    WALKING: { color: '#23875a', casingColor: '#d8f3e5', opacity: 0.96, weight: 5, dashArray: '2 8' },
+    BICYCLING: { color: '#d17818', casingColor: '#ffedcf', opacity: 0.96, weight: 5, dashArray: '10 6' },
+    TRANSIT: { color: '#2867d8', casingColor: '#dce8ff', opacity: 0.97, weight: 7 },
   }[mode] || { color: themeAccent, casingColor: themeAccentSoft, opacity: 0.96, weight: 6 };
 }
 
 function addStyledRouteLine(layer, path, mode, color = '') {
+  document.querySelector('.map-stage')?.setAttribute('data-route-mode', mode.toLowerCase());
   const style = getRouteModeStyle(mode);
   const lineColor = color || style.color;
   L.polyline(path, {
@@ -5660,8 +7597,205 @@ function addRouteEndpointMarkers(layer, start, end) {
 }
 
 function clearSuggestedRouteDisplay() {
-  if (suggestedRouteRenderer) suggestedRouteRenderer.setMap(null);
+  clearGoogleRouteLines();
+  googleRouteOptions = [];
+  routePlanningList.innerHTML = '';
+  routePlanningPanel.classList.add('hidden');
   clearSuggestedGeometry();
+}
+
+function clearGoogleRouteLines() {
+  googleRouteLines.forEach((line) => {
+    if (typeof line.remove === 'function') line.remove();
+    else line.setMap(null);
+  });
+  googleRouteLines = [];
+}
+
+function getGoogleRoutePoints(route) {
+  route = route?.route || route;
+  let points = route?.overview_path || route?.legs?.[0]?.steps?.flatMap((step) => step.path || []) || [];
+  if (!points.length && route?.polyline?.encodedPolyline && window.google?.maps?.geometry?.encoding) {
+    points = google.maps.geometry.encoding.decodePath(route.polyline.encodedPolyline);
+  }
+  return points.map((point) => ({ lat: point.lat(), lng: point.lng() }));
+}
+
+function getTransitRouteColor(route, fallback = '') {
+  const steps = (route?.legs || []).flatMap((leg) => leg.steps || []);
+  const color = steps.find((step) => step.transitDetails?.transitLine?.color || step.transit?.line?.color)
+    ?.transitDetails?.transitLine?.color
+    || steps.find((step) => step.transit?.line?.color)?.transit?.line?.color;
+  return color || fallback;
+}
+
+function drawGoogleRouteOptions(routes, mode, selectedIndex = 0) {
+  document.querySelector('.map-stage')?.setAttribute('data-route-mode', mode.toLowerCase());
+  clearGoogleRouteLines();
+  if (suggestedPolyline) {
+    if (typeof suggestedPolyline.remove === 'function') suggestedPolyline.remove();
+    else suggestedPolyline.setMap(null);
+    suggestedPolyline = null;
+  }
+  googleRouteOptions = routes;
+  selectedGoogleRouteIndex = Math.min(selectedIndex, routes.length - 1);
+  const style = getRouteModeStyle(mode);
+  routes.forEach((route, index) => {
+    if (index !== selectedGoogleRouteIndex) return;
+    const routeSteps = mode === 'TRANSIT'
+      ? (route.legs || []).flatMap((leg) => leg.steps || [])
+      : [];
+    const segments = routeSteps.map((step) => {
+      const encodedPath = step.polyline?.encodedPolyline;
+      const rawPath = step.path || (encodedPath && window.google?.maps?.geometry?.encoding
+        ? google.maps.geometry.encoding.decodePath(encodedPath)
+        : []);
+      const path = rawPath.map((point) => ({
+        lat: typeof point.lat === 'function' ? point.lat() : point.lat,
+        lng: typeof point.lng === 'function' ? point.lng() : point.lng,
+      }));
+      return {
+        path,
+        isWalking: step.travelMode === 'WALK'
+          || step.travelMode === 'WALKING'
+          || (!step.travelMode && !step.transitDetails && !step.transit),
+        transitColor: step.transitDetails?.transitLine?.color || step.transit?.line?.color || '',
+      };
+    }).filter((segment) => segment.path.length > 1);
+    const routeSegments = segments.length ? segments : [{ path: getGoogleRoutePoints(route), isWalking: false }];
+    if (!routeSegments.some((segment) => segment.path.length > 1)) return;
+    routeSegments.forEach(({ path, isWalking, transitColor }) => {
+      if (path.length < 2) return;
+      const segmentStyle = mode === 'TRANSIT' && isWalking
+        ? getRouteModeStyle('WALKING')
+        : transitColor ? { ...style, color: transitColor } : style;
+      if (isLeafletMapProvider()) {
+        const casingLine = L.polyline(path, {
+          color: segmentStyle.casingColor,
+          opacity: 0.94,
+          weight: segmentStyle.weight + 5,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(map);
+        const routeLine = L.polyline(path, {
+          color: segmentStyle.color,
+          opacity: segmentStyle.opacity,
+          weight: segmentStyle.weight,
+          dashArray: segmentStyle.dashArray,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(map);
+        googleRouteLines.push(casingLine, routeLine);
+        return;
+      }
+      const casingLine = new google.maps.Polyline({
+        path,
+        geodesic: true,
+        strokeColor: segmentStyle.casingColor,
+        strokeOpacity: 0.94,
+        strokeWeight: segmentStyle.weight + 5,
+        zIndex: 10,
+        clickable: false,
+        map,
+      });
+      const routeLine = new google.maps.Polyline({
+        path,
+        geodesic: true,
+        strokeColor: segmentStyle.color,
+        strokeOpacity: segmentStyle.opacity,
+        strokeWeight: segmentStyle.weight,
+        icons: mode !== 'DRIVING' && !isWalking ? [{
+          icon: {
+            path: mode === 'TRANSIT' || mode === 'BICYCLING' ? google.maps.SymbolPath.FORWARD_CLOSED_ARROW : 'M 0,-1 0,1',
+            strokeColor: segmentStyle.color,
+            fillColor: segmentStyle.color,
+            strokeOpacity: 1,
+            fillOpacity: 1,
+            scale: mode === 'TRANSIT' ? 3.5 : 2.8,
+          },
+          offset: '50%',
+          repeat: mode === 'TRANSIT' ? '100px' : '70px',
+        }] : undefined,
+        zIndex: 11,
+        clickable: false,
+        map,
+      });
+      googleRouteLines.push(casingLine, routeLine);
+    });
+  });
+}
+
+function addGoogleRouteEndpoints(start, end) {
+  if (!start || !end || !map) return;
+  const themeAccent = getComputedStyle(document.documentElement).getPropertyValue('--theme-accent').trim() || '#2f69c7';
+  if (isLeafletMapProvider()) {
+    const toPoint = (point) => ({
+      lat: typeof point.lat === 'function' ? point.lat() : point.lat,
+      lng: typeof point.lng === 'function' ? point.lng() : point.lng,
+    });
+    const layer = L.featureGroup().addTo(map);
+    addRouteEndpointMarkers(layer, toPoint(start), toPoint(end));
+    suggestedMarkers.push(layer);
+    return;
+  }
+  [
+    { position: start, label: 'A', color: themeAccent },
+    { position: end, label: 'B', color: '#c45b4d' },
+  ].forEach(({ position, label, color }) => {
+    suggestedMarkers.push(new google.maps.Marker({
+      position,
+      map,
+      zIndex: 25,
+      clickable: false,
+      icon: {
+        url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="34" height="42" viewBox="0 0 34 42"><path d="M17 2C8.7 2 2 8.7 2 17c0 10.5 15 23 15 23s15-12.5 15-23C32 8.7 25.3 2 17 2Z" fill="${color}" stroke="${getComputedStyle(document.documentElement).getPropertyValue('--theme-surface').trim() || '#fff'}" stroke-width="3"/><text x="17" y="22" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="12" font-weight="800" fill="#fff">${label}</text></svg>`)}`,
+        scaledSize: new google.maps.Size(34, 42),
+        anchor: new google.maps.Point(17, 40),
+      },
+    }));
+  });
+}
+
+function selectGoogleRoute(index, routes, mode, onSelect) {
+  selectedGoogleRouteIndex = index;
+  if (activeMapProvider === 'google' || activeMapProvider === 'osm') drawGoogleRouteOptions(routes, mode, index);
+  googleRouteSelectHandler = onSelect;
+  renderGoogleRoutePlanning(routes, index, mode, onSelect);
+  onSelect(index);
+}
+
+function renderGoogleRoutePlanning(routes, selectedIndex, mode, onSelect) {
+  googleRouteSelectHandler = onSelect;
+  routePlanningList.innerHTML = '';
+  const availableRoutes = routes.slice(0, 3);
+  routePlanningPanel.classList.toggle('hidden', availableRoutes.length < 2);
+  availableRoutes.forEach((route, index) => {
+    const leg = route.legs?.[0];
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'route-plan-option';
+    option.classList.toggle('is-selected', index === selectedIndex);
+    option.setAttribute('aria-pressed', String(index === selectedIndex));
+    option.style.setProperty('--route-color', mode === 'TRANSIT'
+      ? getTransitRouteColor(route, getRouteModeStyle(mode).color)
+      : getRouteModeStyle(mode).color);
+    const name = document.createElement('strong');
+    name.textContent = mode === 'TRANSIT'
+      ? getTransitCandidateLabel(route, routes, index)
+      : (route.routeOptionLabel || (index === 0
+      ? (state.language === 'zh' ? '建議路線' : 'Recommended')
+      : `${state.language === 'zh' ? '替代路線' : 'Alternative'} ${index}`));
+    const metrics = document.createElement('span');
+    const duration = leg?.duration?.text || formatRouteDuration(route.duration);
+    const distance = leg?.distance?.text || formatRouteDistance(Number(route.distanceMeters) || 0);
+    const transitMetrics = mode === 'TRANSIT' ? getTransitCandidateMetrics(route) : null;
+    metrics.textContent = transitMetrics
+      ? `${transitMetrics.duration} · ${transitMetrics.distance} · ${t('walking')} ${formatRouteDistance(transitMetrics.walkingDistanceMeters)} · ${transitText(transitMetrics.transfers === 1 ? 'transferCountSingular' : 'transferCount', { count: transitMetrics.transfers })}`
+      : `${duration} · ${distance}`;
+    option.append(name, metrics);
+    option.addEventListener('click', () => selectGoogleRoute(index, routes, mode, onSelect));
+    routePlanningList.appendChild(option);
+  });
 }
 
 function renderSpotRouteSelectors(days) {
@@ -5679,8 +7813,13 @@ function renderSpotRouteSelectors(days) {
     spotBSelect.add(new Option(label, spot.id));
   });
   if (spots.length < 2) {
+    renderSpotPlaceSuggestions(spotASelect, spotAChoiceName, spotASuggestions, spots);
+    renderSpotPlaceSuggestions(spotBSelect, spotBChoiceName, spotBSuggestions, spots);
     spotASelect.disabled = true;
     spotBSelect.disabled = true;
+    spotAChoice.disabled = true;
+    spotBChoice.disabled = true;
+    if (mapRequestRouteBtn) mapRequestRouteBtn.disabled = true;
     spotRouteStatus.textContent = state.language === 'zh' ? '需要至少兩個地點' : 'Add two locations';
     spotRouteResult.textContent = '';
     spotFareGrid.innerHTML = '';
@@ -5690,13 +7829,114 @@ function renderSpotRouteSelectors(days) {
   }
   spotASelect.disabled = false;
   spotBSelect.disabled = false;
+  spotAChoice.disabled = false;
+  spotBChoice.disabled = false;
+  if (mapRequestRouteBtn) mapRequestRouteBtn.disabled = false;
   spotASelect.value = spots.some((spot) => spot.id === previousA) ? previousA : spots[0].id;
   spotBSelect.value = spots.some((spot) => spot.id === previousB && spot.id !== spotASelect.value)
     ? previousB
     : spots.find((spot) => spot.id !== spotASelect.value).id;
+  renderSpotPlaceSuggestions(spotASelect, spotAChoiceName, spotASuggestions, spots);
+  renderSpotPlaceSuggestions(spotBSelect, spotBChoiceName, spotBSuggestions, spots);
+  updateSpotRouteChoiceName(spotASelect, spotAChoiceName);
+  updateSpotRouteChoiceName(spotBSelect, spotBChoiceName);
   spotRouteStatus.textContent = mapsApiLoaded
     ? (state.language === 'zh' ? '選擇地點與交通方式以查看路線' : 'Choose spots and a travel mode to view the route')
     : 'Map API loading…';
+}
+
+function updateSpotRouteChoiceName(select, nameElement) {
+  const selectedOption = select.options[select.selectedIndex];
+  nameElement.textContent = selectedOption?.textContent || (state.language === 'zh' ? '選擇地點' : 'Choose a place');
+}
+
+function renderSpotPlaceSuggestions(select, nameElement, listbox, spots) {
+  listbox.replaceChildren();
+  spots.forEach((spot) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'spot-place-suggestion';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', String(spot.id === select.value));
+    option.dataset.spotId = spot.id;
+
+    const title = document.createElement('strong');
+    title.textContent = spot.title || spot.location || (state.language === 'zh' ? '未命名地點' : 'Unnamed place');
+    const address = document.createElement('small');
+    address.textContent = spot.address || spot.location || '';
+    option.append(title, address);
+    option.addEventListener('click', () => {
+      select.value = spot.id;
+      updateSpotRouteChoiceName(select, nameElement);
+      listbox.querySelectorAll('[role="option"]').forEach((entry) => {
+        entry.setAttribute('aria-selected', String(entry === option));
+      });
+      listbox.hidden = true;
+      listbox.previousElementSibling.setAttribute('aria-expanded', 'false');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      listbox.previousElementSibling.focus();
+    });
+    listbox.appendChild(option);
+  });
+}
+
+function initSpotPlaceSuggestionMenus() {
+  const controls = [
+    { control: spotAChoice, listbox: spotASuggestions },
+    { control: spotBChoice, listbox: spotBSuggestions },
+  ];
+  const closeMenus = (exceptListbox = null) => {
+    controls.forEach(({ control, listbox }) => {
+      if (listbox === exceptListbox) return;
+      listbox.hidden = true;
+      control.setAttribute('aria-expanded', 'false');
+    });
+  };
+
+  controls.forEach(({ control, listbox }) => {
+    control.addEventListener('click', () => {
+      const shouldOpen = listbox.hidden;
+      closeMenus(listbox);
+      listbox.hidden = !shouldOpen;
+      control.setAttribute('aria-expanded', String(shouldOpen));
+      if (shouldOpen) {
+        const selected = listbox.querySelector('[aria-selected="true"]');
+        (selected || listbox.querySelector('[role="option"]'))?.focus();
+      }
+    });
+
+    control.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      closeMenus(listbox);
+      listbox.hidden = false;
+      control.setAttribute('aria-expanded', 'true');
+      (listbox.querySelector('[aria-selected="true"]') || listbox.querySelector('[role="option"]'))?.focus();
+    });
+
+    listbox.addEventListener('keydown', (event) => {
+      const options = [...listbox.querySelectorAll('[role="option"]')];
+      const index = options.indexOf(document.activeElement);
+      let nextIndex = index;
+      if (event.key === 'ArrowDown') nextIndex = Math.min(index + 1, options.length - 1);
+      else if (event.key === 'ArrowUp') nextIndex = Math.max(index - 1, 0);
+      else if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = options.length - 1;
+      else if (event.key === 'Escape') {
+        listbox.hidden = true;
+        control.setAttribute('aria-expanded', 'false');
+        control.focus();
+        event.preventDefault();
+        return;
+      } else return;
+      event.preventDefault();
+      options[nextIndex]?.focus();
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.spot-route-control')) closeMenus();
+  });
 }
 
 function requestSuggestedRoute() {
@@ -5708,19 +7948,25 @@ function requestSuggestedRoute() {
     requestKoreaSuggestedRoute(from, to);
     return;
   }
-  if (!directionsService) return;
   const city = getCityForDate(from.date);
   const origin = from.address || (city ? `${from.location}, ${city}` : from.location);
   const destination = to.address || (city ? `${to.location}, ${city}` : to.location);
   const mode = routeModeSelect.value;
   mapViewMode = 'route';
   const routeToken = ++mapRenderToken;
+  googleTransitRouteUsesCurrentTime = false;
   clearSuggestedRouteDisplay();
   spotRouteStatus.textContent = state.language === 'zh' ? '規劃中…' : 'Planning…';
   spotRouteResult.textContent = '';
   spotFareGrid.innerHTML = '';
   currentSuggestedRoute = null;
   saveSuggestedRouteBtn.disabled = true;
+  if (!directionsService) {
+    spotRouteStatus.textContent = state.language === 'zh'
+      ? 'Google 路線服務尚未載入，請重新載入地圖後再試。'
+      : 'Google route service is not ready. Reload the map and try again.';
+    return;
+  }
   if (mode === 'TRANSIT') {
     requestGoogleTransitRoute(from, to, routeToken).then((handled) => {
       if (!handled && mapViewMode === 'route' && routeToken === mapRenderToken) {
@@ -5732,22 +7978,43 @@ function requestSuggestedRoute() {
   requestLegacySuggestedRoute(from, to, mode, routeToken, origin, destination);
 }
 
-function requestLegacySuggestedRoute(from, to, mode, routeToken, origin, destination) {
+function getPlannedTransitDeparture(activity) {
+  const date = String(activity?.date || '');
+  const time = String(activity?.time || '09:00');
+  const dateParts = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const timeParts = time.match(/^(\d{1,2}):(\d{2})/);
+  if (!dateParts || !timeParts || !isJapanDestination(getCityForDate(date))) {
+    return new Date(`${date}T${time}:00`);
+  }
+  const [, year, month, day] = dateParts;
+  const [, hour, minute] = timeParts;
+  return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour) - 9, Number(minute)));
+}
+
+function requestLegacySuggestedRoute(from, to, mode, routeToken, origin, destination, options = {}) {
+  const useTransitPlaceNames = mode === 'TRANSIT' && isJapanDestination(getCityForDate(from.date));
   const fromLat = from ? Number(from.latitude) : NaN;
   const fromLng = from ? Number(from.longitude) : NaN;
   const toLat = to ? Number(to.latitude) : NaN;
   const toLng = to ? Number(to.longitude) : NaN;
-  const originLatLng = (Number.isFinite(fromLat) && Number.isFinite(fromLng))
+  const originLatLng = !useTransitPlaceNames && Number.isFinite(fromLat) && Number.isFinite(fromLng)
     ? new google.maps.LatLng(fromLat, fromLng)
     : origin;
-  const destinationLatLng = (Number.isFinite(toLat) && Number.isFinite(toLng))
+  const destinationLatLng = !useTransitPlaceNames && Number.isFinite(toLat) && Number.isFinite(toLng)
     ? new google.maps.LatLng(toLat, toLng)
     : destination;
-  const request = { origin: originLatLng, destination: destinationLatLng, travelMode: google.maps.TravelMode[mode] };
+  const request = {
+    origin: originLatLng,
+    destination: destinationLatLng,
+    travelMode: google.maps.TravelMode[mode],
+    provideRouteAlternatives: mode === 'DRIVING',
+  };
   if (mode === 'TRANSIT') {
-    const plannedDeparture = new Date(`${from.date}T${from.time || '09:00'}:00`);
+    const plannedDeparture = getPlannedTransitDeparture(from);
     request.transitOptions = {
-      departureTime: Number.isNaN(plannedDeparture.getTime()) || plannedDeparture <= new Date()
+      departureTime: options.useCurrentTransitTime
+        ? new Date()
+        : Number.isNaN(plannedDeparture.getTime()) || plannedDeparture <= new Date()
         ? new Date()
         : plannedDeparture,
     };
@@ -5755,37 +8022,69 @@ function requestLegacySuggestedRoute(from, to, mode, routeToken, origin, destina
   directionsService.route(request, (result, status) => {
     if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
     if (status !== 'OK' || !result.routes.length) {
+      const plannedDeparture = getPlannedTransitDeparture(from);
+      if (status === 'ZERO_RESULTS' && mode === 'TRANSIT' && useTransitPlaceNames
+        && !options.useCurrentTransitTime && plannedDeparture > new Date()) {
+        requestLegacySuggestedRoute(from, to, mode, routeToken, origin, destination, { useCurrentTransitTime: true });
+        return;
+      }
       spotRouteStatus.textContent = state.language === 'zh'
         ? `找不到路線（${status}）`
-        : `Route unavailable (${status})`;
+        : `Google route unavailable (${status}). Check the Maps Directions API, billing, key restrictions, and the selected addresses.`;
       geocodeSuggestedSpots(from, to, mode, routeToken);
       return;
     }
-    if (!suggestedRouteRenderer) {
-      suggestedRouteRenderer = new google.maps.DirectionsRenderer({ suppressMarkers: true, preserveViewport: true });
-    }
-    suggestedRouteRenderer.setMap(map);
     clearSuggestedGeometry();
-    suggestedRouteRenderer.setDirections(result);
-    focusGoogleRoute(result.routes[0].bounds);
-    const leg = result.routes[0].legs[0];
-    const transitDetails = getTransitRouteDetails(leg, result.routes[0]);
+    const routes = result.routes;
+    drawGoogleRouteOptions(routes, 0, mode);
+    const leg = routes[0].legs[0];
+    const transitDetails = getTransitRouteDetails(leg, routes[0]);
+    const routeSteps = mode === 'TRANSIT' ? null : getGoogleTravelSteps(leg, mode);
     const alternativeCount = Math.max(0, result.routes.length - 1);
-    spotRouteStatus.textContent = alternativeCount
+    spotRouteStatus.textContent = options.useCurrentTransitTime
+      ? (state.language === 'zh' ? '目前可用的大眾運輸路線（非行程日期）' : 'Transit route available now · not for the trip date')
+      : alternativeCount
       ? (state.language === 'zh'
         ? `Google 建議路線（另有 ${alternativeCount} 條）`
         : `Google suggested route (${alternativeCount} alternative${alternativeCount === 1 ? '' : 's'})`)
       : (state.language === 'zh' ? 'Google 建議路線' : 'Google suggested route');
     spotRouteResult.textContent = `${leg.distance.text} · ${leg.duration.text}`;
-    renderFareEstimates(Number(leg.distance.value) || 0, leg.duration.text, false, transitDetails);
-    currentSuggestedRoute = buildSuggestedRoute(from, to, mode, leg.distance.text, leg.duration.text, false, leg.start_location, leg.end_location, transitDetails);
+    renderFareEstimates(Number(leg.distance.value) || 0, leg.duration.text, false, transitDetails, routeSteps);
+    currentSuggestedRoute = buildSuggestedRoute(from, to, mode, leg.distance.text, leg.duration.text, false, leg.start_location, leg.end_location, transitDetails, routeSteps);
+    const routePoints = getGoogleRoutePoints(routes[0]);
+    const routeBounds = new google.maps.LatLngBounds();
+    routePoints.forEach((point) => routeBounds.extend(point));
+    focusGoogleRoute(routeBounds);
+    addGoogleRouteEndpoints(routePoints[0], routePoints[routePoints.length - 1]);
+    renderGoogleRoutePlanning(routes, 0, mode, (index) => {
+      const selectedRoute = routes[index];
+      const selectedLeg = selectedRoute?.legs?.[0];
+      if (!selectedLeg) return;
+      clearSuggestedGeometry();
+      drawGoogleRouteOptions(routes, index, mode);
+      const selectedPoints = getGoogleRoutePoints(selectedRoute);
+      const selectedBounds = new google.maps.LatLngBounds();
+      selectedPoints.forEach((point) => selectedBounds.extend(point));
+      focusGoogleRoute(selectedBounds);
+      addGoogleRouteEndpoints(selectedPoints[0], selectedPoints[selectedPoints.length - 1]);
+      const selectedDetails = getTransitRouteDetails(selectedLeg, selectedRoute);
+      const selectedSteps = mode === 'TRANSIT' ? null : getGoogleTravelSteps(selectedLeg, mode);
+      spotRouteResult.textContent = `${selectedLeg.distance.text} · ${selectedLeg.duration.text}`;
+      renderFareEstimates(Number(selectedLeg.distance.value) || 0, selectedLeg.duration.text, false, selectedDetails, selectedSteps);
+      currentSuggestedRoute = buildSuggestedRoute(from, to, mode, selectedLeg.distance.text, selectedLeg.duration.text, false, selectedLeg.start_location, selectedLeg.end_location, selectedDetails, selectedSteps);
+      saveSuggestedRouteBtn.disabled = false;
+    });
     saveSuggestedRouteBtn.disabled = false;
   });
 }
 
 function getRoutesWaypoint(activity, city) {
+  if (isJapanDestination(city)) {
+    return { address: activity.address || `${activity.location}, ${city}` };
+  }
   if (activity.placeId) return { placeId: activity.placeId };
-  if (Number.isFinite(activity.latitude) && Number.isFinite(activity.longitude)) {
+  if (!isJapanDestination(city)
+    && Number.isFinite(activity.latitude) && Number.isFinite(activity.longitude)) {
     return { location: { latLng: { latitude: activity.latitude, longitude: activity.longitude } } };
   }
   return { address: activity.address || (city ? `${activity.location}, ${city}` : activity.location) };
@@ -5841,18 +8140,36 @@ function getRoutesTransitDetails(route) {
       };
     }
     const line = transit.transitLine || {};
-    const vehicle = line.vehicle?.name?.text || line.vehicle?.type || 'Transit';
+    const vehicle = line.vehicle?.type || line.vehicle?.name?.text || 'Transit';
     const service = line.nameShort || line.name || vehicle;
     const localized = transit.localizedValues || {};
+    const departure = transit.stopDetails?.departureStop || {};
+    const arrival = transit.stopDetails?.arrivalStop || {};
+    const intermediateStops = (transit.stopDetails?.intermediateStops || transit.intermediateStops || [])
+      .map((stop) => localizeTransitRailText(typeof stop === 'string' ? stop : (stop.name || stop.displayName || '')))
+      .filter(Boolean);
     return {
       type: 'TRANSIT',
-      service: service === vehicle ? vehicle : `${vehicle} ${service}`,
+      service: localizeTransitRailText(service === vehicle ? vehicle : `${vehicle} ${service}`),
+      lineShortName: localizeTransitRailText(line.nameShort || ''),
+      lineName: localizeTransitRailText(line.name || ''),
       vehicle,
       color: line.color ? `#${line.color.replace(/^#/, '')}` : '#24a148',
-      headsign: transit.headsign || '',
+      headsign: localizeTransitRailText(transit.headsign || ''),
       stops: transit.stopCount || 0,
-      departureStop: transit.stopDetails?.departureStop?.name || '',
-      arrivalStop: transit.stopDetails?.arrivalStop?.name || '',
+      intermediateStops,
+      departureStop: localizeTransitRailText(departure.name || ''),
+      arrivalStop: localizeTransitRailText(arrival.name || ''),
+      departurePlatform: departure.platform?.name || departure.platform || transit.departurePlatform || '',
+      arrivalPlatform: arrival.platform?.name || arrival.platform || transit.arrivalPlatform || '',
+      departureEntrance: departure.entrance?.name || departure.entrance || transit.departureEntrance || '',
+      arrivalExit: arrival.exit?.name || arrival.exit || transit.arrivalExit || '',
+      departureCarPosition: departure.vehiclePosition || transit.departureVehiclePosition || '',
+      arrivalCarPosition: arrival.vehiclePosition || transit.arrivalVehiclePosition || '',
+      departureCoordinates: normalizeTransitCoordinates(departure.location),
+      arrivalCoordinates: normalizeTransitCoordinates(arrival.location),
+      departureTimestamp: getTransitTimestamp(transit.stopDetails?.departureTime),
+      arrivalTimestamp: getTransitTimestamp(transit.stopDetails?.arrivalTime),
       departureTime: localized.departureTime?.time?.text || '',
       arrivalTime: localized.arrivalTime?.time?.text || '',
       distance: formatRouteDistance(step.distanceMeters || 0),
@@ -5860,50 +8177,101 @@ function getRoutesTransitDetails(route) {
     };
   });
   const legs = segments.filter((segment) => segment.type === 'TRANSIT');
-  return legs.length ? { legs, segments, fare: '' } : null;
+  return legs.length ? {
+    legs,
+    segments,
+    totalDuration: formatRouteDuration(route.duration),
+    fare: formatTransitFare(route.travelAdvisory?.transitFare?.localizedValues?.fare
+      || route.travelAdvisory?.transitFare),
+    rideCount: legs.length,
+    transferCount: Math.max(0, legs.length - 1),
+    realtimeAvailable: false,
+  } : null;
 }
 
-async function requestGoogleTransitRoute(from, to, routeToken) {
-  if (!GOOGLE_MAPS_API_KEY || !window.google?.maps?.geometry?.encoding) return false;
-  const city = getCityForDate(from.date);
-  const plannedDeparture = new Date(`${from.date}T${from.time || '09:00'}:00`);
-  const departureTime = Number.isNaN(plannedDeparture.getTime()) || plannedDeparture <= new Date()
-    ? new Date(Date.now() + 60000)
-    : plannedDeparture;
-  try {
-    const response = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+async function fetchGoogleTransitRoutes(from, to, departureTime, city, allowedTravelModes) {
+  if (!GOOGLE_MAPS_API_KEY) return null;
+  const response = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': GOOGLE_MAPS_API_KEY,
-        'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.legs.steps.travelMode,routes.legs.steps.transitDetails',
+        'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.travelAdvisory.transitFare,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.legs.steps.travelMode,routes.legs.steps.polyline.encodedPolyline,routes.legs.steps.transitDetails',
       },
       body: JSON.stringify({
         origin: getRoutesWaypoint(from, city),
         destination: getRoutesWaypoint(to, city),
         travelMode: 'TRANSIT',
+        computeAlternativeRoutes: true,
         departureTime: departureTime.toISOString(),
+        transitPreferences: {
+          allowedTravelModes,
+          routingPreference: 'FEWER_TRANSFERS',
+        },
         languageCode: state.language === 'zh' ? 'zh-TW' : 'en-US',
         units: 'METRIC',
       }),
     });
-    if (!response.ok) return false;
-    const result = await response.json();
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const payload = await response.json();
+      detail = payload?.error?.message || payload?.error?.status || '';
+    } catch (error) {
+      detail = '';
+    }
+    throw new Error(`HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
+  }
+  return response.json();
+}
+
+async function requestGoogleTransitRoute(from, to, routeToken) {
+  if (!GOOGLE_MAPS_API_KEY) {
+    return false;
+  }
+  if (!window.google?.maps?.geometry?.encoding) {
+    return false;
+  }
+  const city = getCityForDate(from.date);
+  const plannedDeparture = getPlannedTransitDeparture(from);
+  const hasFuturePlannedDeparture = !Number.isNaN(plannedDeparture.getTime()) && plannedDeparture > new Date();
+  let departureTime = hasFuturePlannedDeparture ? plannedDeparture : new Date(Date.now() + 60000);
+  let usingCurrentTime = !hasFuturePlannedDeparture;
+  try {
+    let result = await fetchGoogleTransitRoutes(
+      from, to, departureTime, city, ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'],
+    );
     if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return true;
-    if (!result.routes?.length) return false;
-    const route = result.routes[0];
+    if (!result.routes?.length && hasFuturePlannedDeparture) {
+      departureTime = new Date(Date.now() + 60000);
+      result = await fetchGoogleTransitRoutes(
+        from, to, departureTime, city, ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'],
+      );
+      usingCurrentTime = true;
+      if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return true;
+    }
+    if (!result.routes?.length) {
+      return false;
+    }
+    googleTransitRouteUsesCurrentTime = usingCurrentTime;
+    const transitCandidates = await getGoogleTransitRouteCandidates(from, to, result.routes, departureTime, city);
+    if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return true;
+    if (transitCandidates.length > 1) {
+      return isLeafletMapProvider()
+        ? renderLeafletTransitRouteCandidates(transitCandidates, from, to, routeToken)
+        : renderGoogleTransitRouteCandidates(transitCandidates, from, to, routeToken);
+    }
+    const route = transitCandidates[0] || result.routes[0];
+    if (isLeafletMapProvider()) {
+      return renderLeafletRoutesTransitRoute(route, from, to, routeToken);
+    }
     const encodedPath = route.polyline?.encodedPolyline;
     if (!encodedPath) return false;
     const path = google.maps.geometry.encoding.decodePath(encodedPath);
     clearSuggestedGeometry();
-    suggestedPolyline = new google.maps.Polyline({
-      path,
-      geodesic: true,
-      strokeColor: '#24a148',
-      strokeOpacity: 0.9,
-      strokeWeight: 6,
-      map,
-    });
+    const routePoints = path.map((position) => ({ lat: position.lat(), lng: position.lng() }));
+    drawGoogleRouteOptions(result.routes, 'TRANSIT', 0);
+    addGoogleRouteEndpoints(routePoints[0], routePoints[routePoints.length - 1]);
     const bounds = new google.maps.LatLngBounds();
     path.forEach((position) => bounds.extend(position));
     focusGoogleRoute(bounds);
@@ -5912,7 +8280,9 @@ async function requestGoogleTransitRoute(from, to, routeToken) {
     const duration = formatRouteDuration(route.duration);
     const transitDetails = getRoutesTransitDetails(route);
     const alternativeCount = Math.max(0, result.routes.length - 1);
-    spotRouteStatus.textContent = alternativeCount
+    spotRouteStatus.textContent = googleTransitRouteUsesCurrentTime
+      ? getCurrentTransitRouteStatus()
+      : alternativeCount
       ? (state.language === 'zh' ? `Google 建議路線（另有 ${alternativeCount} 條）` : `Google suggested route (${alternativeCount} alternative${alternativeCount === 1 ? '' : 's'})`)
       : (state.language === 'zh' ? 'Google 建議路線' : 'Google suggested route');
     spotRouteResult.textContent = `${distance} · ${duration}`;
@@ -5923,12 +8293,395 @@ async function requestGoogleTransitRoute(from, to, routeToken) {
       currentSuggestedRoute.fromCoordinates = { lat: path[0].lat(), lng: path[0].lng() };
       currentSuggestedRoute.toCoordinates = { lat: path[path.length - 1].lat(), lng: path[path.length - 1].lng() };
     }
+    renderGoogleRoutePlanning(result.routes, 0, 'TRANSIT', (index) => {
+      const selected = result.routes[index];
+      if (!selected) return;
+      clearSuggestedGeometry();
+      const points = getGoogleRoutePoints(selected);
+      if (points.length < 2) return;
+      drawGoogleRouteOptions(result.routes, index, 'TRANSIT');
+      const bounds = new google.maps.LatLngBounds();
+      points.forEach((point) => bounds.extend(point));
+      focusGoogleRoute(bounds);
+      addGoogleRouteEndpoints(points[0], points[points.length - 1]);
+      const selectedDistance = formatRouteDistance(Number(selected.distanceMeters) || 0);
+      const selectedDuration = formatRouteDuration(selected.duration);
+      const selectedDetails = getRoutesTransitDetails(selected);
+      spotRouteResult.textContent = `${selectedDistance} · ${selectedDuration}`;
+      renderFareEstimates(Number(selected.distanceMeters) || 0, selectedDuration, false, selectedDetails);
+      currentSuggestedRoute = buildSuggestedRoute(from, to, 'TRANSIT', selectedDistance, selectedDuration, false, new google.maps.LatLng(points[0].lat, points[0].lng), new google.maps.LatLng(points[points.length - 1].lat, points[points.length - 1].lng), selectedDetails);
+      currentSuggestedRoute.routeProvider = 'google-routes';
+      saveSuggestedRouteBtn.disabled = false;
+    });
     saveSuggestedRouteBtn.disabled = false;
     return true;
   } catch (error) {
     console.warn('Google transit route failed', error);
     return false;
   }
+}
+
+function getTransitCandidateDetails(route) {
+  return route.transitRouteSource === 'directions'
+    ? getTransitRouteDetails(route.legs?.[0] || {}, route)
+    : getRoutesTransitDetails(route);
+}
+
+function getTransitCandidateCategory(route) {
+  const details = getTransitCandidateDetails(route);
+  const vehicles = (details?.legs || [])
+    .map((leg) => String(leg.vehicle || '').toLowerCase())
+    .join(' ');
+  if (/subway|metro|지하철|도시철도|전철/.test(vehicles)) return 'subway';
+  if (/train|rail|tram|light_rail|철도|열차|기차|트램/.test(vehicles)) return 'train';
+  if (/bus|버스/.test(vehicles)) return 'bus';
+  return 'transit';
+}
+
+function getTransitCandidateLabel(route, routes, index) {
+  const category = getTransitCandidateCategory(route);
+  const label = t(category);
+  const priorMatches = routes.slice(0, index)
+    .filter((candidate) => getTransitCandidateCategory(candidate) === category).length;
+  const routeNumber = priorMatches + 1;
+  return state.language === 'zh'
+    ? `${label}路線 ${routeNumber}`
+    : `${label} route ${routeNumber}`;
+}
+
+function getTransitCandidateMetrics(route) {
+  const leg = route.legs?.[0];
+  const distanceMeters = Number(route.distanceMeters ?? leg?.distance?.value) || 0;
+  const routeDurationSeconds = Number.parseInt(route.duration, 10)
+    || Number(leg?.duration?.value)
+    || 0;
+  const totalDurationSeconds = routeDurationSeconds || (route.legs || [])
+    .reduce((total, routeLeg) => total + (Number(routeLeg.duration?.value) || 0), 0);
+  const duration = formatTransitMinutes(formatRouteDuration(`${totalDurationSeconds}s`));
+  const steps = (route.legs || []).flatMap((routeLeg) => routeLeg.steps || []);
+  const walkingDistanceMeters = steps.reduce((total, step) => {
+    const isWalking = route.transitRouteSource === 'directions'
+      ? !step.transit
+      : !step.transitDetails;
+    return total + (isWalking ? Number(step.distanceMeters ?? step.distance?.value) || 0 : 0);
+  }, 0);
+  const transitRideCount = getTransitCandidateDetails(route)?.legs?.length || 0;
+  return {
+    distanceMeters,
+    distance: formatRouteDistance(distanceMeters),
+    duration,
+    durationSeconds: totalDurationSeconds,
+    walkingDistanceMeters,
+    transfers: Math.max(0, transitRideCount - 1),
+  };
+}
+
+function getTransitCandidateGeometryKey(route) {
+  if (route.overview_polyline?.points) return route.overview_polyline.points;
+  if (route.polyline?.encodedPolyline) return route.polyline.encodedPolyline;
+  return getGoogleRoutePoints(route).map((point) => `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`).join(';');
+}
+
+async function getGoogleTransitRouteCandidates(from, to, recommendedRoutes, departureTime, city) {
+  const subwayResult = await fetchGoogleTransitRoutes(from, to, departureTime, city, ['SUBWAY']).catch(() => null);
+  const subwayRoutes = (subwayResult?.routes || []).filter((route) => {
+    route.transitRouteSource = 'routes';
+    return getTransitCandidateCategory(route) === 'subway';
+  });
+  const routes = (Array.isArray(recommendedRoutes) ? recommendedRoutes : [])
+    .map((route) => ({ ...route, transitRouteSource: 'routes' }));
+  const candidates = [routes[0], ...subwayRoutes, ...routes.slice(1)].filter(Boolean);
+  const uniqueRoutes = [];
+  const seen = new Set();
+  candidates.forEach((candidate) => {
+    const key = getTransitCandidateGeometryKey(candidate);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    uniqueRoutes.push(candidate);
+  });
+  return uniqueRoutes
+    .sort((first, second) => {
+      const firstMetrics = getTransitCandidateMetrics(first);
+      const secondMetrics = getTransitCandidateMetrics(second);
+      const firstScore = firstMetrics.durationSeconds
+        + firstMetrics.walkingDistanceMeters * 0.35
+        + firstMetrics.transfers * 90;
+      const secondScore = secondMetrics.durationSeconds
+        + secondMetrics.walkingDistanceMeters * 0.35
+        + secondMetrics.transfers * 90;
+      return firstScore - secondScore
+        || firstMetrics.durationSeconds - secondMetrics.durationSeconds
+        || firstMetrics.walkingDistanceMeters - secondMetrics.walkingDistanceMeters
+        || firstMetrics.transfers - secondMetrics.transfers;
+    })
+    .slice(0, 3);
+}
+
+function selectTransitCandidate(route, from, to, transitDetails) {
+  const { distanceMeters, distance, duration } = getTransitCandidateMetrics(route);
+  const leg = route.legs?.[0];
+  const points = getGoogleRoutePoints(route);
+  renderFareEstimates(distanceMeters, duration, false, transitDetails);
+  currentSuggestedRoute = buildSuggestedRoute(
+    from,
+    to,
+    'TRANSIT',
+    distance,
+    duration,
+    false,
+    leg?.start_location || (points[0] ? new google.maps.LatLng(points[0].lat, points[0].lng) : null),
+    leg?.end_location || (points.length ? new google.maps.LatLng(points[points.length - 1].lat, points[points.length - 1].lng) : null),
+    transitDetails,
+  );
+  currentSuggestedRoute.routeProvider = route.transitRouteSource === 'directions' ? 'google-directions' : 'google-routes';
+  saveSuggestedRouteBtn.disabled = false;
+}
+
+function getCurrentTransitRouteStatus() {
+  return state.language === 'zh'
+    ? '目前可用的大眾運輸路線（非行程日期）'
+    : 'Transit route available now · not for the trip date';
+}
+
+function getSuggestedTransitRouteStatus() {
+  return googleTransitRouteUsesCurrentTime ? getCurrentTransitRouteStatus() : t('suggestedTransitRoute');
+}
+
+function getTransitStepPath(step) {
+  const encodedPath = step.polyline?.encodedPolyline;
+  const points = step.path || (encodedPath && window.google?.maps?.geometry?.encoding
+    ? google.maps.geometry.encoding.decodePath(encodedPath)
+    : []);
+  return points.map((point) => ({
+    lat: typeof point.lat === 'function' ? point.lat() : point.lat,
+    lng: typeof point.lng === 'function' ? point.lng() : point.lng,
+  })).filter((point) => Number.isFinite(point.lat) && Number.isFinite(point.lng));
+}
+
+function requestGooglePedestrianPath(start, end) {
+  if (!directionsService || !window.google?.maps?.TravelMode?.WALKING) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (path) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve(path);
+    };
+    const timeout = setTimeout(() => finish(null), 7000);
+    directionsService.route({
+      origin: new google.maps.LatLng(start.lat, start.lng),
+      destination: new google.maps.LatLng(end.lat, end.lng),
+      travelMode: google.maps.TravelMode.WALKING,
+    }, (result, status) => {
+      const leg = status === 'OK' ? result?.routes?.[0]?.legs?.[0] : null;
+      const path = leg?.steps?.flatMap((step) => step.path || []) || [];
+      finish(path.length > 1
+        ? path.map((point) => ({ lat: point.lat(), lng: point.lng() }))
+        : null);
+    });
+  });
+}
+
+async function rerouteKoreaTransitWalkingSteps(steps) {
+  if (!directionsService || !Array.isArray(steps)) return new Map();
+  const walkingSteps = steps
+    .map((step, index) => ({ step, index }))
+    .filter(({ step }) => !step.transitDetails && !step.transit
+      && (step.travelMode === 'WALK' || step.travelMode === 'WALKING' || !step.travelMode))
+    .slice(0, 8);
+  if (activeMapProvider === 'naver' && walkingSteps.length && window.itinerarySync?.isConfigured()) {
+    try {
+      await window.itinerarySync.authenticate();
+      const getKoreaRoutes = firebase.app().functions('asia-east2').httpsCallable('getKoreaRoutes');
+      const stops = [];
+      const pairs = [];
+      walkingSteps.forEach(({ step, index }) => {
+        const originalPath = getTransitStepPath(step);
+        if (originalPath.length < 2) return;
+        const fromId = `walk${index}a`;
+        const toId = `walk${index}b`;
+        stops.push(
+            { id: fromId, title: 'Walking access start', location: 'Transit station access', coordinatesOnly: true, latitude: originalPath[0].lat, longitude: originalPath[0].lng },
+            { id: toId, title: 'Walking access end', location: 'Transit station access', coordinatesOnly: true, latitude: originalPath.at(-1).lat, longitude: originalPath.at(-1).lng },
+        );
+        pairs.push({ fromId, toId });
+      });
+      if (pairs.length) {
+        const result = await getKoreaRoutes({ mode: 'legs', travelMode: 'WALKING', stops, pairs });
+        const paths = new Map();
+        (result.data?.legs || []).forEach((leg) => {
+          if (!Array.isArray(leg.path) || leg.path.length < 2) return;
+          const stepIndex = Number(leg.fromId.match(/^walk(\d+)a$/)?.[1]);
+          if (!Number.isInteger(stepIndex)) return;
+          paths.set(stepIndex, leg.path.map(([longitude, latitude]) => ({ lat: latitude, lng: longitude })));
+        });
+        if (paths.size) return paths;
+      }
+    } catch (error) {
+      console.warn('Korea foot-profile transit access routing failed; trying Google walking directions', error);
+    }
+  }
+  const reroutedPaths = await Promise.all(walkingSteps.map(async ({ step, index }) => {
+    const originalPath = getTransitStepPath(step);
+    if (originalPath.length < 2) return [index, null];
+    const path = await requestGooglePedestrianPath(originalPath[0], originalPath[originalPath.length - 1]);
+    return [index, path];
+  }));
+  return new Map(reroutedPaths.filter(([, path]) => path));
+}
+
+function renderGoogleTransitRouteCandidates(routes, from, to, routeToken) {
+  const selectRoute = (index) => {
+    if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
+    const route = routes[index];
+    if (!route) return;
+    clearSuggestedGeometry();
+    clearGoogleRouteLines();
+    const points = getGoogleRoutePoints(route);
+    if (points.length < 2) return;
+    drawGoogleRouteOptions(routes, 'TRANSIT', index);
+    const bounds = new google.maps.LatLngBounds();
+    points.forEach((point) => bounds.extend(point));
+    focusGoogleRoute(bounds);
+    addGoogleRouteEndpoints(points[0], points[points.length - 1]);
+    spotRouteStatus.textContent = getSuggestedTransitRouteStatus();
+    selectTransitCandidate(route, from, to, getTransitCandidateDetails(route));
+  };
+  renderGoogleRoutePlanning(routes, 0, 'TRANSIT', selectRoute);
+  selectRoute(0);
+  return true;
+}
+
+function renderLeafletTransitRouteCandidates(routes, from, to, routeToken) {
+  let selectionId = 0;
+  const selectRoute = (index) => {
+    if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
+    const route = routes[index];
+    if (!route) return;
+    const currentSelectionId = ++selectionId;
+    const steps = (route.legs || []).flatMap((leg) => leg.steps || []);
+    rerouteKoreaTransitWalkingSteps(steps).then((pedestrianPaths) => {
+      if (mapViewMode !== 'route' || routeToken !== mapRenderToken || currentSelectionId !== selectionId) return;
+      clearSuggestedGeometry();
+      suggestedPolyline = L.featureGroup().addTo(map);
+      const details = getTransitCandidateDetails(route);
+      const bounds = L.latLngBounds([]);
+      const progressPath = [];
+      steps.forEach((step, stepIndex) => {
+        const transitStep = route.transitRouteSource === 'directions' ? step.transit : step.transitDetails;
+        const path = (pedestrianPaths.get(stepIndex) || getTransitStepPath(step))
+          .map((point) => [point.lat, point.lng]);
+        if (path.length < 2) return;
+        const line = transitStep?.line || transitStep?.transitLine || {};
+        addStyledRouteLine(suggestedPolyline, path, transitStep ? 'TRANSIT' : 'WALKING', line.color || '');
+        path.forEach((point) => {
+          bounds.extend(point);
+          progressPath.push({ lat: point[0], lng: point[1] });
+        });
+        if (!transitStep) return;
+        const stops = route.transitRouteSource === 'directions'
+          ? [transitStep.departure_stop, transitStep.arrival_stop]
+          : [transitStep.stopDetails?.departureStop, transitStep.stopDetails?.arrivalStop];
+        stops.forEach((stop) => {
+          const location = stop?.location;
+          const coordinates = location?.lat ? [location.lat(), location.lng()] : location?.latLng
+            ? [location.latLng.latitude, location.latLng.longitude]
+            : null;
+          if (!coordinates) return;
+          L.circleMarker(coordinates, {
+            radius: 6,
+            color: '#fff',
+            weight: 2,
+            fillColor: line.color || getRouteModeStyle('TRANSIT').color,
+            fillOpacity: 1,
+          }).bindTooltip(stop.name || stop.displayName || '').addTo(suggestedPolyline);
+        });
+      });
+      if (!bounds.isValid() || progressPath.length < 2) return;
+      addRouteEndpointMarkers(suggestedPolyline, progressPath[0], progressPath[progressPath.length - 1]);
+      map.fitBounds(bounds, { padding: [60, 60] });
+      spotRouteStatus.textContent = getSuggestedTransitRouteStatus();
+      selectTransitCandidate(route, from, to, details);
+    });
+  };
+  renderGoogleRoutePlanning(routes, 0, 'TRANSIT', selectRoute);
+  selectRoute(0);
+  return true;
+}
+
+async function renderLeafletRoutesTransitRoute(route, from, to, routeToken) {
+  if (!isLeafletMapProvider() || !map || !window.L || routeToken !== mapRenderToken) return false;
+  const steps = (route.legs || []).flatMap((leg) => leg.steps || []);
+  const transitDetails = getRoutesTransitDetails(route);
+  if (!steps.length || !transitDetails) return false;
+  const pedestrianPaths = await rerouteKoreaTransitWalkingSteps(steps);
+  if (routeToken !== mapRenderToken || !isLeafletMapProvider()) return true;
+  clearSuggestedGeometry();
+  suggestedPolyline = L.featureGroup().addTo(map);
+  const bounds = L.latLngBounds([]);
+  const progressPath = [];
+  let transitSegmentIndex = 0;
+  steps.forEach((step, stepIndex) => {
+    const points = (pedestrianPaths.get(stepIndex) || getTransitStepPath(step))
+      .map((point) => [point.lat, point.lng]);
+    if (points.length < 2) return;
+    const isTransit = Boolean(step.transitDetails);
+    const transitSegment = isTransit
+      ? transitDetails.legs[transitSegmentIndex++]
+      : null;
+    const lineColor = isTransit ? (transitSegment?.color || getRouteModeStyle('TRANSIT').color) : '';
+    addStyledRouteLine(suggestedPolyline, points, isTransit ? 'TRANSIT' : 'WALKING', lineColor);
+    points.forEach((point) => {
+      bounds.extend(point);
+      progressPath.push({ lat: point[0], lng: point[1] });
+    });
+  });
+  if (!bounds.isValid()) {
+    const encodedPolyline = route.polyline?.encodedPolyline;
+    if (!encodedPolyline) return false;
+    const points = google.maps.geometry.encoding.decodePath(encodedPolyline)
+      .map((point) => [point.lat(), point.lng()]);
+    if (points.length < 2) return false;
+    addStyledRouteLine(suggestedPolyline, points, 'TRANSIT');
+    points.forEach((point) => {
+      bounds.extend(point);
+      progressPath.push({ lat: point[0], lng: point[1] });
+    });
+  }
+  transitDetails.segments.filter((segment) => segment.type === 'TRANSIT').forEach((segment) => {
+    [
+      [segment.departureCoordinates, segment.departureStop, t('board')],
+      [segment.arrivalCoordinates, segment.arrivalStop, t('getOff')],
+    ].forEach(([coordinates, stationName, action]) => {
+      if (!coordinates) return;
+      L.circleMarker([coordinates.lat, coordinates.lng], {
+        radius: 6,
+        color: '#fff',
+        weight: 2,
+        fillColor: segment.color || getRouteModeStyle('TRANSIT').color,
+        fillOpacity: 1,
+      }).bindTooltip(stationName || action).addTo(suggestedPolyline);
+    });
+  });
+  const firstPoint = progressPath[0];
+  const lastPoint = progressPath[progressPath.length - 1];
+  if (firstPoint && lastPoint) addRouteEndpointMarkers(suggestedPolyline, firstPoint, lastPoint);
+  map.fitBounds(bounds, { padding: [60, 60] });
+  const distanceMeters = Number(route.distanceMeters) || 0;
+  const distance = formatRouteDistance(distanceMeters);
+  const duration = formatRouteDuration(route.duration);
+  spotRouteStatus.textContent = getSuggestedTransitRouteStatus();
+  spotRouteResult.textContent = `${distance} · ${duration}`;
+  renderFareEstimates(distanceMeters, duration, false, transitDetails);
+  currentSuggestedRoute = buildSuggestedRoute(from, to, 'TRANSIT', distance, duration, false, null, null, transitDetails);
+  currentSuggestedRoute.routeProvider = 'google-routes';
+  if (firstPoint && lastPoint) {
+    currentSuggestedRoute.fromCoordinates = { lat: firstPoint.lat, lng: firstPoint.lng };
+    currentSuggestedRoute.toCoordinates = { lat: lastPoint.lat, lng: lastPoint.lng };
+  }
+  saveSuggestedRouteBtn.disabled = false;
+  return true;
 }
 
 async function requestKoreaSuggestedRoute(from, to) {
@@ -5950,6 +8703,24 @@ async function requestKoreaSuggestedRoute(from, to) {
   const fallbackRoutePromise = requestKoreaRoutes(
     'legs', [from, to], [{ fromId: from.id, toId: to.id }], travelMode,
   );
+  if (travelMode === 'TRANSIT') {
+    const localizedRouteHandled = await requestGoogleTransitRoute(from, to, routeToken);
+    if (localizedRouteHandled || mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
+  }
+  if (travelMode === 'TRANSIT' && directionsService) {
+    const city = getCityForDate(from.date);
+    const plannedDeparture = new Date(`${from.date}T${from.time || '09:00'}:00`);
+    const departureTime = Number.isNaN(plannedDeparture.getTime()) || plannedDeparture <= new Date()
+      ? new Date(Date.now() + 60000)
+      : plannedDeparture;
+    const preferredRoutes = await getGoogleTransitRouteCandidates(from, to, null, departureTime, city);
+    if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
+    if (preferredRoutes.length) {
+      return isLeafletMapProvider()
+        ? renderLeafletTransitRouteCandidates(preferredRoutes, from, to, routeToken)
+        : renderGoogleTransitRouteCandidates(preferredRoutes, from, to, routeToken);
+    }
+  }
   if (travelMode === 'TRANSIT' && directionsService) {
     const city = getCityForDate(from.date);
     const origin = from.address || (city ? `${from.location}, ${city}` : from.location);
@@ -5978,13 +8749,18 @@ async function requestKoreaSuggestedRoute(from, to) {
       const route = transitResult.routes[0];
       const routeLeg = route.legs[0];
       const transitDetails = getTransitRouteDetails(routeLeg, route);
+      const pedestrianPaths = isLeafletMapProvider()
+        ? await rerouteKoreaTransitWalkingSteps(routeLeg.steps)
+        : new Map();
+      if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
       suggestedPolyline = L.featureGroup().addTo(map);
       const transitBounds = L.latLngBounds([]);
       const routeStart = { lat: routeLeg.start_location.lat(), lng: routeLeg.start_location.lng() };
       const routeEnd = { lat: routeLeg.end_location.lat(), lng: routeLeg.end_location.lng() };
       addRouteEndpointMarkers(suggestedPolyline, routeStart, routeEnd);
-      routeLeg.steps.forEach((step) => {
-        const path = (step.path || []).map((position) => [position.lat(), position.lng()]);
+      routeLeg.steps.forEach((step, stepIndex) => {
+        const path = (pedestrianPaths.get(stepIndex) || getTransitStepPath(step))
+          .map((position) => [position.lat, position.lng]);
         if (path.length < 2) return;
         const transitColor = step.transit?.line?.color || getRouteModeStyle('TRANSIT').color;
         const segmentLine = addStyledRouteLine(
@@ -6010,16 +8786,16 @@ async function requestKoreaSuggestedRoute(from, to) {
         if (departure) {
           L.circleMarker([departure.lat(), departure.lng()], {
             radius: 6, color: '#fff', weight: 2, fillColor: transitColor, fillOpacity: 1,
-          }).bindTooltip(step.transit.departure_stop.name || 'Board').addTo(suggestedPolyline);
+          }).bindTooltip(step.transit.departure_stop.name || t('board')).addTo(suggestedPolyline);
         }
         if (arrival) {
           L.circleMarker([arrival.lat(), arrival.lng()], {
             radius: 6, color: transitColor, weight: 3, fillColor: '#fff', fillOpacity: 1,
-          }).bindTooltip(step.transit.arrival_stop.name || 'Exit').addTo(suggestedPolyline);
+          }).bindTooltip(step.transit.arrival_stop.name || t('getOff')).addTo(suggestedPolyline);
         }
       });
       if (transitBounds.isValid()) map.fitBounds(transitBounds, { padding: [40, 40] });
-      spotRouteStatus.textContent = state.language === 'zh' ? '建議大眾運輸路線' : 'Suggested public transport route';
+      spotRouteStatus.textContent = getSuggestedTransitRouteStatus();
       spotRouteResult.textContent = `${routeLeg.distance.text} · ${routeLeg.duration.text}`;
       renderFareEstimates(Number(routeLeg.distance.value) || 0, routeLeg.duration.text, false, transitDetails);
       currentSuggestedRoute = buildSuggestedRoute(
@@ -6030,9 +8806,7 @@ async function requestKoreaSuggestedRoute(from, to) {
       saveSuggestedRouteBtn.disabled = false;
       return;
     }
-    spotRouteStatus.textContent = state.language === 'zh'
-      ? '找不到即時大眾運輸資料，改用估算時間。'
-      : 'Live transit details unavailable; showing an estimate.';
+    spotRouteStatus.textContent = t('transitEstimateUnavailable');
   }
   const result = await Promise.race([
     fallbackRoutePromise,
@@ -6075,16 +8849,22 @@ async function requestKoreaSuggestedRoute(from, to) {
           : `https://map.naver.com/p/search/${encodeURIComponent(to.address || to.location)}`,
       }
     : null;
+  const routeSteps = travelMode === 'TRANSIT' ? null : [{
+    instruction: t('followRouteOnMap'),
+    distance,
+    duration,
+    mode: travelMode,
+  }];
   spotRouteStatus.textContent = isEstimated
     ? (travelMode === 'TRANSIT'
-        ? (state.language === 'zh' ? '沒有可驗證的大眾運輸班次' : 'No verified public transport service')
+        ? t('noVerifiedTransit')
         : (state.language === 'zh' ? `${modeLabel}路徑與時間為估算值` : `Estimated ${modeLabel} path and time`))
     : (state.language === 'zh' ? `建議${modeLabel}路線` : `Suggested ${modeLabel} route`);
   spotRouteResult.textContent = fallbackTransitDetails
-    ? (state.language === 'zh' ? '請在 Naver Maps 查看即時班次' : 'Check live service in Naver Maps')
+    ? t('checkNaverTransit')
     : `${modeLabel} · ${distance} · ${duration}`;
-  renderFareEstimates(leg.distanceMeters, duration, false, fallbackTransitDetails);
-  currentSuggestedRoute = buildSuggestedRoute(from, to, travelMode, distance, duration, isEstimated, null, null, fallbackTransitDetails);
+  renderFareEstimates(leg.distanceMeters, duration, false, fallbackTransitDetails, routeSteps);
+  currentSuggestedRoute = buildSuggestedRoute(from, to, travelMode, distance, duration, isEstimated, null, null, fallbackTransitDetails, routeSteps);
   currentSuggestedRoute.routeProvider = 'osrm';
   if (fromStop && toStop) {
     currentSuggestedRoute.fromCoordinates = { lat: fromStop.latitude, lng: fromStop.longitude };
@@ -6115,7 +8895,7 @@ async function requestKoreaSuggestedRoute(from, to) {
   saveSuggestedRouteBtn.disabled = Boolean(fallbackTransitDetails);
 }
 
-function buildSuggestedRoute(from, to, mode, distance, duration, estimated, fromPosition = null, toPosition = null, transitDetails = null) {
+function buildSuggestedRoute(from, to, mode, distance, duration, estimated, fromPosition = null, toPosition = null, transitDetails = null, routeSteps = null) {
   const fromCity = getCityForDate(from.date);
   const toCity = getCityForDate(to.date);
   const currency = getCurrencyForDestination(fromCity || toCity);
@@ -6140,6 +8920,7 @@ function buildSuggestedRoute(from, to, mode, distance, duration, estimated, from
     taxiFare: estimateTaxiFare(distance, currency),
     taxiCurrency: currency,
     transitDetails,
+    routeSteps,
     estimated,
     savedAt: new Date().toISOString(),
   };
@@ -6175,88 +8956,361 @@ function getTransitRouteDetails(leg, route) {
     if (!step.transit) {
       return {
         type: step.travel_mode || 'WALKING',
-        distance: step.distance?.text || '',
-        duration: step.duration?.text || '',
+        distance: step.distance?.value ? formatRouteDistance(step.distance.value) : localizeTransitRailText(step.distance?.text || ''),
+        duration: step.duration?.value
+          ? formatTransitMinutes(formatRouteDuration(`${step.duration.value}s`))
+          : localizeTransitRailText(step.duration?.text || ''),
       };
     }
       const transit = step.transit;
       const line = transit.line || {};
-      const vehicle = line.vehicle?.name || line.vehicle?.type || 'Transit';
+      const vehicle = line.vehicle?.type || line.vehicle?.name || 'Transit';
       const service = line.short_name || line.name || vehicle;
+      const intermediateStops = (transit.steps || transit.intermediate_stops || [])
+        .map((stop) => localizeTransitRailText(typeof stop === 'string' ? stop : (stop.name || stop.html_instructions || '')))
+        .filter(Boolean);
       return {
         type: 'TRANSIT',
-        service: service === vehicle ? vehicle : `${vehicle} ${service}`,
+        service: localizeTransitRailText(service === vehicle ? vehicle : `${vehicle} ${service}`),
+        lineShortName: localizeTransitRailText(line.short_name || ''),
+        lineName: localizeTransitRailText(line.name || ''),
         vehicle,
         color: line.color || '#24a148',
-        headsign: transit.headsign || '',
+        headsign: localizeTransitRailText(transit.headsign || ''),
         stops: transit.num_stops || 0,
-        departureStop: transit.departure_stop?.name || '',
-        arrivalStop: transit.arrival_stop?.name || '',
-        departureTime: transit.departure_time?.text || '',
-        arrivalTime: transit.arrival_time?.text || '',
-        distance: step.distance?.text || '',
-        duration: step.duration?.text || '',
+        intermediateStops,
+        departureStop: localizeTransitRailText(transit.departure_stop?.name || ''),
+        arrivalStop: localizeTransitRailText(transit.arrival_stop?.name || ''),
+        departurePlatform: transit.departure_stop?.platform || transit.departure_platform || '',
+        arrivalPlatform: transit.arrival_stop?.platform || transit.arrival_platform || '',
+        departureEntrance: transit.departure_stop?.entrance || transit.departure_entrance || '',
+        arrivalExit: transit.arrival_stop?.exit || transit.arrival_exit || '',
+        departureCarPosition: transit.departure_stop?.vehicle_position || transit.departure_vehicle_position || '',
+        arrivalCarPosition: transit.arrival_stop?.vehicle_position || transit.arrival_vehicle_position || '',
+        departureCoordinates: normalizeTransitCoordinates(transit.departure_stop?.location),
+        arrivalCoordinates: normalizeTransitCoordinates(transit.arrival_stop?.location),
+        departureTimestamp: getTransitTimestamp(transit.departure_time?.value),
+        arrivalTimestamp: getTransitTimestamp(transit.arrival_time?.value),
+        departureTime: formatLocalizedTransitTime(transit.departure_time?.value, transit.departure_time?.text),
+        arrivalTime: formatLocalizedTransitTime(transit.arrival_time?.value, transit.arrival_time?.text),
+        distance: step.distance?.value ? formatRouteDistance(step.distance.value) : localizeTransitRailText(step.distance?.text || ''),
+        duration: step.duration?.value
+          ? formatTransitMinutes(formatRouteDuration(`${step.duration.value}s`))
+          : localizeTransitRailText(step.duration?.text || ''),
       };
     });
 
   const legs = segments.filter((segment) => segment.type === 'TRANSIT');
   if (!legs.length) return null;
-  return { legs, segments, fare: route.fare?.text || leg.fare?.text || '' };
+  return {
+    legs,
+    segments,
+    fare: route.fare?.text || leg.fare?.text || '',
+    totalDuration: route.legs?.reduce((seconds, routeLeg) => seconds + (Number(routeLeg.duration?.value) || 0), 0)
+      ? formatTransitMinutes(formatRouteDuration(`${route.legs.reduce((seconds, routeLeg) => seconds + (Number(routeLeg.duration?.value) || 0), 0)}s`))
+      : localizeTransitRailText(leg.duration?.text || ''),
+    rideCount: legs.length,
+    transferCount: Math.max(0, legs.length - 1),
+    realtimeAvailable: false,
+  };
+}
+
+function normalizeTransitCoordinates(location) {
+  if (!location) return null;
+  const latitude = typeof location.lat === 'function' ? location.lat() : (location.latitude ?? location.lat);
+  const longitude = typeof location.lng === 'function' ? location.lng() : (location.longitude ?? location.lng);
+  return Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
+    ? { lat: Number(latitude), lng: Number(longitude) }
+    : null;
+}
+
+function getTransitTimestamp(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
+  if (typeof value === 'object' && Number.isFinite(Number(value.seconds))) {
+    return Number(value.seconds) * 1000 + Math.floor((Number(value.nanos) || 0) / 1e6);
+  }
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function formatLocalizedTransitTime(timestamp, fallback = '') {
+  const milliseconds = getTransitTimestamp(timestamp);
+  if (milliseconds === null) return localizeTransitRailText(fallback);
+  return new Intl.DateTimeFormat(state.language === 'zh' ? 'zh-TW' : 'en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(milliseconds));
 }
 
 function createTransitDetailsElement(transitDetails) {
+  if (transitCountdownTimer) clearInterval(transitCountdownTimer);
+  transitCountdownTimer = null;
+  activeTransitCountdown = null;
   const details = document.createElement('section');
   details.className = 'transit-route-details';
-  const heading = document.createElement('strong');
-  heading.className = 'transit-route-heading';
-  heading.textContent = state.language === 'zh' ? '大眾運輸路線' : 'Public transport route';
   if (transitDetails.unavailable) {
     const providerName = transitDetails.providerName || 'Naver Maps';
     const message = document.createElement('p');
     message.className = 'transit-route-unavailable';
-    message.textContent = state.language === 'zh'
-      ? `目前的地圖供應商沒有回傳可驗證的班次，請在 ${providerName} 查看即時公車或鐵路路線。`
-      : `The map provider did not return a verified service. Check live bus or rail directions in ${providerName}.`;
+    message.textContent = transitText('routeUnavailable', { provider: providerName });
+    details.appendChild(message);
     const link = document.createElement('a');
     link.className = 'transit-route-external';
     link.href = transitDetails.externalUrl;
     link.target = '_blank';
     link.rel = 'noopener';
-    link.textContent = state.language === 'zh' ? `在 ${providerName} 查看` : `View in ${providerName}`;
-    details.append(heading, message, link);
+    link.textContent = transitText('viewProvider', { provider: providerName });
+    details.appendChild(link);
     return details;
   }
+  const transitSegments = transitDetails.segments || transitDetails.legs || [];
   const list = document.createElement('ol');
   list.className = 'transit-route-list';
-  (transitDetails.segments || transitDetails.legs).forEach((transitLeg) => {
+  transitSegments.forEach((transitLeg, index) => {
     const item = document.createElement('li');
     item.className = transitLeg.type === 'TRANSIT' ? 'is-transit' : 'is-walking';
     item.style.setProperty('--transit-color', transitLeg.color || '#2867d8');
+    const rideCard = transitLeg.type === 'TRANSIT' ? document.createElement('div') : null;
+    if (rideCard) rideCard.className = 'transit-ride-details';
     const mode = document.createElement('span');
     mode.className = 'transit-route-mode';
+    const vehicleLabel = transitLeg.type === 'TRANSIT' ? localizeTransitVehicle(transitLeg.vehicle) : '';
     mode.textContent = transitLeg.type === 'TRANSIT'
-      ? (transitLeg.vehicle || 'Transit')
-      : (state.language === 'zh' ? '步行' : 'Walk');
+      ? vehicleLabel
+      : t('walking');
     const service = document.createElement('strong');
     service.className = 'transit-route-service';
-    service.textContent = transitLeg.type === 'TRANSIT'
-      ? `${transitLeg.service}${transitLeg.headsign ? ` to ${transitLeg.headsign}` : ''}`
-      : [transitLeg.distance, transitLeg.duration].filter(Boolean).join(' · ');
+    const lineBadge = document.createElement('span');
+    lineBadge.className = 'transit-line-badge';
+    lineBadge.style.setProperty('--transit-color', transitLeg.color || '#2867d8');
+    if (transitLeg.type === 'TRANSIT') {
+      const rawService = transitLeg.service || transitLeg.vehicle || '';
+      const serviceSuffix = transitLeg.vehicle && rawService.toLowerCase().startsWith(transitLeg.vehicle.toLowerCase())
+        ? rawService.slice(transitLeg.vehicle.length).trim()
+        : rawService === transitLeg.vehicle ? '' : rawService;
+      const localizedSuffix = localizeTransitRailText(serviceSuffix);
+      const localizedHeadsign = localizeTransitRailText(transitLeg.headsign);
+      const localizedLineName = localizeTransitRailText(transitLeg.lineName || '');
+      const lineShortName = localizeTransitRailText(transitLeg.lineShortName || '');
+      lineBadge.textContent = /^\d+$/.test(lineShortName)
+        ? (state.language === 'zh' ? `${lineShortName}號線` : `Line ${lineShortName}`)
+        : lineShortName || localizedLineName || vehicleLabel;
+      lineBadge.title = localizedLineName || vehicleLabel;
+      const serviceDirection = lineShortName && isRailTransitVehicle(transitLeg.vehicle) ? '' : localizedSuffix;
+      service.textContent = [serviceDirection, localizedHeadsign ? `${t('to')} ${localizedHeadsign}` : '']
+        .filter(Boolean)
+        .join(' · ');
+    } else {
+      service.textContent = [transitLeg.distance, transitLeg.duration].filter(Boolean).join(' · ');
+    }
     const stops = document.createElement('span');
     stops.className = 'transit-route-stops';
-    stops.textContent = transitLeg.type === 'TRANSIT' ? `${transitLeg.stops} stops` : '';
+    stops.textContent = transitLeg.type === 'TRANSIT'
+      ? transitText(transitLeg.stops === 1 ? 'stopCountSingular' : 'stopCount', { count: transitLeg.stops || 0 })
+      : '';
     const timing = document.createElement('span');
     timing.className = 'transit-route-timing';
     timing.textContent = [
       [transitLeg.departureStop, transitLeg.departureTime].filter(Boolean).join(' '),
       [transitLeg.arrivalStop, transitLeg.arrivalTime].filter(Boolean).join(' '),
-    ].filter(Boolean).join(' to ');
-    item.append(mode, service, stops);
-    if (timing.textContent) item.appendChild(timing);
+    ].filter(Boolean).join(` ${t('to')} `);
+    const accessDetails = document.createElement('div');
+    accessDetails.className = 'transit-station-access';
+    if (transitLeg.type === 'TRANSIT' && isRailTransitVehicle(transitLeg.vehicle)) {
+      const boardDetails = [
+        [t('platform'), transitLeg.departurePlatform],
+        [t('stationEntrance'), transitLeg.departureEntrance],
+        [t('nearestCar'), transitLeg.departureCarPosition],
+      ];
+      const exitDetails = [
+        [t('platform'), transitLeg.arrivalPlatform],
+        [t('stationExit'), transitLeg.arrivalExit],
+        [t('nearestCar'), transitLeg.arrivalCarPosition],
+      ];
+      [
+        [t('board'), boardDetails],
+        [t('getOff'), exitDetails],
+      ].forEach(([label, entries]) => {
+        const values = entries
+          .map(([name, value]) => [name, formatTransitAccessValue(value)])
+          .filter(([, value]) => value);
+        if (!values.length) return;
+        const group = document.createElement('div');
+        group.className = 'transit-station-access-group';
+        const title = document.createElement('strong');
+        title.textContent = label;
+        const summary = document.createElement('span');
+        summary.textContent = values.map(([name, value]) => `${name}: ${value}`).join(' · ');
+        group.append(title, summary);
+        accessDetails.appendChild(group);
+      });
+    }
+    if (rideCard) {
+      const rideHeader = document.createElement('div');
+      rideHeader.className = 'transit-ride-summary';
+      rideHeader.append(lineBadge, service, stops);
+      rideCard.appendChild(rideHeader);
+      const rideBody = document.createElement('div');
+      rideBody.className = 'transit-ride-body';
+      const stationTimeline = document.createElement('div');
+      stationTimeline.className = 'transit-station-timeline';
+      [
+        [transitLeg.departureStop, transitLeg.departureTime, transitLeg.departureCoordinates, 'board'],
+        [transitLeg.arrivalStop, transitLeg.arrivalTime, transitLeg.arrivalCoordinates, 'alight'],
+      ].forEach(([stationName, time, coordinates, role]) => {
+        if (!stationName) return;
+        const stationRow = document.createElement('button');
+        stationRow.type = 'button';
+        stationRow.className = `transit-station-row transit-station-row-${role}`;
+        stationRow.setAttribute('aria-label', `${role === 'board' ? t('board') : t('getOff')}: ${stationName}${time ? `, ${time}` : ''}`);
+        const stationMarker = document.createElement('span');
+        stationMarker.className = 'transit-station-marker';
+        const stationText = document.createElement('span');
+        stationText.className = 'transit-station-copy';
+        const stationAction = document.createElement('small');
+        stationAction.textContent = role === 'board' ? t('board') : t('getOff');
+        const stationTitle = document.createElement('strong');
+        stationTitle.textContent = stationName;
+        stationText.append(stationAction, stationTitle);
+        if (time) {
+          const stationTime = document.createElement('time');
+          stationTime.textContent = time;
+          stationText.appendChild(stationTime);
+        }
+        stationRow.append(stationMarker, stationText);
+        stationRow.addEventListener('click', () => {
+          if (coordinates) focusTransitStation(coordinates, stationAction.textContent, stationName);
+        });
+        if (coordinates) stationRow.title = t('showStationOnMap');
+        stationTimeline.appendChild(stationRow);
+      });
+      if (stationTimeline.childElementCount) rideBody.appendChild(stationTimeline);
+      if (accessDetails.childElementCount) rideBody.appendChild(accessDetails);
+      rideCard.appendChild(rideBody);
+      const stopNames = Array.isArray(transitLeg.intermediateStops) ? transitLeg.intermediateStops : [];
+      if (stopNames.length) {
+        const stopsToggle = document.createElement('button');
+        stopsToggle.type = 'button';
+        stopsToggle.className = 'transit-stops-toggle';
+        stopsToggle.setAttribute('aria-expanded', 'false');
+        stopsToggle.textContent = `+ ${t('showStops')}`;
+        const intermediateList = document.createElement('ol');
+        intermediateList.className = 'transit-intermediate-stops hidden';
+        if (stopNames.length) {
+          stopNames.forEach((stopName) => {
+            const stopItem = document.createElement('li');
+            stopItem.textContent = stopName;
+            intermediateList.appendChild(stopItem);
+          });
+        }
+        stopsToggle.addEventListener('click', () => {
+          const expanded = stopsToggle.getAttribute('aria-expanded') !== 'true';
+          stopsToggle.setAttribute('aria-expanded', String(expanded));
+          stopsToggle.textContent = `${expanded ? '−' : '+'} ${t(expanded ? 'hideStops' : 'showStops')}`;
+          intermediateList.classList.toggle('hidden', !expanded);
+        });
+        rideCard.append(stopsToggle, intermediateList);
+      }
+      item.appendChild(rideCard);
+    } else {
+      item.append(mode, service, stops);
+      if (timing.textContent) item.appendChild(timing);
+    }
     list.appendChild(item);
   });
-  details.append(heading, list);
+  details.appendChild(list);
   return details;
+}
+
+function updateTransitCountdown() {
+  if (!activeTransitCountdown?.element?.isConnected) {
+    if (transitCountdownTimer) clearInterval(transitCountdownTimer);
+    transitCountdownTimer = null;
+    activeTransitCountdown = null;
+    return;
+  }
+  const remainingMinutes = Math.ceil((activeTransitCountdown.timestamp - Date.now()) / 60000);
+  activeTransitCountdown.element.textContent = remainingMinutes > 0
+    ? transitText('departureInMinutes', { minutes: remainingMinutes })
+    : t('scheduledDepartureReached');
+}
+
+function createTransitStationButton(action, stationName, time, coordinates, key, highlighted) {
+  if (!stationName) return null;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'transit-station-button';
+  if (highlighted) button.classList.add('is-upcoming');
+  if (highlighted) button.dataset.nextLabel = t('nextDeparture');
+  button.dataset.stationKey = key;
+  button.dataset.stationRole = key.endsWith('-board') ? 'board' : 'alight';
+  const actionLabel = document.createElement('small');
+  actionLabel.textContent = action;
+  const name = document.createElement('strong');
+  name.textContent = stationName;
+  const timeLabel = document.createElement('span');
+  timeLabel.textContent = time || '';
+  button.append(actionLabel, name);
+  if (timeLabel.textContent) button.appendChild(timeLabel);
+  button.addEventListener('click', () => {
+    button.closest('.transit-route-details')?.querySelectorAll(`.transit-station-button[data-station-role="${button.dataset.stationRole}"]`).forEach((candidate) => {
+      candidate.classList.remove('is-selected');
+      candidate.setAttribute('aria-pressed', 'false');
+    });
+    button.classList.add('is-selected');
+    button.setAttribute('aria-pressed', 'true');
+    if (coordinates) focusTransitStation(coordinates, action, stationName);
+  });
+  button.setAttribute('aria-pressed', 'false');
+  button.setAttribute('aria-label', `${action}: ${stationName}${time ? `, ${time}` : ''}`);
+  button.title = coordinates ? t('showStationOnMap') : stationName;
+  return button;
+}
+
+function focusTransitStation(coordinates, action, stationName) {
+  if (!coordinates || !map) return;
+  const markerColor = getRouteModeStyle('TRANSIT').color;
+  clearSelectedTransitStationMarker();
+  if (isLeafletMapProvider() && window.L) {
+    selectedTransitStationMarker = L.circleMarker([coordinates.lat, coordinates.lng], {
+      radius: 9,
+      color: '#fff',
+      weight: 3,
+      fillColor: markerColor,
+      fillOpacity: 1,
+    }).addTo(map);
+    selectedTransitStationMarker.bindTooltip(`${action}: ${stationName}`, { permanent: false }).openTooltip();
+    map.flyTo([coordinates.lat, coordinates.lng], Math.max(map.getZoom(), 15), { duration: 0.45 });
+    return;
+  }
+  selectedTransitStationMarker = new google.maps.Marker({
+    position: coordinates,
+    map,
+    title: `${action}: ${stationName}`,
+    zIndex: 40,
+    icon: {
+      path: google.maps.SymbolPath.CIRCLE,
+      scale: 9,
+      fillColor: markerColor,
+      fillOpacity: 1,
+      strokeColor: '#fff',
+      strokeWeight: 3,
+    },
+  });
+  map.panTo(coordinates);
+  map.setZoom(Math.max(map.getZoom(), 15));
+}
+
+function clearSelectedTransitStationMarker() {
+  if (!selectedTransitStationMarker) return;
+  if (typeof selectedTransitStationMarker.setMap === 'function') {
+    selectedTransitStationMarker.setMap(null);
+  } else if (typeof selectedTransitStationMarker.remove === 'function') {
+    selectedTransitStationMarker.remove();
+  }
+  selectedTransitStationMarker = null;
 }
 
 function estimateTaxiFare(distance, currency) {
@@ -6271,14 +9325,54 @@ function estimateTaxiFare(distance, currency) {
   return `${currency} ${Math.round(rule.base + distanceValue * rule.perKm).toLocaleString()}`;
 }
 
-function renderFareEstimates(distanceMeters, durationText, isEstimate, transitDetails = null) {
+function getGoogleTravelSteps(leg, mode) {
+  return (leg?.steps || []).map((step) => {
+    const parsedInstructions = new DOMParser().parseFromString(String(step.instructions || ''), 'text/html');
+    return {
+      instruction: parsedInstructions.body.textContent?.replace(/\s+/g, ' ').trim() || t('followRouteOnMap'),
+      distance: step.distance?.text || '',
+      duration: step.duration?.text || '',
+      mode,
+    };
+  }).filter((step) => step.instruction || step.distance || step.duration);
+}
+
+function createRouteStepsElement(routeSteps) {
+  if (!routeSteps?.length) return null;
+  const details = document.createElement('section');
+  details.className = 'transit-route-details route-step-details';
+  const heading = document.createElement('h4');
+  heading.textContent = t('routeDirections');
+  const list = document.createElement('ol');
+  list.className = 'route-instruction-list';
+  routeSteps.forEach((step, index) => {
+    const item = document.createElement('li');
+    const number = document.createElement('span');
+    number.className = 'route-instruction-number';
+    number.textContent = String(index + 1);
+    const instruction = document.createElement('strong');
+    instruction.className = 'route-instruction-text';
+    instruction.textContent = step.instruction || t('followRouteOnMap');
+    const metrics = document.createElement('span');
+    metrics.className = 'route-instruction-metrics';
+    metrics.textContent = [step.distance, step.duration].filter(Boolean).join(' · ');
+    item.append(number, instruction);
+    if (metrics.textContent) item.appendChild(metrics);
+    list.appendChild(item);
+  });
+  details.append(heading, list);
+  return details;
+}
+
+function renderFareEstimates(distanceMeters, durationText, isEstimate, transitDetails = null, routeSteps = null) {
   const km = distanceMeters / 1000;
+  spotRouteResult.classList.toggle('hidden', Boolean(transitDetails && !transitDetails.unavailable));
   const metrics = transitDetails?.unavailable ? [] : [
-      ['Distance', `${km.toFixed(1)} km`],
-      ['ETA', durationText],
-    ];
-  if (transitDetails) {
-    if (transitDetails.fare) metrics.push(['Fare', transitDetails.fare]);
+    [t('distance'), `${km.toFixed(1)} km`],
+    [t('totalTime'), transitDetails?.totalDuration || durationText],
+  ];
+  if (transitDetails && !transitDetails.unavailable) {
+    metrics.push([t('fare'), transitDetails.fare || t('fareUnavailable')]);
   } else if (routeModeSelect.value === 'DRIVING') {
     const selectedDate = getTripDays()[selectedDayIndex] || '';
     const currency = getCurrencyForDestination(getCityForDate(selectedDate));
@@ -6289,21 +9383,31 @@ function renderFareEstimates(distanceMeters, durationText, isEstimate, transitDe
   }
   spotFareGrid.innerHTML = '';
   spotFareGrid.dataset.metricCount = String(metrics.length);
+  spotFareGrid.classList.toggle('transit-metrics', Boolean(transitDetails && !transitDetails.unavailable));
   metrics.forEach(([label, value]) => {
     const card = document.createElement('div');
     card.className = 'spot-fare-card';
+    if (transitDetails && label === t('totalTime')) card.classList.add('spot-fare-card-time');
+    if (transitDetails && label === t('distance')) card.classList.add('spot-fare-card-distance');
+    if (transitDetails && label === t('fare')) card.classList.add('spot-fare-card-fare');
     const metricLabel = document.createElement('span');
     metricLabel.textContent = label;
     const metricValue = document.createElement('strong');
-    metricValue.textContent = value;
+    metricValue.textContent = transitDetails && label === t('totalTime')
+      ? formatTransitMinutes(transitDetails.totalDuration || durationText)
+      : value;
     card.append(metricLabel, metricValue);
     spotFareGrid.appendChild(card);
   });
   if (transitDetails) spotFareGrid.appendChild(createTransitDetailsElement(transitDetails));
+  else if (routeSteps?.length) spotFareGrid.appendChild(createRouteStepsElement(routeSteps));
 }
 
 function clearSuggestedGeometry() {
-  suggestedMarkers.forEach((marker) => marker.setMap(null));
+  suggestedMarkers.forEach((marker) => {
+    if (typeof marker.remove === 'function') marker.remove();
+    else marker.setMap(null);
+  });
   suggestedMarkers = [];
   if (suggestedPolyline) {
     if (typeof suggestedPolyline.remove === 'function') suggestedPolyline.remove();
@@ -6313,7 +9417,17 @@ function clearSuggestedGeometry() {
 }
 
 function focusGoogleRoute(bounds) {
-  if (!map || activeMapProvider !== 'google' || mapViewMode !== 'route' || !bounds) return;
+  if (!map || mapViewMode !== 'route' || !bounds) return;
+  if (activeMapProvider === 'osm') {
+    const southWest = bounds.getSouthWest();
+    const northEast = bounds.getNorthEast();
+    map.fitBounds([
+      [southWest.lat(), southWest.lng()],
+      [northEast.lat(), northEast.lng()],
+    ], { padding: [56, 48], maxZoom: 17 });
+    return;
+  }
+  if (activeMapProvider !== 'google') return;
   map.fitBounds(bounds, { top: 56, right: 48, bottom: 72, left: 48 });
   google.maps.event.addListenerOnce(map, 'idle', () => {
     if (mapViewMode === 'route' && map.getZoom() > 17) map.setZoom(17);
@@ -6326,7 +9440,7 @@ function geocodeSuggestedSpots(from, to, mode, routeToken) {
   const positions = [];
   clearSuggestedGeometry();
   [from, to].forEach((spot, index) => {
-    const query = city ? `${spot.location}, ${city}` : spot.location;
+    const query = spot.address || (city ? `${spot.location}, ${city}` : spot.location);
     geocoder.geocode({ address: query }, (results, status) => {
       if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
       if (status !== 'OK' || !results[0]) return;
@@ -6349,25 +9463,50 @@ function requestCoordinateRoute(positions, from, to, mode, routeToken) {
   directionsService.route(request, (result, status) => {
     if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
     if (status === 'OK' && result.routes.length) {
-      if (!suggestedRouteRenderer) suggestedRouteRenderer = new google.maps.DirectionsRenderer({ suppressMarkers: true, preserveViewport: true });
       clearSuggestedGeometry();
-      suggestedRouteRenderer.setMap(map);
-      suggestedRouteRenderer.setDirections(result);
-      focusGoogleRoute(result.routes[0].bounds);
-      const leg = result.routes[0].legs[0];
-      const transitDetails = getTransitRouteDetails(leg, result.routes[0]);
+      const routes = result.routes;
+      const primaryRoute = routes[0];
+      const leg = primaryRoute.legs[0];
+      drawGoogleRouteOptions(routes, 0, mode);
+      const points = getGoogleRoutePoints(primaryRoute);
+      const bounds = new google.maps.LatLngBounds();
+      points.forEach((point) => bounds.extend(point));
+      focusGoogleRoute(bounds);
+      addGoogleRouteEndpoints(points[0], points[points.length - 1]);
+      const transitDetails = getTransitRouteDetails(leg, primaryRoute);
+      const routeSteps = mode === 'TRANSIT' ? null : getGoogleTravelSteps(leg, mode);
       spotRouteStatus.textContent = state.language === 'zh' ? '建議路線' : 'Suggested route';
       spotRouteResult.textContent = `${leg.distance.text} · ${leg.duration.text}`;
-      renderFareEstimates(Number(leg.distance.value) || 0, leg.duration.text, false, transitDetails);
-      currentSuggestedRoute = buildSuggestedRoute(from, to, mode, leg.distance.text, leg.duration.text, false, leg.start_location, leg.end_location, transitDetails);
+      renderFareEstimates(Number(leg.distance.value) || 0, leg.duration.text, false, transitDetails, routeSteps);
+      currentSuggestedRoute = buildSuggestedRoute(from, to, mode, leg.distance.text, leg.duration.text, false, leg.start_location, leg.end_location, transitDetails, routeSteps);
+      renderGoogleRoutePlanning(routes, 0, mode, (index) => {
+        const selectedRoute = routes[index];
+        const selectedLeg = selectedRoute?.legs?.[0];
+        if (!selectedLeg) return;
+        clearSuggestedGeometry();
+        drawGoogleRouteOptions(routes, index, mode);
+        const selectedPoints = getGoogleRoutePoints(selectedRoute);
+        const selectedBounds = new google.maps.LatLngBounds();
+        selectedPoints.forEach((point) => selectedBounds.extend(point));
+        focusGoogleRoute(selectedBounds);
+        addGoogleRouteEndpoints(selectedPoints[0], selectedPoints[selectedPoints.length - 1]);
+        const selectedDetails = getTransitRouteDetails(selectedLeg, selectedRoute);
+        const selectedSteps = mode === 'TRANSIT' ? null : getGoogleTravelSteps(selectedLeg, mode);
+        spotRouteResult.textContent = `${selectedLeg.distance.text} · ${selectedLeg.duration.text}`;
+        renderFareEstimates(Number(selectedLeg.distance.value) || 0, selectedLeg.duration.text, false, selectedDetails, selectedSteps);
+        currentSuggestedRoute = buildSuggestedRoute(from, to, mode, selectedLeg.distance.text, selectedLeg.duration.text, false, selectedLeg.start_location, selectedLeg.end_location, selectedDetails, selectedSteps);
+        saveSuggestedRouteBtn.disabled = false;
+      });
       saveSuggestedRouteBtn.disabled = false;
+      return;
+    }
+    if (activeMapProvider === 'osm' && mode === 'DRIVING') {
+      requestJapanOpenStreetMapDrivingRoute(positions, from, to, routeToken, status);
       return;
     }
     if (mode === 'TRANSIT') {
       clearSuggestedGeometry();
-      spotRouteStatus.textContent = state.language === 'zh'
-        ? 'Google Maps 找不到可驗證的大眾運輸路線'
-        : 'No verified Google public transport route found';
+      spotRouteStatus.textContent = state.language === 'zh' ? '建議路線' : 'Suggested route';
       spotRouteResult.textContent = '';
       renderFareEstimates(0, '', false, {
         unavailable: true,
@@ -6384,25 +9523,96 @@ function requestCoordinateRoute(positions, from, to, mode, routeToken) {
     const speed = mode === 'WALKING' ? 5 : 35;
     const minutes = Math.max(1, Math.round((distance / 1000 / speed) * 60));
     const duration = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes} min`;
-    suggestedPolyline = new google.maps.Polyline({ path: positions, geodesic: true, strokeColor: '#d94b73', strokeOpacity: 0.85, strokeWeight: 5, map });
+    const routeStyle = getRouteModeStyle(mode);
+    suggestedPolyline = new google.maps.Polyline({ path: positions, geodesic: true, strokeColor: routeStyle.casingColor, strokeOpacity: 0.95, strokeWeight: routeStyle.weight + 5, map, zIndex: 8 });
+    const estimatedRouteLine = new google.maps.Polyline({ path: positions, geodesic: true, strokeColor: routeStyle.color, strokeOpacity: routeStyle.opacity, strokeWeight: routeStyle.weight, map, zIndex: 9, icons: mode !== 'DRIVING' ? [{ icon: { path: mode === 'TRANSIT' || mode === 'BICYCLING' ? google.maps.SymbolPath.FORWARD_CLOSED_ARROW : 'M 0,-1 0,1', strokeColor: routeStyle.color, fillColor: routeStyle.color, strokeOpacity: 1, fillOpacity: mode === 'WALKING' ? 0 : 1, scale: mode === 'TRANSIT' ? 3.5 : 2.8 }, offset: mode === 'WALKING' ? '0' : '50%', repeat: mode === 'WALKING' ? '11px' : mode === 'TRANSIT' ? '100px' : '70px' }] : undefined });
+    suggestedMarkers.push(estimatedRouteLine);
+    addGoogleRouteEndpoints(positions[0], positions[1]);
     const routeBounds = new google.maps.LatLngBounds();
     positions.forEach((position) => routeBounds.extend(position));
     focusGoogleRoute(routeBounds);
     spotRouteStatus.textContent = state.language === 'zh' ? '估算路線' : 'Estimated route';
     spotRouteResult.textContent = `${(distance / 1000).toFixed(1)} km · ${duration}`;
-    renderFareEstimates(distance, duration, true);
-    currentSuggestedRoute = buildSuggestedRoute(from, to, mode, `${(distance / 1000).toFixed(1)} km`, duration, true, positions[0], positions[1]);
+    const routeDistance = `${(distance / 1000).toFixed(1)} km`;
+    const routeSteps = [{ instruction: t('followRouteOnMap'), distance: routeDistance, duration, mode }];
+    renderFareEstimates(distance, duration, true, null, routeSteps);
+    currentSuggestedRoute = buildSuggestedRoute(from, to, mode, routeDistance, duration, true, positions[0], positions[1], null, routeSteps);
     saveSuggestedRouteBtn.disabled = false;
   });
 }
 
+async function requestJapanOpenStreetMapDrivingRoute(positions, from, to, routeToken, googleStatus) {
+  const start = positions[0];
+  const end = positions[1];
+  const coordinateValue = (point, key) => typeof point[key] === 'function' ? point[key]() : point[key];
+  const startLat = coordinateValue(start, 'lat');
+  const startLng = coordinateValue(start, 'lng');
+  const endLat = coordinateValue(end, 'lat');
+  const endLng = coordinateValue(end, 'lng');
+  const coordinates = `${startLng},${startLat};${endLng},${endLat}`;
+  try {
+    const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`);
+    const payload = response.ok ? await response.json() : null;
+    const route = payload?.routes?.[0];
+    if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
+    if (!route || !Array.isArray(route.geometry?.coordinates) || route.geometry.coordinates.length < 2) {
+      spotRouteStatus.textContent = state.language === 'zh'
+        ? `Google 與 OpenStreetMap 都找不到駕車路線（Google: ${googleStatus}）`
+        : `No driving route found from Google or OpenStreetMap (Google: ${googleStatus}).`;
+      return;
+    }
+
+    const path = route.geometry.coordinates.map(([longitude, latitude]) => [latitude, longitude]);
+    clearSuggestedGeometry();
+    suggestedPolyline = L.featureGroup().addTo(map);
+    addStyledRouteLine(suggestedPolyline, path, 'DRIVING');
+    addRouteEndpointMarkers(suggestedPolyline, { lat: startLat, lng: startLng }, { lat: endLat, lng: endLng });
+    map.fitBounds(suggestedPolyline.getBounds(), { padding: [48, 48], maxZoom: 16 });
+
+    const distanceMeters = Number(route.distance) || 0;
+    const duration = formatRouteDuration(`${Number(route.duration) || 0}s`);
+    const distance = formatRouteDistance(distanceMeters);
+    const routeSteps = [{ instruction: t('followRouteOnMap'), distance, duration, mode: 'DRIVING' }];
+    spotRouteStatus.textContent = state.language === 'zh'
+      ? 'OpenStreetMap 建議駕車路線（時間為估算值）'
+      : 'OpenStreetMap driving route (time is an estimate)';
+    spotRouteResult.textContent = `${distance} · ${duration}`;
+    renderFareEstimates(distanceMeters, duration, true, null, routeSteps);
+    currentSuggestedRoute = buildSuggestedRoute(
+      from, to, 'DRIVING', distance, duration, true,
+      new google.maps.LatLng(startLat, startLng), new google.maps.LatLng(endLat, endLng), null, routeSteps,
+    );
+    currentSuggestedRoute.routeProvider = 'osrm';
+    saveSuggestedRouteBtn.disabled = false;
+  } catch (error) {
+    if (mapViewMode !== 'route' || routeToken !== mapRenderToken) return;
+    console.warn('Japan OpenStreetMap driving route failed', error);
+    spotRouteStatus.textContent = state.language === 'zh'
+      ? `駕車路線暫時無法使用（Google: ${googleStatus}）`
+      : `Driving route unavailable. Google returned ${googleStatus}; OpenStreetMap routing could not be reached.`;
+  }
+}
+
 spotASelect.addEventListener('change', requestSuggestedRoute);
 spotBSelect.addEventListener('change', requestSuggestedRoute);
+initSpotPlaceSuggestionMenus();
+mapRequestRouteBtn?.addEventListener('click', requestSuggestedRoute);
 
 saveSuggestedRouteBtn.addEventListener('click', () => {
   if (!currentSuggestedRoute) return;
   if (!Array.isArray(state.savedRoutes)) state.savedRoutes = [];
-  state.savedRoutes = [currentSuggestedRoute, ...state.savedRoutes.filter((route) => route.fromLocation !== currentSuggestedRoute.fromLocation || route.toLocation !== currentSuggestedRoute.toLocation)];
+  const suggestedRouteCard = {
+    ...JSON.parse(JSON.stringify(currentSuggestedRoute)),
+    id: `suggested-route-${Date.now().toString(36)}`,
+    cardType: 'suggested-route',
+    savedAt: new Date().toISOString(),
+  };
+  state.savedRoutes = [suggestedRouteCard, ...state.savedRoutes.filter((route) => (
+    route.fromLocation !== suggestedRouteCard.fromLocation
+    || route.toLocation !== suggestedRouteCard.toLocation
+    || route.date !== suggestedRouteCard.date
+    || route.mode !== suggestedRouteCard.mode
+  ))];
   saveState();
   renderSavedRoutes();
   spotRouteStatus.textContent = state.language === 'zh' ? '已保存路線' : 'Route saved';
@@ -6411,17 +9621,22 @@ saveSuggestedRouteBtn.addEventListener('click', () => {
 function renderMapLegend(days) {
   mapLegend.innerHTML = '';
   days.forEach((dateStr, index) => {
+    const date = new Date(`${dateStr}T00:00:00`);
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'legend-chip';
     chip.style.setProperty('--day-color', getDayColor(index));
     chip.classList.toggle('selected', index === selectedDayIndex);
     chip.setAttribute('aria-pressed', String(index === selectedDayIndex));
+    chip.setAttribute('aria-label', date.toLocaleDateString(state.language === 'zh' ? 'zh-TW' : 'en-US', { dateStyle: 'full' }));
+    chip.title = date.toLocaleDateString(state.language === 'zh' ? 'zh-TW' : 'en-US', { dateStyle: 'full' });
     chip.addEventListener('click', () => selectDay(index));
 
-    const label = document.createElement('span');
-    label.textContent = `D${index + 1}`;
-    chip.appendChild(label);
+    const dayLabel = document.createElement('strong');
+    dayLabel.textContent = `D${index + 1}`;
+    const dateLabel = document.createElement('small');
+    dateLabel.textContent = date.toLocaleDateString(state.language === 'zh' ? 'zh-TW' : 'en-US', { month: 'short', day: 'numeric' });
+    chip.append(dayLabel, dateLabel);
 
     mapLegend.appendChild(chip);
   });
@@ -6718,12 +9933,14 @@ function render() {
   renderProfile(days);
   renderSpotRouteSelectors(days);
   renderMapLegend(days);
-  if (mapsApiLoaded && mapViewMode === 'day') updateMapMarkers();
-
   renderItineraryForSelectedDay(days);
   renderShoppingHaul();
+  renderPackingSuggestions();
   renderRoutePanel(days);
   renderExpenseList();
+  const mapProvider = getTripMapProvider();
+  if (mapProvider !== activeMapProvider) loadTripMapProvider();
+  else if (mapsApiLoaded && mapViewMode === 'day') updateMapMarkers();
 }
 
 function renderShoppingHaul() {
@@ -6859,6 +10076,165 @@ function renderShoppingHaul() {
     shoppingHaulList.appendChild(group);
   });
 }
+
+function renderPackingSuggestions() {
+  if (!Array.isArray(state.packingItems)) state.packingItems = [];
+  if (!Array.isArray(state.packingGuidance)) state.packingGuidance = [];
+  const items = state.packingItems;
+  const guidance = state.packingGuidance;
+  generatePackingListBtn.setAttribute('aria-label', t('packingGenerate'));
+  if (!packingDestinationInput.value && state.tripDestination) packingDestinationInput.value = state.tripDestination;
+
+  const completed = items.filter((item) => item.done).length;
+  const percent = items.length ? Math.round((completed / items.length) * 100) : 0;
+  packingProgressCount.textContent = state.language === 'zh'
+    ? `已完成 ${completed} / ${items.length}`
+    : `${completed} / ${items.length} completed`;
+  packingProgress.setAttribute('aria-valuenow', String(percent));
+  packingProgressFill.style.width = `${percent}%`;
+
+  packingGuidance.replaceChildren();
+  guidance.forEach((tip) => {
+    const card = document.createElement('article');
+    card.className = 'packing-guidance-card';
+    const title = document.createElement('h4');
+    title.textContent = tip.title;
+    const details = document.createElement('p');
+    details.textContent = tip.details;
+    card.append(title, details);
+    packingGuidance.appendChild(card);
+  });
+
+  packingChecklist.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'packing-empty';
+    empty.textContent = state.language === 'zh'
+      ? '產生目的地建議，或新增自己的打包項目。'
+      : 'Generate destination-aware suggestions or add your own items.';
+    packingChecklist.appendChild(empty);
+    return;
+  }
+
+  items.forEach((item) => {
+    const row = document.createElement('label');
+    row.className = `packing-checklist-item${item.done ? ' is-packed' : ''}`;
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = Boolean(item.done);
+    checkbox.setAttribute('aria-label', `${item.done ? 'Unpack' : 'Pack'} ${item.name}`);
+    checkbox.addEventListener('change', () => {
+      item.done = checkbox.checked;
+      saveState();
+      renderPackingSuggestions();
+    });
+    const copy = document.createElement('span');
+    copy.className = 'packing-item-copy';
+    const name = document.createElement('strong');
+    name.textContent = item.name;
+    copy.appendChild(name);
+    if (item.reason) {
+      const reason = document.createElement('small');
+      reason.textContent = item.reason;
+      copy.appendChild(reason);
+    }
+    const category = document.createElement('span');
+    category.className = 'packing-item-category';
+    category.textContent = item.category || (state.language === 'zh' ? '其他' : 'Other');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'packing-item-remove';
+    remove.setAttribute('aria-label', `${state.language === 'zh' ? '移除' : 'Remove'} ${item.name}`);
+    remove.textContent = '×';
+    remove.addEventListener('click', (event) => {
+      event.preventDefault();
+      state.packingItems = items.filter((entry) => entry.id !== item.id);
+      saveState();
+      renderPackingSuggestions();
+    });
+    row.append(checkbox, copy, category, remove);
+    packingChecklist.appendChild(row);
+  });
+}
+
+packingAssistantForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const destination = packingDestinationInput.value.trim();
+  if (!destination) {
+    packingAssistantStatus.textContent = state.language === 'zh' ? '請輸入目的地。' : 'Enter a destination to create your packing list.';
+    packingDestinationInput.focus();
+    return;
+  }
+  generatePackingListBtn.disabled = true;
+  packingAssistantForm.setAttribute('aria-busy', 'true');
+  packingAssistantStatus.textContent = state.language === 'zh' ? 'Aitinerary 正在整理目的地打包建議…' : 'Aitinerary is preparing destination-specific packing suggestions…';
+  try {
+    if (!window.itinerarySync?.isConfigured()) throw new Error('Firebase is not configured');
+    await window.itinerarySync.authenticate();
+    const generatePackingList = firebase.app().functions('asia-east2').httpsCallable('generateItinerary');
+    const tripDates = state.tripStartDate && state.tripEndDate
+      ? { startDate: state.tripStartDate, endDate: state.tripEndDate }
+      : {};
+    const result = await generatePackingList({
+      mode: 'packing-list',
+      destination,
+      ...tripDates,
+      passportCountry: packingPassportCountryInput.value.trim(),
+      preferences: packingRequestInput.value.trim(),
+      language: state.language || 'en',
+    });
+    setAIUsage(result.data?.usage || {});
+    if (!Array.isArray(result.data?.items) || !Array.isArray(result.data?.guidance)) {
+      throw new Error(state.language === 'zh'
+        ? '行李清單 AI 服務需要更新。此功能不需要地圖資料；請部署更新後的 Firebase Function。'
+        : 'The packing-list AI function needs an update. Packing suggestions do not use map data; deploy the updated Firebase Function and try again.');
+    }
+    const existingByName = new Map(state.packingItems.map((item) => [item.name.trim().toLocaleLowerCase(), item]));
+    const suggestions = result.data.items.map((suggestion) => {
+      const existing = existingByName.get(suggestion.name.trim().toLocaleLowerCase());
+      return {
+        id: existing?.id || `packing-${createTripId()}`,
+        name: suggestion.name,
+        category: suggestion.category,
+        reason: suggestion.reason,
+        done: existing?.done || false,
+        source: 'ai',
+      };
+    });
+    const suggestionNames = new Set(suggestions.map((item) => item.name.trim().toLocaleLowerCase()));
+    const customItems = state.packingItems.filter((item) => item.source !== 'ai' && !suggestionNames.has(item.name.trim().toLocaleLowerCase()));
+    state.packingItems = [...suggestions, ...customItems];
+    state.packingGuidance = result.data.guidance;
+    state.tripDestination ||= destination;
+    saveState();
+    renderPackingSuggestions();
+    packingAssistantStatus.textContent = state.language === 'zh'
+      ? `已為 ${destination} 產生 ${suggestions.length} 個建議。簽證與入境資訊請以官方公告為準。`
+      : `Created ${suggestions.length} suggestions for ${destination}. Verify entry and visa details with official sources.`;
+  } catch (error) {
+    console.error('Packing list generation failed', error);
+    packingAssistantStatus.textContent = state.language === 'zh'
+      ? `無法產生行李清單：${error.message || '請稍後再試。'}`
+      : `Could not create the packing list: ${error.message || 'Please try again.'}`;
+  } finally {
+    generatePackingListBtn.disabled = false;
+    packingAssistantForm.setAttribute('aria-busy', 'false');
+  }
+});
+
+packingItemForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const name = packingNewItemInput.value.trim();
+  if (!name) return;
+  if (state.packingItems.length >= 100) {
+    packingAssistantStatus.textContent = state.language === 'zh' ? '清單最多可有 100 個項目。' : 'The packing checklist can contain up to 100 items.';
+    return;
+  }
+  state.packingItems.push({ id: `packing-${createTripId()}`, name, category: state.language === 'zh' ? '自訂' : 'Custom', reason: '', done: false, source: 'custom' });
+  packingNewItemInput.value = '';
+  saveState();
+  renderPackingSuggestions();
+});
 
 shoppingHaulForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -7111,21 +10487,8 @@ function renderTripLibrary() {
         ? t('removeSavedTrip')
         : (state.language === 'zh' ? '關閉共享行程' : 'Close shared trip');
       removeButton.setAttribute('aria-label', removeButton.title);
-      removeButton.addEventListener('click', async () => {
-        if (ownedTrip) {
-          await removeTripFromLibrary(trip.id, removeButton);
-          return;
-        }
-        removeButton.disabled = true;
-        try {
-          await window.itinerarySync.leaveTrip(trip.id);
-          state.tripLibrary = (state.tripLibrary || []).filter((savedTrip) => savedTrip.id !== trip.id);
-          saveState();
-          renderTripLibrary();
-        } catch (error) {
-          console.error('Could not close shared trip', error);
-          removeButton.disabled = false;
-        }
+      removeButton.addEventListener('click', () => {
+        openTripRemoveDialog(trip, removeButton, ownedTrip);
       });
       actions.appendChild(removeButton);
     }
@@ -7173,6 +10536,12 @@ function renderSavedRoutePanel() {
     const routeTitle = document.createElement('strong');
     routeTitle.className = 'saved-route-title';
     routeTitle.textContent = `${route.fromLocation || route.fromTitle} → ${route.toLocation || route.toTitle}`;
+    if (route.cardType === 'suggested-route') {
+      const cardType = document.createElement('span');
+      cardType.className = 'saved-route-card-type';
+      cardType.textContent = t('suggestedRouteCard');
+      entry.appendChild(cardType);
+    }
     const routeMetrics = document.createElement('div');
     routeMetrics.className = 'saved-route-metrics';
     const metrics = [
@@ -7197,6 +10566,7 @@ function renderSavedRoutePanel() {
     });
     entry.append(routeTitle, routeMetrics);
     if (route.mode === 'TRANSIT' && route.transitDetails) entry.appendChild(createTransitDetailsElement(route.transitDetails));
+    else if (route.routeSteps?.length) entry.appendChild(createRouteStepsElement(route.routeSteps));
     const removeButton = document.createElement('button');
     removeButton.type = 'button';
     removeButton.className = 'saved-route-remove';
@@ -7220,33 +10590,30 @@ savedRoutePlatform.addEventListener('change', renderSavedRoutePanel);
 function loadTripFromLibrary(tripId) {
   const selected = (state.tripLibrary || []).find((trip) => trip.id === tripId);
   if (!selected) return;
+  const switchingToKorea = getTripMapProviderForState(selected.data) === 'naver';
   saveState();
   const tripLibrary = state.tripLibrary;
+  window.itinerarySync?.disconnect?.();
   Object.keys(state).forEach((key) => delete state[key]);
   Object.assign(state, selected.data, { tripLibrary, activeTripId: tripId });
   activeAccessMembers = {};
   saveState();
-  
-  // Set the clean URL pointing to the newly chosen trip
+
   const tripUrl = new URL(window.location.href);
   tripUrl.searchParams.set('trip', tripId);
-  
-  // Mark as authenticated in memory before reloading so the login gate is bypassed on load.
-  try {
-    const currentRestoredUser = window.itinerarySync?.getCurrentUser?.();
-    if (currentRestoredUser && !currentRestoredUser.anonymous) {
-      window.__IS_AUTHENTICATED__ = true;
-    }
-  } catch (e) {}
+  window.history.replaceState(null, '', tripUrl);
 
-  // Perform a full hard page reload so that all Google Maps, local variables, 
-  // and autocomplete components are clean and correctly configured to either 
-  // Korea or Non-Korea Logic from scratch.
-  window.location.href = tripUrl.toString();
+  if (switchingToKorea) {
+    window.location.reload();
+    return;
+  }
+
+  selectedDayIndex = 0;
+  init(true);
+  connectActiveTrip();
 }
 
 async function removeTripFromLibrary(tripId, removeButton) {
-  if (!confirm(t('removeSavedTripConfirm'))) return;
   if (removeButton) removeButton.disabled = true;
   try {
     await window.itinerarySync.deleteTrip(tripId);
@@ -7255,12 +10622,184 @@ async function removeTripFromLibrary(tripId, removeButton) {
     saveTripOwnership();
     saveState();
     renderTripLibrary();
+    return true;
   } catch (error) {
     console.error('Could not delete trip', error);
     if (removeButton) removeButton.disabled = false;
-    alert(state.language === 'zh' ? '目前無法刪除行程，請再試一次。' : 'Could not delete this trip. Please try again.');
+    return false;
   }
 }
+
+let pendingTripRemoval = null;
+let tripRemoveDialogAnimation = null;
+let tripRemoveSliderThumbTo = null;
+let tripRemoveSliderFillTo = null;
+
+function openTripRemoveDialog(trip, removeButton, ownedTrip) {
+  pendingTripRemoval = { tripId: trip.id, removeButton, ownedTrip };
+  const tripName = trip.data?.tripName || (state.language === 'zh' ? '未命名行程' : 'Untitled trip');
+  tripRemoveTitle.textContent = t('removeTripTitle');
+  tripRemoveMessage.textContent = t(ownedTrip ? 'removeTripOwnedMessage' : 'removeTripSharedMessage')
+    .replace('{name}', tripName);
+  tripRemoveSliderLabel.textContent = t(ownedTrip ? 'slideToDeleteTrip' : 'slideToLeaveTrip');
+  tripRemoveSlider.setAttribute('aria-label', tripRemoveSliderLabel.textContent);
+  tripRemoveSlider.value = '0';
+  tripRemoveSlider.disabled = false;
+  tripRemoveStatus.textContent = '';
+  cancelTripRemove.textContent = t('cancel');
+  tripRemoveDialog.showModal();
+  resetTripRemoveSliderAnimation();
+  animateTripRemoveDialogIn();
+  tripRemoveSlider.focus();
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function resetTripRemoveSliderAnimation() {
+  const gsap = window.gsap;
+  if (gsap) {
+    gsap.killTweensOf([tripRemoveSliderThumb, tripRemoveSliderFill]);
+    gsap.set(tripRemoveSliderThumb, { x: 0 });
+    gsap.set(tripRemoveSliderFill, { scaleX: 0, transformOrigin: 'left center' });
+    tripRemoveSliderThumbTo = prefersReducedMotion()
+      ? null
+      : gsap.quickTo(tripRemoveSliderThumb, 'x', { duration: 0.1, ease: 'power2.out' });
+    tripRemoveSliderFillTo = prefersReducedMotion()
+      ? null
+      : gsap.quickTo(tripRemoveSliderFill, 'scaleX', { duration: 0.1, ease: 'power2.out' });
+    return;
+  }
+  tripRemoveSliderThumb.style.transform = 'translateX(0)';
+  tripRemoveSliderFill.style.transform = 'scaleX(0)';
+  tripRemoveSliderThumbTo = null;
+  tripRemoveSliderFillTo = null;
+}
+
+function updateTripRemoveSliderAnimation() {
+  const progress = Number(tripRemoveSlider.value) / 100;
+  const distance = Math.max(0, tripRemoveSlider.closest('.trip-remove-slider').clientWidth - tripRemoveSliderThumb.offsetWidth - 8);
+  if (tripRemoveSliderThumbTo && tripRemoveSliderFillTo) {
+    tripRemoveSliderThumbTo(distance * progress);
+    tripRemoveSliderFillTo(progress);
+    return;
+  }
+  if (window.gsap) {
+    window.gsap.set(tripRemoveSliderThumb, { x: distance * progress });
+    window.gsap.set(tripRemoveSliderFill, { scaleX: progress, transformOrigin: 'left center' });
+    return;
+  }
+  tripRemoveSliderThumb.style.transform = `translateX(${distance * progress}px)`;
+  tripRemoveSliderFill.style.transform = `scaleX(${progress})`;
+}
+
+function animateTripRemoveDialogIn() {
+  const gsap = window.gsap;
+  if (!gsap || prefersReducedMotion()) return;
+  tripRemoveDialogAnimation?.kill();
+  tripRemoveDialog.style.transition = 'none';
+  const contents = tripRemoveDialog.querySelectorAll('.trip-remove-warning, h2, #tripRemoveMessage, .trip-remove-slider, .trip-remove-cancel');
+  tripRemoveDialogAnimation = gsap.timeline({
+    onComplete: () => {
+      tripRemoveDialog.style.removeProperty('transition');
+      tripRemoveDialogAnimation = null;
+    },
+  });
+  tripRemoveDialogAnimation.fromTo(
+    tripRemoveDialog,
+    { autoAlpha: 0, scale: 0.96, y: 10 },
+    { autoAlpha: 1, scale: 1, y: 0, duration: 0.22, ease: 'power3.out', clearProps: 'opacity,visibility,transform' },
+  );
+  tripRemoveDialogAnimation.fromTo(
+    contents,
+    { autoAlpha: 0, y: 5 },
+    { autoAlpha: 1, y: 0, duration: 0.18, stagger: 0.035, ease: 'power2.out', clearProps: 'opacity,visibility,transform' },
+    0.025,
+  );
+}
+
+function closeTripRemoveDialog() {
+  if (!tripRemoveDialog.open) return;
+  tripRemoveDialogAnimation?.kill();
+  tripRemoveDialogAnimation = null;
+  const gsap = window.gsap;
+  if (!gsap || prefersReducedMotion()) {
+    tripRemoveDialog.close();
+    return;
+  }
+  tripRemoveDialog.style.transition = 'none';
+  tripRemoveDialogAnimation = gsap.to(tripRemoveDialog, {
+    autoAlpha: 0,
+    scale: 0.96,
+    y: 8,
+    duration: 0.16,
+    ease: 'power2.out',
+    onComplete: () => {
+      tripRemoveDialogAnimation = null;
+      tripRemoveDialog.close();
+    },
+  });
+}
+
+cancelTripRemove.addEventListener('click', closeTripRemoveDialog);
+tripRemoveDialog.addEventListener('click', (event) => {
+  if (event.target === tripRemoveDialog) closeTripRemoveDialog();
+});
+tripRemoveDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  closeTripRemoveDialog();
+});
+tripRemoveSlider.addEventListener('pointerdown', (event) => {
+  const bounds = tripRemoveSlider.getBoundingClientRect();
+  const thumbWidth = 52;
+  const thumbCenter = bounds.left + thumbWidth / 2
+    + (bounds.width - thumbWidth) * (Number(tripRemoveSlider.value) / 100);
+  if (Math.abs(event.clientX - thumbCenter) > thumbWidth / 2) event.preventDefault();
+});
+tripRemoveDialog.addEventListener('close', () => {
+  tripRemoveDialogAnimation?.kill();
+  tripRemoveDialogAnimation = null;
+  if (window.gsap) {
+    window.gsap.killTweensOf([tripRemoveDialog, tripRemoveSliderThumb, tripRemoveSliderFill]);
+    window.gsap.set(tripRemoveDialog, { clearProps: 'opacity,visibility,transform' });
+  }
+  tripRemoveDialog.style.removeProperty('transition');
+  pendingTripRemoval = null;
+  tripRemoveSlider.value = '0';
+  tripRemoveSlider.disabled = false;
+  resetTripRemoveSliderAnimation();
+  tripRemoveStatus.textContent = '';
+});
+tripRemoveSlider.addEventListener('input', async () => {
+  updateTripRemoveSliderAnimation();
+  if (Number(tripRemoveSlider.value) < 100 || !pendingTripRemoval) return;
+
+  const { tripId, removeButton, ownedTrip } = pendingTripRemoval;
+  tripRemoveSlider.disabled = true;
+  tripRemoveStatus.textContent = t('removingTrip');
+  try {
+    if (ownedTrip) {
+      if (!await removeTripFromLibrary(tripId, removeButton)) throw new Error('Could not delete trip');
+    } else {
+      removeButton.disabled = true;
+      await window.itinerarySync.leaveTrip(tripId);
+      state.tripLibrary = (state.tripLibrary || []).filter((trip) => trip.id !== tripId);
+      saveState();
+      renderTripLibrary();
+    }
+    closeTripRemoveDialog();
+  } catch (error) {
+    if (!ownedTrip) {
+      console.error('Could not close shared trip', error);
+      removeButton.disabled = false;
+    }
+    tripRemoveStatus.textContent = t('tripRemoveError');
+    tripRemoveSlider.value = '0';
+    updateTripRemoveSliderAnimation();
+    tripRemoveSlider.disabled = false;
+  }
+});
 
 function getBillEntries() {
   return state.activities
@@ -7624,36 +11163,74 @@ function renderMemberOwesSummary(expenses) {
 
 function renderSettlementLog() {
   settlementLog.innerHTML = '';
-  const logs = (state.settlementLogs || []).filter((log) => (
+  const logs = [...(state.settlementLogs || [])].filter((log) => (
     selectedBillMember === 'all' || log.from === selectedBillMember || log.to === selectedBillMember
-  ));
-  settlementLog.classList.toggle('hidden', !logs.length);
+  )).sort((first, second) => Date.parse(second.paidAt) - Date.parse(first.paidAt));
+  walletPaymentActivity.classList.toggle('hidden', !logs.length);
+  walletPaymentActivityTitle.textContent = state.language === 'zh' ? '已結清款項' : 'Settled payments';
+  settlementLog.setAttribute('aria-label', state.language === 'zh' ? '已結清付款通知' : 'Settled payment notifications');
+  walletPaymentPrevBtn.setAttribute('aria-label', state.language === 'zh' ? '上一筆付款' : 'Previous payments');
+  walletPaymentPrevBtn.title = walletPaymentPrevBtn.getAttribute('aria-label');
+  walletPaymentNextBtn.setAttribute('aria-label', state.language === 'zh' ? '下一筆付款' : 'Next payments');
+  walletPaymentNextBtn.title = walletPaymentNextBtn.getAttribute('aria-label');
   if (!logs.length) return;
-  const heading = document.createElement('h4');
-  heading.textContent = state.language === 'zh' ? '付款紀錄' : 'Payment activity';
-  settlementLog.appendChild(heading);
   logs.forEach((log) => {
     const entry = document.createElement('div');
     entry.className = 'settlement-log-entry';
-    const people = document.createElement('div');
-    people.className = 'settlement-log-people';
+    entry.setAttribute('role', 'listitem');
+    const senderName = String(log.from || '');
+    const isCurrentUser = senderName.trim().toLocaleLowerCase() === String(userProfile.name || '').trim().toLocaleLowerCase();
+    const matchingMemberName = Object.keys(state.memberProfiles || {}).find((name) => (
+      name.trim().toLocaleLowerCase() === senderName.trim().toLocaleLowerCase()
+    ));
+    const avatar = document.createElement('img');
+    avatar.className = 'settlement-log-avatar';
+    avatar.alt = `${senderName} avatar`;
+    avatar.src = getTravelerAvatarDataUri(
+      isCurrentUser ? userProfile.avatarId : state.memberProfiles?.[matchingMemberName],
+      senderName,
+    );
+    const person = document.createElement('div');
+    person.className = 'settlement-log-person';
     const from = document.createElement('strong');
-    from.textContent = log.from;
-    const direction = document.createElement('span');
-    direction.textContent = state.language === 'zh' ? '已付款給' : 'paid';
-    const to = document.createElement('strong');
-    to.textContent = log.to;
-    people.append(from, direction, to);
+    from.className = 'settlement-log-sender';
+    from.textContent = senderName;
+    const time = document.createElement('time');
+    const paidAt = new Date(log.paidAt);
+    if (Number.isFinite(paidAt.getTime())) {
+      time.dateTime = paidAt.toISOString();
+      time.textContent = paidAt.toLocaleTimeString(state.language === 'zh' ? 'zh-TW' : 'en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      });
+      time.title = paidAt.toLocaleString(state.language === 'zh' ? 'zh-TW' : 'en-US');
+    }
+    person.append(time, from);
     const amount = document.createElement('strong');
     amount.className = 'settlement-log-amount';
     amount.textContent = log.amount;
-    const time = document.createElement('time');
-    time.dateTime = log.paidAt;
-    time.textContent = new Date(log.paidAt).toLocaleDateString(state.language === 'zh' ? 'zh-TW' : 'en-US', { month: 'short', day: 'numeric' });
-    entry.append(people, amount, time);
+    const recipient = document.createElement('span');
+    recipient.className = 'settlement-log-recipient';
+    recipient.textContent = state.language === 'zh' ? `已付款給 ${log.to}` : `Paid to ${log.to}`;
+    entry.append(avatar, person, amount, recipient);
     settlementLog.appendChild(entry);
   });
 }
+
+function scrollPaymentSlider(direction) {
+  const cards = settlementLog.querySelectorAll('.settlement-log-entry');
+  const firstCard = cards[0];
+  if (!firstCard) return;
+  const gap = Number.parseFloat(getComputedStyle(settlementLog).columnGap) || 0;
+  const cardStep = firstCard.getBoundingClientRect().width + gap;
+  const currentIndex = Math.round(settlementLog.scrollLeft / cardStep);
+  const targetIndex = Math.max(0, Math.min(cards.length - 1, currentIndex + direction));
+  settlementLog.scrollTo({ left: targetIndex * cardStep, behavior: 'instant' });
+}
+
+walletPaymentPrevBtn.addEventListener('click', () => scrollPaymentSlider(-1));
+walletPaymentNextBtn.addEventListener('click', () => scrollPaymentSlider(1));
 
 function openSplitBillModal(id) {
   const bill = getBillEntries().find((entry) => entry.id === id);
@@ -8200,8 +11777,195 @@ async function calculateAllBillsConvertedTotal(expenses, member) {
 }
 
 // Renders only the activities for the currently selected day, matching the day strip/slider above.
+function parseOpeningTimeToMinutes(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  if (!match) return null;
+  let hours = Number(match[1]);
+  const minutes = Number(match[2] || 0);
+  const period = match[3]?.toUpperCase();
+  if (minutes > 59 || hours > 24 || (period && hours > 12)) return null;
+  if (period) {
+    hours %= 12;
+    if (period === 'PM') hours += 12;
+  }
+  return hours * 60 + minutes;
+}
+
+function getActivityOpeningWindows(activity, date = activity.date) {
+  if (!activity.enableOpeningHours || !Array.isArray(activity.openingHours) || !activity.openingHours.length) return null;
+  const dayText = getDayOpeningHours(activity.openingHours, date) || '';
+  const hoursText = dayText.includes(':') ? dayText.slice(dayText.indexOf(':') + 1).trim() : dayText.trim();
+  if (!hoursText || /\bclosed\b/i.test(hoursText)) return [];
+  if (/open\s+24\s+hours/i.test(hoursText)) return [[0, 1440]];
+
+  const ranges = [];
+  const parts = hoursText.split(/[,;]/).map((part) => part.trim()).filter(Boolean);
+  for (const part of parts) {
+    const times = [...part.matchAll(/(\d{1,2}(?::\d{2})?\s*(?:AM|PM)?)/gi)].map((match) => match[1].trim());
+    if (times.length < 2) continue;
+    let start = parseOpeningTimeToMinutes(times[0]);
+    let end = parseOpeningTimeToMinutes(times[1]);
+    if (start === null || end === null) continue;
+    if (!/\b(?:AM|PM)\b/i.test(times[0]) && /\b(?:AM|PM)\b/i.test(times[1]) && start <= 12 * 60) {
+      const endPeriod = times[1].match(/(AM|PM)/i)?.[1]?.toUpperCase();
+      if (endPeriod === 'PM' && start < 12 * 60) start += 12 * 60;
+    }
+    if (end <= start && end < 12 * 60 && /\bPM\b/i.test(times[0])) end += 12 * 60;
+    if (end > start) ranges.push([start, end]);
+  }
+  return ranges.length ? ranges : null;
+}
+
+function getScheduleConflicts(activities) {
+  return activities.flatMap((activity) => {
+    if (activity.category === 'hotel') return [];
+
+    const windows = getActivityOpeningWindows(activity);
+    let issue = null;
+    if (windows && windows.length === 0) {
+      issue = { type: 'closed', activity };
+    } else if (!activity.time) {
+      return [];
+    } else {
+      const start = parseOpeningTimeToMinutes(activity.time);
+      if (start === null) return [];
+      if (windows && !windows.some(([open, close]) => start >= open && start < close)) {
+        issue = { type: 'hours', activity };
+      } else {
+        const nearby = activities
+          .filter((other) => other !== activity && other.category !== 'hotel' && other.date === activity.date && other.time)
+          .map((other) => ({ activity: other, start: parseOpeningTimeToMinutes(other.time) }))
+          .filter((other) => other.start !== null && Math.abs(other.start - start) < 60)
+          .sort((first, second) => Math.abs(first.start - start) - Math.abs(second.start - start))[0];
+        if (nearby && activities.indexOf(activity) < activities.indexOf(nearby.activity)) {
+          issue = { type: 'overlap', activity, other: nearby.activity };
+        }
+      }
+    }
+    return issue ? [issue] : [];
+  });
+}
+
+function findScheduleAutoFixTime(issue, activities) {
+  const { activity } = issue;
+  if (activity.category === 'flight' || activity.category === 'hotel') return null;
+  const current = parseOpeningTimeToMinutes(activity.time) ?? 8 * 60;
+  const isHoursIssue = issue.type === 'closed' || issue.type === 'hours';
+  const originalDate = activity.date;
+  const tripDates = getTripDays();
+  const dateCandidates = issue.type === 'closed'
+    ? tripDates.filter((date) => date > originalDate)
+    : [originalDate, ...tripDates.filter((date) => date > originalDate)];
+
+  for (const date of dateCandidates) {
+    const windows = getActivityOpeningWindows(activity, date);
+    if (issue.type === 'closed' && (!windows || !windows.length)) continue;
+    const availableWindows = windows || [[8 * 60, 22 * 60]];
+
+    for (const [opens, closes] of availableWindows) {
+      const candidates = [];
+      for (let candidate = Math.ceil(opens / 30) * 30; candidate + 60 <= closes && candidate < 24 * 60; candidate += 30) {
+        candidates.push(candidate);
+      }
+      candidates.sort((first, second) => Math.abs(first - current) - Math.abs(second - current));
+      for (const candidate of candidates) {
+        const conflicts = state.activities.some((other) => {
+          if (other.id === activity.id || other.date !== date || !other.time) return false;
+          const otherTime = parseOpeningTimeToMinutes(other.time);
+          return otherTime !== null && Math.abs(otherTime - candidate) < 60;
+        });
+        if (!conflicts) {
+          return {
+            date,
+            time: `${String(Math.floor(candidate / 60)).padStart(2, '0')}:${String(candidate % 60).padStart(2, '0')}`,
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function renderScheduleConflictAlerts(activities) {
+  if (!scheduleConflictAlerts) return [];
+  if (state.conflictResolutionAssistance === false) {
+    scheduleConflictAlerts.replaceChildren();
+    scheduleConflictAlerts.classList.add('hidden');
+    return [];
+  }
+  const issues = getScheduleConflicts(activities);
+  scheduleConflictAlerts.replaceChildren();
+  scheduleConflictAlerts.classList.toggle('hidden', issues.length === 0);
+  if (!issues.length) return issues;
+
+  const isZh = state.language === 'zh';
+  for (const issue of issues) {
+    const alert = document.createElement('article');
+    alert.className = `schedule-conflict-card schedule-conflict-${issue.type}`;
+    const heading = document.createElement('strong');
+    heading.className = 'schedule-conflict-heading';
+    heading.textContent = isZh ? '行程衝突提醒' : 'Conflict to resolve';
+    const message = document.createElement('p');
+    message.className = 'schedule-conflict-message';
+    if (issue.type === 'closed') {
+      message.textContent = isZh
+        ? `${issue.activity.title} 當天休息。請改到其他日期或手動調整行程。`
+        : `${issue.activity.title} is closed that day. Move it to another date or adjust the schedule manually.`;
+    } else if (issue.type === 'hours') {
+      message.textContent = isZh
+        ? `${issue.activity.title} 安排在營業時間外（${formatTime(issue.activity.time)}）。`
+        : `${issue.activity.title} is scheduled outside its listed opening hours (${formatTime(issue.activity.time)}).`;
+    } else {
+      message.textContent = isZh
+        ? `${issue.activity.title} 與 ${issue.other.title} 時間太接近，請預留移動時間。`
+        : `${issue.activity.title} and ${issue.other.title} start less than an hour apart. Allow time between stops.`;
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'schedule-conflict-actions';
+    const autoFix = document.createElement('button');
+    autoFix.type = 'button';
+    autoFix.className = 'schedule-conflict-auto';
+    autoFix.textContent = isZh ? '自動修正' : 'Autofix';
+    autoFix.addEventListener('click', () => {
+      const activity = state.activities.find((item) => item.id === issue.activity.id);
+      if (!activity) return;
+      const currentIssue = { ...issue, activity };
+      const nextSlot = findScheduleAutoFixTime(currentIssue, state.activities);
+      if (!nextSlot) {
+        openActivityModal(activity);
+        setTimeout(() => document.getElementById('activityTime').focus(), 0);
+        return;
+      }
+      const previousDate = activity.date;
+      activity.date = nextSlot.date;
+      activity.time = nextSlot.time;
+      if (nextSlot.date !== previousDate) {
+        const nextDayIndex = getTripDays().indexOf(nextSlot.date);
+        if (nextDayIndex >= 0) selectedDayIndex = nextDayIndex;
+      }
+      saveState();
+      render();
+    });
+    const manual = document.createElement('button');
+    manual.type = 'button';
+    manual.className = 'schedule-conflict-manual';
+    manual.textContent = isZh ? '手動調整' : 'Manually';
+    manual.addEventListener('click', () => {
+      openActivityModal(issue.activity);
+      setTimeout(() => document.getElementById('activityTime').focus(), 0);
+    });
+    actions.append(autoFix, manual);
+    alert.append(heading, message, actions);
+    scheduleConflictAlerts.appendChild(alert);
+  }
+  return issues;
+}
+
 function renderItineraryForSelectedDay(days) {
   itineraryDays.innerHTML = '';
+  scheduleConflictAlerts?.replaceChildren();
+  scheduleConflictAlerts?.classList.add('hidden');
 
   const selectedDate = days[selectedDayIndex];
 
@@ -8214,6 +11978,7 @@ function renderItineraryForSelectedDay(days) {
   const activities = state.activities
     .filter((a) => isActivityOnDate(a, selectedDate))
     .sort((a, b) => (a.time || (a.category === 'hotel' ? '08:00' : '')).localeCompare(b.time || (b.category === 'hotel' ? '08:00' : '')));
+  renderScheduleConflictAlerts(activities);
 
   if (activities.length === 0) {
     emptyState.textContent = 'No items yet. Click "Add Item" to get started!';
@@ -8324,9 +12089,11 @@ function renderItineraryForSelectedDay(days) {
 
       const routeEl = document.createElement('div');
       routeEl.className = 'flight-route';
+      routeEl.setAttribute('aria-label', state.language === 'zh' ? '航班路線' : 'Flight route');
       const departureCode = document.createElement('span');
       departureCode.className = 'flight-route-code';
-      departureCode.textContent = activity.flightDeparture || activity.location || '—';
+      departureCode.textContent = getExplicitAirportCode(activity.flightDeparture) || activity.flightDeparture || activity.location || '—';
+      departureCode.title = activity.flightDeparture || activity.location || '';
       const routeLineStart = document.createElement('span');
       routeLineStart.className = 'flight-route-line';
       const routeIcon = document.createElement('span');
@@ -8336,7 +12103,8 @@ function renderItineraryForSelectedDay(days) {
       routeLineEnd.className = 'flight-route-line';
       const arrivalCode = document.createElement('span');
       arrivalCode.className = 'flight-route-code flight-route-code-arrival';
-      arrivalCode.textContent = activity.flightArrival || '—';
+      arrivalCode.textContent = getExplicitAirportCode(activity.flightArrival) || activity.flightArrival || '—';
+      arrivalCode.title = activity.flightArrival || '';
       routeEl.append(departureCode, routeLineStart, routeIcon, routeLineEnd, arrivalCode);
       flightEl.appendChild(routeEl);
 
@@ -8357,18 +12125,26 @@ function renderItineraryForSelectedDay(days) {
       flightTimes.className = 'flight-times';
       const departureInfo = document.createElement('div');
       departureInfo.className = 'flight-times-col';
+      const departureLabel = document.createElement('span');
+      departureLabel.className = 'flight-times-label';
+      departureLabel.textContent = state.language === 'zh' ? '出發' : 'Departure';
       const departureDate = document.createElement('strong');
       departureDate.textContent = activity.date || '—';
       const departureMeta = document.createElement('span');
+      departureMeta.className = 'flight-times-meta';
       departureMeta.textContent = formatFlightMeta(activity.departureTerminal, activity.departureGate, 'Departure');
-      departureInfo.append(departureDate, departureMeta);
+      departureInfo.append(departureLabel, departureDate, departureMeta);
       const arrivalInfo = document.createElement('div');
       arrivalInfo.className = 'flight-times-col flight-times-arrival';
+      const arrivalLabel = document.createElement('span');
+      arrivalLabel.className = 'flight-times-label';
+      arrivalLabel.textContent = state.language === 'zh' ? '抵達' : 'Arrival';
       const arrivalDate = document.createElement('strong');
       arrivalDate.textContent = activity.flightArrivalDate || activity.date || '—';
       const arrivalMeta = document.createElement('span');
+      arrivalMeta.className = 'flight-times-meta';
       arrivalMeta.textContent = formatFlightMeta(activity.arrivalTerminal, activity.arrivalGate, 'Arrival');
-      arrivalInfo.append(arrivalDate, arrivalMeta);
+      arrivalInfo.append(arrivalLabel, arrivalDate, arrivalMeta);
       flightTimes.append(departureInfo, arrivalInfo);
       flightEl.appendChild(flightTimes);
       itemCard.appendChild(flightEl);
@@ -8529,8 +12305,8 @@ function renderItineraryForSelectedDay(days) {
           ? 'Find on Naver'
           : mapLabels[provider];
         // prepend map pin SVG and label
-        const pinSvg = `<svg class="pill-icon" viewBox="0 0 24 24" style="width:12px;height:12px;fill:currentColor;margin-right:6px;display:inline-block;vertical-align:middle"><path d="M12 2C8 2 5 5 5 9c0 6 7 13 7 13s7-7 7-13c0-4-3-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"></path></svg>`;
-        mapLink.innerHTML = `${pinSvg}<span style="vertical-align: middle;">${getMapLabel(mapProvider)}</span>`;
+        const pinSvg = `<svg class="pill-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>`;
+        mapLink.innerHTML = `${pinSvg}<span>${getMapLabel(mapProvider)}</span>`;
         mapLink.addEventListener('click', () => {
           const latestCoordinates = Number.isFinite(activity.latitude) && Number.isFinite(activity.longitude)
             ? { lat: activity.latitude, lng: activity.longitude }
@@ -8539,7 +12315,7 @@ function renderItineraryForSelectedDay(days) {
           const latestQuery = activity.address || (activityCity ? `${activity.location}, ${activityCity}` : activity.location);
           mapProvider = getLinkProvider();
           mapLink.className = `item-map-link map-${mapProvider}`;
-          mapLink.textContent = getMapLabel(mapProvider);
+          mapLink.querySelector('span').textContent = getMapLabel(mapProvider);
           mapLink.href = getMapUrl(mapProvider, latestQuery, activityCity, activity.location, latestCoordinates, activity.naverUrl, activity.placeId, activity.naverPlaceName);
         });
         if (mapProvider === 'naver') {
@@ -8555,8 +12331,8 @@ function renderItineraryForSelectedDay(days) {
         const contactLink = document.createElement('a');
         contactLink.className = 'item-contact-pill';
         contactLink.href = `tel:${activity.contactDetails.replace(/[^+\d]/g, '')}`;
-        const phoneSvg = `<svg class="pill-icon" viewBox="0 0 24 24" style="width:12px;height:12px;fill:currentColor;margin-right:6px;display:inline-block;vertical-align:middle"><path d="M6.6 10.2a15.05 15.05 0 0 0 7.2 7.2l1.8-1.8a1 1 0 0 1 1-.3c1.1.4 2.3.6 3.5.6a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C9.9 21 3 14.1 3 6a1 1 0 0 1 1-1h2.3a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.5a1 1 0 0 1-.3 1 1 1 0 0 1-1 .7l-1.8.1z"></path></svg>`;
-        contactLink.innerHTML = `${phoneSvg}<span style="vertical-align: middle;">${activity.contactDetails}</span>`;
+        const phoneSvg = `<svg class="pill-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72l.45 3.12a2 2 0 0 1-.57 1.69L7.2 10.32a16 16 0 0 0 6 6l1.79-1.79a2 2 0 0 1 1.69-.57l3.12.45A2 2 0 0 1 22 16.92Z"></path></svg>`;
+        contactLink.innerHTML = `${phoneSvg}<span>${activity.contactDetails}</span>`;
         footerRow.appendChild(contactLink);
       }
 
@@ -8566,8 +12342,8 @@ function renderItineraryForSelectedDay(days) {
         websiteLink.href = activity.website;
         websiteLink.target = '_blank';
         websiteLink.rel = 'noopener noreferrer';
-        const globeSvg = `<svg class="pill-icon" viewBox="0 0 24 24" style="width:12px;height:12px;fill:currentColor;margin-right:6px;display:inline-block;vertical-align:middle"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 2v2.1A15.3 15.3 0 0 0 7.1 11H5a8 8 0 0 1 6-7zm0 16v-2.1c2-.3 3.6-1 5-1.9V19a8 8 0 0 1-5 1zM4.2 13h2.1c.1.7.4 1.4.8 2H6a8 8 0 0 1-1.8-2zM18 11h-2.1c-.1-.7-.4-1.4-.8-2H18a8 8 0 0 1 0 2z"></path></svg>`;
-        websiteLink.innerHTML = `${globeSvg}<span style="vertical-align: middle;">Website</span>`;
+        const globeSvg = `<svg class="pill-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"></path></svg>`;
+        websiteLink.innerHTML = `${globeSvg}<span>Website</span>`;
         footerRow.appendChild(websiteLink);
       }
 
@@ -8590,7 +12366,7 @@ function renderItineraryForSelectedDay(days) {
           }
           
           // Setup standardized clock icon SVG for the pill
-          hoursEl.innerHTML = `<svg class="hours-badge-icon" viewBox="0 0 24 24" style="width: 12px; height: 12px; fill: currentColor; margin-right: 4px; display: inline-block; vertical-align: middle;"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm0 18c-4.4 0-8-3.6-8-8s3.6-8 8-8 8 3.6 8 8-3.6 8-8 8zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span style="vertical-align: middle;">${showText}</span>`;
+          hoursEl.innerHTML = `<svg class="hours-badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><span>${showText}</span>`;
           footerRow.appendChild(hoursEl);
         }
       }
@@ -8607,8 +12383,8 @@ function renderItineraryForSelectedDay(days) {
         }
         
         // Setup standardized vector paperclip SVG icon
-        const paperclipSvg = `<svg class="attachment-badge-icon" viewBox="0 0 24 24" style="width: 12px; height: 12px; fill: currentColor; margin-right: 4px; display: inline-block; vertical-align: middle;"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.66 1.34-3 3-3s3 1.34 3 3v11.5c0 .28-.22.5-.5.5s-.5-.22-.5-.5V6H12v9.5c0 1.1-.9 2-2 2s-2-.9-2-2V5c0-2.76 2.24-5 5-5s5 2.24 5 5v12.5c0 3.59-2.41 6.5-6 6.5s-6-2.91-6-6.5V6h1.5v11.5c0 2.76 2.24 5 4.5 5s4.5-2.24 4.5-5V6h1.5z"/></svg>`;
-        attachPill.innerHTML = `${paperclipSvg}<span style="vertical-align: middle;">${labelText}</span>`;
+        const paperclipSvg = `<svg class="attachment-badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 0 1 5.65 5.66l-9.2 9.19a2 2 0 0 1-2.82-2.83l8.49-8.48"></path></svg>`;
+        attachPill.innerHTML = `${paperclipSvg}<span>${labelText}</span>`;
         attachPill.addEventListener('click', (e) => {
           e.stopPropagation();
           enlargeAttachment(activity.attachmentBase64, activity.attachmentFileType, activity.attachmentFileName);
@@ -8945,11 +12721,6 @@ function populateCurrencyOptions() {
   currencyToInput.innerHTML = optionsHtml;
   targetCurrencySelect.innerHTML = optionsHtml;
   targetCurrencySelect.value = state.walletTargetCurrency || 'HKD';
-  // ensure profile currency select is populated as well
-  if (userProfileCurrencySelect) {
-    userProfileCurrencySelect.innerHTML = optionsHtml;
-    userProfileCurrencySelect.value = state.targetCurrency || state.walletTargetCurrency || 'HKD';
-  }
   setDefaultWalletCurrencies(state.tripDestination);
 }
 
@@ -8990,6 +12761,19 @@ closeExpenseModalBtn.addEventListener('click', () => {
   closeExpenseModal();
 });
 
+removeExpenseBtn.addEventListener('click', () => {
+  if (!editingBillId) return;
+  const confirmed = confirm(state.language === 'zh' ? '確定要移除此支出嗎？' : 'Remove this expense?');
+  if (!confirmed) return;
+  const removedBillId = editingBillId;
+  state.bills = state.bills.filter((bill) => bill.id !== removedBillId);
+  state.settlementLogs = (state.settlementLogs || []).filter((log) => log.entryId !== removedBillId);
+  saveState();
+  editingBillId = null;
+  closeExpenseModal();
+  renderExpenseList();
+});
+
 closeSplitBillModalBtn.addEventListener('click', closeSplitBillModal);
 cancelSplitBillBtn.addEventListener('click', closeSplitBillModal);
 applySplitBillBtn.addEventListener('click', applyBillSplit);
@@ -9013,7 +12797,8 @@ function openExpenseModal() {
   populateExpenseCurrencyOptions(billExpenseCurrencyInput, getExpenseCurrency(bill?.expense) || getCurrencyForDestination(getCityForDate(bill?.date || getTripDays()[selectedDayIndex])));
   document.getElementById('expenseModalTitle').textContent = editingBillId ? (state.language === 'zh' ? '編輯支出' : 'Edit Expense') : 'Add Expense';
   document.getElementById('expenseSubmitBtn').textContent = editingBillId ? (state.language === 'zh' ? '儲存變更' : 'Save Changes') : 'Add Expense';
-  // removed removeExpense button
+  removeExpenseBtn.textContent = state.language === 'zh' ? '移除支出' : 'Remove Expense';
+  removeExpenseBtn.classList.toggle('hidden', !editingBillId);
   const days = getTripDays();
   const selectedDate = days[selectedDayIndex];
   if (bill) {
@@ -9042,10 +12827,7 @@ function openExpenseModal() {
 
 function closeExpenseModal() {
   expenseModalOverlay.classList.add('hidden');
-  // removed removeExpense button
 }
-
-// removeExpense button removed per request
 
 expenseForm.addEventListener('submit', (e) => {
   e.preventDefault();

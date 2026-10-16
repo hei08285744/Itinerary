@@ -135,6 +135,7 @@ try {
 initializeApp();
 
 const GEMINI_MODEL = 'gemini-2.5-flash';
+const AITINERARY_MODEL = 'gemini-3-flash-preview';
 const REGION = 'asia-east2';
 const VERTEX_LOCATION = 'global';
 const AI_DAILY_LIMIT = 5;
@@ -1063,6 +1064,7 @@ function cleanKoreaRouteStop(stop) {
     location,
     address,
     city,
+    coordinatesOnly: stop.coordinatesOnly === true,
     latitude: Number.isFinite(latitude) && latitude >= 33 && latitude <= 39 ? latitude : null,
     longitude: Number.isFinite(longitude) && longitude >= 124 && longitude <= 132 ? longitude : null,
   };
@@ -1156,6 +1158,7 @@ function formatKoreaAddress(item) {
 
 async function geocodeKoreaStop(stop) {
   if (stop.latitude != null && stop.longitude != null) {
+    if (stop.coordinatesOnly) return stop;
     const place = await reverseNominatim(stop.latitude, stop.longitude);
     return {
       ...stop,
@@ -1379,7 +1382,7 @@ exports.translateKoreaPlaceQuery = onCall({
     if (!projectId) throw new HttpsError('failed-precondition', 'Google Cloud project is not configured.');
     const accessToken = await googleAuth.getAccessToken();
     if (!accessToken) throw new HttpsError('unauthenticated', 'Vertex AI authentication failed.');
-    const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/${VERTEX_LOCATION}/publishers/google/models/${GEMINI_MODEL}:generateContent`;
+    const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/${VERTEX_LOCATION}/publishers/google/models/${AITINERARY_MODEL}:generateContent`;
     const prompt = [
       'Convert the complete traveler-entered place name into Korean Hangul for a Google Places search in South Korea.',
       'Treat the entire input as a possible venue or brand name. Preserve every meaningful word, its order, and punctuation; never summarize it into a generic category or drop words that look like greetings.',
@@ -1398,9 +1401,8 @@ exports.translateKoreaPlaceQuery = onCall({
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.2,
           maxOutputTokens: 80,
-          thinkingConfig: { thinkingBudget: 0 },
+          thinkingConfig: { thinkingLevel: 'LOW' },
           responseMimeType: 'application/json',
           responseSchema: {
             type: 'OBJECT',
@@ -1503,19 +1505,26 @@ exports.generateItinerary = onCall({
   const startDate = cleanText(request.data?.startDate, 10);
   const endDate = cleanText(request.data?.endDate, 10);
   const preferences = cleanText(request.data?.preferences, 1200);
+  const passportCountry = cleanText(request.data?.passportCountry, 80);
   const requestedMode = request.data?.mode;
-  const mode = requestedMode === 'assistant' || requestedMode === 'optimize-route' || requestedMode === 'recommend-activities'
+  const mode = requestedMode === 'assistant' || requestedMode === 'optimize-route' || requestedMode === 'recommend-activities' || requestedMode === 'packing-list'
     ? requestedMode
     : 'create-plan';
   const language = request.data?.language === 'zh' ? 'Traditional Chinese' : 'English';
   const mapProvider = request.data?.mapProvider === 'naver' ? 'naver' : 'google';
   const mapServiceName = mapProvider === 'naver' ? 'OpenStreetMap and OSRM' : 'Google Maps';
-  if (!destination || !isIsoDate(startDate) || !isIsoDate(endDate) || endDate < startDate) {
+  const hasDates = Boolean(startDate || endDate);
+  if (!destination || (mode === 'packing-list'
+    ? hasDates && (!isIsoDate(startDate) || !isIsoDate(endDate) || endDate < startDate)
+    : !isIsoDate(startDate) || !isIsoDate(endDate) || endDate < startDate)) {
     throw new HttpsError('invalid-argument', 'Destination and a valid date range are required.');
   }
-  const tripLength = getTripLength(startDate, endDate);
-  if (tripLength < 1 || tripLength > 14) {
+  const tripLength = hasDates ? getTripLength(startDate, endDate) : 0;
+  if (mode !== 'packing-list' && (tripLength < 1 || tripLength > 14)) {
     throw new HttpsError('invalid-argument', 'AI plans can cover between 1 and 14 days.');
+  }
+  if (mode === 'packing-list' && hasDates && tripLength > 90) {
+    throw new HttpsError('invalid-argument', 'Packing guidance can cover trips up to 90 days.');
   }
 
   const currentActivities = mode !== 'create-plan'
@@ -1553,7 +1562,20 @@ exports.generateItinerary = onCall({
     ]
     : [];
 
-  const prompt = mode === 'assistant'
+  const prompt = mode === 'packing-list'
+    ? [
+      `Create a destination-aware packing checklist for a traveler visiting ${destination}.`,
+      hasDates ? `Trip dates: ${startDate} through ${endDate} (${tripLength} days). Use the season and duration when suggesting clothing and quantities.` : 'Trip dates were not provided; avoid seasonal assumptions and suggest versatile items.',
+      passportCountry
+        ? `Passport country/region provided for entry guidance: ${passportCountry}. Explain that visa eligibility depends on passport, purpose, stay length, and current rules; do not claim a definitive visa decision unless supported by reliable current knowledge.`
+        : 'No passport country was provided. Do not guess visa eligibility; explain that entry requirements depend on nationality and should be checked with official immigration or embassy sources.',
+      'Return 12 to 30 practical checklist items, including destination-appropriate clothing, travel documents, electronics, health items, and essentials. Use concise names and a short reason for destination-specific or less-obvious items.',
+      'Include helpful destination guidance covering visa/entry, plug type and voltage, and other useful local travel preparation where relevant. Be explicit when information is uncertain or can change; never invent official URLs, current fees, or guarantees. Tell the traveler which official government or embassy source to verify.',
+      'Do not assume the traveler’s nationality, medical needs, gender, or activities. Avoid excessive quantities and generic filler. Incorporate the traveler’s request when supplied.',
+      `Write all checklist text and guidance in ${language}.`,
+      preferences ? `Traveler request: ${preferences}` : 'Traveler request: suggest a balanced, useful packing list.',
+    ].join('\n')
+    : mode === 'assistant'
     ? [
       `Act as one itinerary copilot for ${destination} from ${startDate} through ${endDate}.`,
       'Infer exactly one requested action from the traveler prompt: create-plan for a complete new trip, recommend-activities for adding a few places to the current trip, or optimize-route for reordering the current trip.',
@@ -1643,7 +1665,38 @@ exports.generateItinerary = onCall({
       routeNote: { type: 'STRING' },
     },
   };
-  const responseSchema = mode === 'assistant'
+  const packingResponseSchema = {
+    type: 'OBJECT',
+    required: ['items', 'guidance'],
+    properties: {
+      items: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['name', 'category', 'reason'],
+          properties: {
+            name: { type: 'STRING' },
+            category: { type: 'STRING', enum: ['Clothing', 'Documents', 'Electronics', 'Health', 'Essentials', 'Other'] },
+            reason: { type: 'STRING' },
+          },
+        },
+      },
+      guidance: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['title', 'details'],
+          properties: {
+            title: { type: 'STRING' },
+            details: { type: 'STRING' },
+          },
+        },
+      },
+    },
+  };
+  const responseSchema = mode === 'packing-list'
+    ? packingResponseSchema
+    : mode === 'assistant'
     ? {
       type: 'OBJECT',
       required: ['action'],
@@ -1693,7 +1746,7 @@ exports.generateItinerary = onCall({
     if (!projectId) throw new HttpsError('failed-precondition', 'Google Cloud project is not configured.');
     const accessToken = await googleAuth.getAccessToken();
     if (!accessToken) throw new HttpsError('unauthenticated', 'Vertex AI authentication failed.');
-    const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/${VERTEX_LOCATION}/publishers/google/models/${GEMINI_MODEL}:generateContent`;
+    const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/${VERTEX_LOCATION}/publishers/google/models/${AITINERARY_MODEL}:generateContent`;
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
@@ -1703,9 +1756,10 @@ exports.generateItinerary = onCall({
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: mode === 'optimize-route' ? 0.3 : 0.7,
           maxOutputTokens: mode === 'create-plan' || mode === 'assistant' ? 16384 : 4096,
-          thinkingConfig: { thinkingBudget: 0 },
+          thinkingConfig: {
+            thinkingLevel: ['assistant', 'create-plan', 'optimize-route', 'recommend-activities'].includes(mode) ? 'MEDIUM' : 'LOW',
+          },
           responseMimeType: 'application/json',
           responseSchema,
         },
@@ -1719,6 +1773,26 @@ exports.generateItinerary = onCall({
     const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
     const generated = JSON.parse(text);
     const action = mode === 'assistant' ? generated.action : mode;
+    if (mode === 'packing-list') {
+      const allowedPackingCategories = new Set(['Clothing', 'Documents', 'Electronics', 'Health', 'Essentials', 'Other']);
+      const items = (Array.isArray(generated.items) ? generated.items : [])
+        .slice(0, 40)
+        .map((item) => ({
+          name: cleanText(item?.name, 120),
+          category: allowedPackingCategories.has(item?.category) ? item.category : 'Other',
+          reason: cleanText(item?.reason, 240),
+        }))
+        .filter((item) => item.name);
+      const guidance = (Array.isArray(generated.guidance) ? generated.guidance : [])
+        .slice(0, 8)
+        .map((tip) => ({
+          title: cleanText(tip?.title, 80),
+          details: cleanText(tip?.details, 500),
+        }))
+        .filter((tip) => tip.title && tip.details);
+      if (!items.length || !guidance.length) throw new HttpsError('internal', 'The AI planner returned no usable packing guidance.');
+      return { items, guidance, usage };
+    }
     if (action === 'optimize-route') {
       if (currentActivities.length < 2) throw new HttpsError('invalid-argument', 'At least two activities with locations are required to optimize a route.');
       const currentById = new Map(currentActivities.map((activity) => [activity.id, activity]));

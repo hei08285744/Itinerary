@@ -32,13 +32,9 @@
     if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
     initializationPromise = (async () => {
       const auth = firebase.auth();
-      // Try to set LOCAL persistence, but fall back gracefully for browsers
-      // that disable storage (e.g., Safari Private mode) or restrict cookies.
+      // Prefer LOCAL persistence so a refresh restores the same Google or guest session.
       try {
-        await Promise.race([
-          auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL),
-          new Promise((resolve) => setTimeout(resolve, 2500)),
-        ]);
+        await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
       } catch (e) {
         console.warn('auth.setPersistence LOCAL failed, attempting fallbacks', e);
         try {
@@ -54,41 +50,27 @@
           }
         }
       }
-      const restoredUser = auth.currentUser || await Promise.race([
-        new Promise((resolve, reject) => {
-          let unsubscribeAuth = () => {};
-          unsubscribeAuth = auth.onAuthStateChanged((user) => {
-            unsubscribeAuth();
-            resolve(user);
-          }, reject);
-        }),
-        new Promise((resolve) => setTimeout(() => resolve(auth.currentUser), 2500)),
-      ]);
+      const restoredUser = auth.currentUser || await new Promise((resolve, reject) => {
+        let unsubscribeAuth = () => {};
+        unsubscribeAuth = auth.onAuthStateChanged((user) => {
+          unsubscribeAuth();
+          resolve(user);
+        }, (error) => {
+          unsubscribeAuth();
+          reject(error);
+        });
+      });
       let user = restoredUser;
-      // Do not auto-start anonymous fallback if a Google Redirect flow is actively pending, 
-      // or if we already have an active Google user session somewhere in the workspace context.
-      const hasActiveRedirect = localStorage.getItem(googleRedirectKey);
+      // Do not create a guest session while a Google redirect is still returning.
+      let hasActiveRedirect = null;
+      try {
+        hasActiveRedirect = localStorage.getItem(googleRedirectKey);
+      } catch (error) {
+        console.warn('Could not read Google redirect state from local storage', error);
+      }
       if (!user && !hasActiveRedirect) {
-        try {
-          const auth = firebase.auth();
-          // Verify if there's any valid standard user token before firing anonymous signin fallback
-          const restoredGoogleUser = auth.currentUser || await new Promise((resolve) => {
-            const unsub = auth.onAuthStateChanged((u) => {
-              unsub();
-              resolve(u);
-            });
-            setTimeout(() => { unsub(); resolve(null); }, 1500);
-          });
-          if (restoredGoogleUser) {
-            user = restoredGoogleUser;
-          } else {
-            const anonResult = await auth.signInAnonymously();
-            user = anonResult.user;
-          }
-        } catch (anonErr) {
-          console.error('Anonymous sign-in failed', anonErr);
-          throw anonErr;
-        }
+        const anonResult = await auth.signInAnonymously();
+        user = anonResult.user;
       }
       firestore = firebase.firestore();
       return user?.uid || '';
@@ -229,6 +211,13 @@
     await firebase.auth().signOut();
     firestore = null;
     initializationPromise = null;
+  }
+
+  async function startFreshGuestSession() {
+    initializeFirebaseApp();
+    await signOut();
+    await initializeFirebase();
+    return getCurrentUser();
   }
 
   function getCallable(name) {
@@ -491,6 +480,7 @@
     sendPresenceEmoji,
     signInWithGoogle,
     signOut,
+    startFreshGuestSession,
     setTripPin,
   };
 }());

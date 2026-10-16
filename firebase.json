@@ -15,10 +15,16 @@
       ".firebase/**",
       ".git/**",
       ".vscode/**",
+      ".agents/**",
+      ".claude/**",
+      "agent/**",
+      "next-app/**",
       "functions/**",
       "**/node_modules/**",
       "firestore.rules",
-      "README.md"
+      "package-lock.json",
+      "README.md",
+      "skills-lock.json"
     ],
     "cleanUrls": true,
     "rewrites": [
