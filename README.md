@@ -61,9 +61,12 @@ stack:
 - OSRM for estimated driving routes and travel-time matrices.
 - Naver Maps search links for external navigation.
 
-Other destinations continue to use Google Maps. A mixed-country trip keeps the
-Google trip-map canvas while each Korean activity still opens with Naver Maps
-and uses the Korea route provider. No Naver API credentials are required.
+Japan and other destinations use Google Maps for the map canvas, place search,
+driving directions, and transit routing.
+
+A mixed-country trip keeps the Google trip-map canvas while each Korean
+activity still opens with Naver Maps and uses the Korea route provider. No
+Naver API credentials are required.
 
 Nominatim requests run through Firebase Functions with a descriptive User-Agent,
 a 1.1-second per-instance delay, and a 30-day Firestore cache. The public

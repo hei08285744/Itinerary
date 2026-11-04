@@ -10,6 +10,7 @@
   let initializationPromise = null;
   let presenceUnsubscribe = null;
   let presenceInterval = null;
+  let authStateListenerBound = false;
 
   function updateStatus(status, message) {
     if (statusHandler) statusHandler(status, message);
@@ -24,6 +25,25 @@
     return JSON.parse(JSON.stringify(value));
   }
 
+  function normalizeReceiptNumbers(bills) {
+    const normalizedBills = Array.isArray(bills) ? bills.slice() : [];
+    const receiptBills = normalizedBills
+      .map((bill, index) => ({ bill, index, number: Number(bill?.receiptNumber) }))
+      .filter(({ number }) => Number.isSafeInteger(number) && number > 0)
+      .sort((a, b) => a.number - b.number || a.index - b.index);
+    const receiptNumbers = [];
+
+    receiptBills.forEach(({ bill, index }, receiptIndex) => {
+      const receiptNumber = receiptIndex + 1;
+      if (Number(bill.receiptNumber) !== receiptNumber) {
+        normalizedBills[index] = { ...bill, receiptNumber };
+      }
+      if (bill.id) receiptNumbers.push({ id: bill.id, receiptNumber });
+    });
+
+    return { bills: normalizedBills, receiptNumbers, count: receiptBills.length };
+  }
+
   async function initializeFirebase() {
     if (firestore) return firebase.auth().currentUser?.uid || '';
     if (initializationPromise) return initializationPromise;
@@ -32,6 +52,17 @@
     if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
     initializationPromise = (async () => {
       const auth = firebase.auth();
+      if (!authStateListenerBound) {
+        authStateListenerBound = true;
+        auth.onAuthStateChanged((user) => {
+          window.dispatchEvent(new CustomEvent('itinerary-auth-user-changed', {
+            detail: user ? {
+              displayName: user.displayName || user.email?.split('@')[0] || '',
+              email: user.email || '',
+            } : null,
+          }));
+        });
+      }
       // Prefer LOCAL persistence so a refresh restores the same Google or guest session.
       try {
         await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
@@ -93,6 +124,7 @@
       uid: user.uid,
       anonymous: user.isAnonymous,
       displayName: user.displayName || user.email?.split('@')[0] || '',
+      email: user.email || '',
     };
   }
 
@@ -416,10 +448,25 @@
     if (!isConfigured() || !currentDocument || currentTripId !== tripId) return false;
     try {
       updateStatus('saving', 'Saving…');
-      await currentDocument.update({
-        state: cleanState(nextState),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedBy: clientId,
+      await firestore.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(currentDocument);
+        if (!snapshot.exists) throw new Error('Trip document no longer exists');
+        const currentState = snapshot.data()?.state || {};
+        const stateToSave = cleanState(nextState);
+        const normalized = normalizeReceiptNumbers(stateToSave.bills);
+        const currentReceiptCount = normalizeReceiptNumbers(currentState.bills).count;
+        stateToSave.bills = normalized.bills;
+        stateToSave.receiptSequence = Math.max(
+          Number(stateToSave.receiptSequence) || 0,
+          Number(currentState.receiptSequence) || 0,
+          currentReceiptCount,
+          normalized.count,
+        );
+        transaction.update(currentDocument, {
+          state: stateToSave,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          updatedBy: clientId,
+        });
       });
       updateStatus('online', 'Synced');
       return true;
@@ -427,6 +474,48 @@
       console.error('Firebase save failed', error);
       updateStatus('error', 'Not synced');
       return false;
+    }
+  }
+
+  async function reserveReceiptNumber(tripId, localState) {
+    if (!isConfigured() || !currentDocument || currentTripId !== tripId) {
+      throw new Error('Trip sync is not connected; cannot reserve a unique receipt number');
+    }
+    try {
+      return await firestore.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(currentDocument);
+        if (!snapshot.exists) throw new Error('Trip document no longer exists');
+        const tripState = snapshot.data()?.state || {};
+        const normalized = normalizeReceiptNumbers(tripState.bills);
+        const localReceiptNumbers = (localState?.bills || []).map((bill) => Number(bill?.receiptNumber));
+        const highestLocalReceiptNumber = localReceiptNumbers.reduce(
+          (highest, number) => Math.max(highest, Number.isSafeInteger(number) ? number : 0),
+          0,
+        );
+        const localReceiptCount = localReceiptNumbers.filter(
+          (number) => Number.isSafeInteger(number) && number > 0,
+        ).length;
+        const receiptSequence = Math.max(
+          Number(tripState.receiptSequence) || 0,
+          Number(localState?.receiptSequence) || 0,
+          highestLocalReceiptNumber,
+          normalized.count,
+          localReceiptCount,
+        ) + 1;
+        transaction.update(currentDocument, {
+          'state.bills': normalized.bills,
+          'state.receiptSequence': receiptSequence,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          updatedBy: clientId,
+        });
+        return {
+          receiptNumber: receiptSequence,
+          receiptNumbers: normalized.receiptNumbers,
+        };
+      });
+    } catch (error) {
+      console.error('Receipt number reservation failed', error);
+      throw error;
     }
   }
 
@@ -476,6 +565,7 @@
     joinTrip,
     leaveTrip,
     removeTripMember,
+    reserveReceiptNumber,
     save,
     sendPresenceEmoji,
     signInWithGoogle,

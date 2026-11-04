@@ -1,4 +1,5 @@
 const functions = require('firebase-functions');
+const { findReceiptAmountCandidates } = require('./receipt-utils');
 // Cloud Function stub: parseReceipt
 // This function accepts { text, targetLanguage } and returns a best-effort
 // parsed structure: { amount, currency, title, translatedText }
@@ -21,71 +22,11 @@ async function translateText(text, targetLanguage) {
   }
 }
 
-function parseNumberString(raw) {
-  if (!raw) return null;
-  const s = String(raw).trim();
-  // Heuristics: handle 1,234.56 and 1.234,56 and plain 1234.56
-  const onlyDigitsDotComma = s.replace(/[^0-9.,]/g, '');
-  if (onlyDigitsDotComma.indexOf(',') !== -1 && onlyDigitsDotComma.indexOf('.') !== -1) {
-    // assume '.' thousands and ',' decimals (e.g., 1.234,56) if comma appears last
-    if (onlyDigitsDotComma.lastIndexOf(',') > onlyDigitsDotComma.lastIndexOf('.')) {
-      return Number(onlyDigitsDotComma.replace(/\./g, '').replace(',', '.'));
-    }
-    return Number(onlyDigitsDotComma.replace(/,/g, ''));
-  }
-  if (onlyDigitsDotComma.indexOf(',') !== -1 && onlyDigitsDotComma.indexOf('.') === -1) {
-    // ambiguous: if commas separate thousands (length>3) treat as thousands
-    if ((onlyDigitsDotComma.match(/,/g) || []).length > 0 && onlyDigitsDotComma.length > 4) {
-      return Number(onlyDigitsDotComma.replace(/,/g, ''));
-    }
-    // otherwise treat comma as decimal
-    return Number(onlyDigitsDotComma.replace(',', '.'));
-  }
-  return Number(onlyDigitsDotComma);
-}
-
-function findAmountCandidates(text) {
-  if (!text) return [];
-  const candidates = [];
-  // match currency symbols or codes near numbers
-  const regex = /(?:([$€£¥])|\b(USD|EUR|GBP|JPY|HKD|TWD|CNY)\b)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+(?:\.[0-9]{1,2})|[0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})/gi;
-  let m;
-  while ((m = regex.exec(text)) !== null) {
-    const raw = m[0];
-    const symbol = m[1] || '';
-    const code = m[2] || '';
-    const numStr = m[3];
-    const value = parseNumberString(numStr + '');
-    if (!isFinite(value)) continue;
-    const contextStart = Math.max(0, m.index - 20);
-    const context = text.slice(contextStart, Math.min(text.length, m.index + raw.length + 20));
-    candidates.push({ raw: raw.trim(), value, valueString: String(value), symbol, code, context });
-  }
-  // also try to find 'Total' lines
-  const totalMatch = text.match(/(^|\n)\s*(total|amount\s+due|amount)[:\s]*([\$€£¥]?\s*[0-9\.,]+)/i);
-  if (totalMatch) {
-    const raw = totalMatch[3];
-    const value = parseNumberString(raw);
-    if (isFinite(value)) candidates.unshift({ raw: raw.trim(), value, valueString: String(value), symbol: '', code: '', context: totalMatch[0] });
-  }
-  // sort unique by value descending (likely total is the largest)
-  const uniq = [];
-  const seen = new Set();
-  candidates.sort((a, b) => b.value - a.value).forEach((c) => {
-    const key = `${c.valueString}-${c.raw}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      uniq.push(c);
-    }
-  });
-  return uniq.slice(0, 6);
-}
-
 async function callLLMParse(text) {
   const key = process.env.OPENAI_API_KEY || process.env.GPT_API_KEY || '';
   if (!key || !text) return null;
   try {
-    const system = 'You are a precise receipt parser. Return ONLY valid JSON (no explanatory text) with keys: totals (array of {raw, value}), total (string), date (string), time (string), items (array of {name, price}), currency (string).';
+    const system = 'You are a precise receipt parser. Return ONLY valid JSON (no explanatory text) with keys: totals (array of {raw, value}), total (string), date (string), time (string), items (array of {name, price}), currency (string). Choose the printed grand total/amount due, not a subtotal or the largest arbitrary number. Preserve the amount exactly as printed in total and totals[].raw, including decimal separators and trailing cents such as .00; never convert money to a number before returning it.';
     const user = `Parse the following receipt OCR text and return only JSON as instructed.\n\nText:\n${text}`;
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -340,7 +281,7 @@ exports.parseReceiptVision = onCall({ region: REGION }, async (request) => {
   const model = process.env.GEMINI_MODEL || GEMINI_MODEL;
   if (!projectId) throw new HttpsError('failed-precondition', 'GCP project ID not configured');
 
-  const prompt = `You are a precise receipt parser. Given the image provided, extract and return ONLY JSON with these keys: totals (array of {raw, value}), total (preferred single total string), date (ISO or readable), time (HH:MM or readable), items (array of {name, price}), currency (string). Translate item names into the target language if requested. Return values as strings where appropriate.`;
+  const prompt = `You are a precise receipt parser. Given the image provided, extract and return ONLY JSON with these keys: shopName (restaurant or store name), totals (array of {raw, value}), total (preferred single total string), date (ISO or readable), time (HH:MM or readable), items (array of {name, price}), currency (string). Choose the printed grand total/amount due, not a subtotal or the largest arbitrary number. Preserve the amount exactly as printed in total and totals[].raw, including decimal separators and trailing cents such as .00; never convert money to a number before returning it. Translate item names into the target language if requested. Return values as strings where appropriate.`;
 
   try {
     console.log('parseReceiptVision: request received, targetLanguage=', targetLanguage, 'imageBase64 length=', imageBase64.length);
@@ -423,6 +364,7 @@ exports.parseReceiptVision = onCall({ region: REGION }, async (request) => {
             time: parsed.time || parsed.purchase_time || '',
             items: parsed.items || parsed.lines || [],
             currency: parsed.currency || '',
+            shopName: parsed.shopName || parsed.restaurantName || parsed.merchant || parsed.vendor || '',
           };
         }
       } catch (err) {
@@ -449,7 +391,7 @@ exports.parseReceiptVision = onCall({ region: REGION }, async (request) => {
     }
 
     // Fallback heuristics if LLM not available or returned nothing
-    const totals = findAmountCandidates(ocrText);
+    const totals = findReceiptAmountCandidates(ocrText);
     const items = extractItemsFromText(ocrText);
     // Better shopName detection: find first line with letters (not just digits)
     const firstLines = String(ocrText).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 8);
@@ -462,7 +404,7 @@ exports.parseReceiptVision = onCall({ region: REGION }, async (request) => {
     }
     const dt = extractDateTimeFromText(ocrText);
     return {
-      total: totals[0]?.valueString || '',
+      total: totals[0]?.raw || '',
       totals: totals,
       date: dt.date || '',
       time: dt.time || '',
@@ -498,7 +440,7 @@ exports.parseReceiptVisionRaw = onRequest({ region: REGION }, async (req, res) =
     const accessToken = (atRes && atRes.token) || atRes || '';
     if (!accessToken) return res.status(500).json({ error: 'Failed to obtain access token' });
 
-    const prompt = `You are a precise receipt parser. Given the image provided, extract and return ONLY JSON with these keys: totals (array of {raw, value}), total (preferred single total string), date (ISO or readable), time (HH:MM or readable), items (array of {name, price}), currency (string). Translate item names into the target language if requested. Return values as strings where appropriate.`;
+    const prompt = `You are a precise receipt parser. Given the image provided, extract and return ONLY JSON with these keys: totals (array of {raw, value}), total (preferred single total string), date (ISO or readable), time (HH:MM or readable), items (array of {name, price}), currency (string). Choose the printed grand total/amount due, not a subtotal or the largest arbitrary number. Preserve the amount exactly as printed in total and totals[].raw, including decimal separators and trailing cents such as .00; never convert money to a number before returning it. Translate item names into the target language if requested. Return values as strings where appropriate.`;
 
     async function callVertex(modelToUse, locationToUse) {
       const url = `https://${locationToUse}-aiplatform.googleapis.com/v1/projects/${projectId}/locations/${locationToUse}/publishers/google/models/${modelToUse}:predict`;
@@ -545,10 +487,10 @@ exports.parseReceiptVisionRaw = onRequest({ region: REGION }, async (req, res) =
       return res.json({ total: llmParsed.total || (Array.isArray(llmParsed.totals) && llmParsed.totals[0]?.raw) || '', totals: llmParsed.totals || [], date: llmParsed.date || '', time: llmParsed.time || '', items: llmParsed.items || [], currency: llmParsed.currency || '', shopName: llmParsed.shopName || llmParsed.vendor || '', rawText: ocrText });
     }
 
-    const totals = findAmountCandidates(ocrText);
+    const totals = findReceiptAmountCandidates(ocrText);
     const items = extractItemsFromText(ocrText);
     const shopName = (String(ocrText).split(/\r?\n/).map((l) => l.trim()).find((l) => l && l.length > 2) || '').slice(0, 120);
-    return res.json({ total: totals[0]?.valueString || '', totals, date: '', time: '', items, currency: totals[0]?.code || totals[0]?.symbol || '', shopName, rawText: ocrText });
+    return res.json({ total: totals[0]?.raw || '', totals, date: '', time: '', items, currency: totals[0]?.code || totals[0]?.symbol || '', shopName, rawText: ocrText });
   } catch (err) {
     console.error('parseReceiptVisionRaw failed', err);
     return res.status(500).json({ error: String(err) });
@@ -590,11 +532,10 @@ function getTicketPreview(tripId, trip) {
     ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(includeYear ? { year: 'numeric' } : {}) })
       .format(new Date(`${date}T00:00:00Z`))
     : '';
-  const destination = cleanText(state.tripDestination, 80) || 'TRIP';
   const originCode = flight ? getPreviewAirportCode(flight.flightDeparture) : '';
   const destinationCode = flight ? getPreviewAirportCode(flight.flightArrival) : '';
   return {
-    title: cleanText(state.tripName, 80) || `${destination} trip`,
+    title: cleanText(state.tripName, 80) || 'My Trip',
     originCode,
     destinationCode,
     dateLabel: startDate && endDate ? `${formatDate(startDate, false)} – ${formatDate(endDate, true)}` : 'DATES TO BE ANNOUNCED',
@@ -608,7 +549,8 @@ function getTicketPreviewFromQuery(tripId, query) {
   const originCode = cleanText(query?.o, 3).toUpperCase();
   const destinationCode = cleanText(query?.d, 3).toUpperCase();
   const hasRoute = /^[A-Z]{3}$/.test(originCode) && /^[A-Z]{3}$/.test(destinationCode);
-  const title = cleanText(query?.n, 80);
+  const requestedTitle = cleanText(query?.n, 80);
+  const title = /^USA$/i.test(requestedTitle) ? 'My Trip' : requestedTitle;
   if (!hasRoute && !title) return null;
   const startDate = isIsoDate(query?.s) ? query.s : '';
   const endDate = isIsoDate(query?.e) ? query.e : '';
@@ -617,7 +559,7 @@ function getTicketPreviewFromQuery(tripId, query) {
   }).format(new Date(`${date}T00:00:00Z`));
   const requestedVariant = Number(query?.f);
   return {
-    title: title || 'Shared trip',
+    title: title || 'My Trip',
     originCode: hasRoute ? originCode : '',
     destinationCode: hasRoute ? destinationCode : '',
     dateLabel: startDate && endDate ? `${formatDate(startDate, false)} – ${formatDate(endDate, true)}` : 'DATES TO BE ANNOUNCED',
@@ -1493,6 +1435,8 @@ exports.getAIUsageStatus = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in before checking AI usage.');
   return getAIUsageStatus(request.auth.uid);
 });
+
+exports.findGTFSStops = require('./public-gtfs').findGTFSStops;
 
 exports.generateItinerary = onCall({
   region: REGION,
