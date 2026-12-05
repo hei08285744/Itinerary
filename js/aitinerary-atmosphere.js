@@ -4,9 +4,12 @@ const host = document.getElementById('aiPlannerAtmosphere');
 const canvas = document.getElementById('aiPlannerAtmosphereCanvas');
 const askCanvas = document.getElementById('aiPlannerAskOrb');
 const packingAskCanvas = document.getElementById('packingAskOrb');
+const packingBoardCanvas = document.getElementById('packingBoardGenerateOrb');
 const prompt = document.querySelector('.ai-planner-prompt');
 const form = document.getElementById('aiPlannerForm');
 const packingForm = document.getElementById('packingAssistantForm');
+const packingBoard = document.getElementById('itineraryPackingBoard');
+const packingBoardButton = document.getElementById('itineraryPackingGenerateButton');
 const heading = document.getElementById('aiPlannerDetailsTitle');
 
 if (host && canvas && prompt && heading) {
@@ -14,8 +17,10 @@ if (host && canvas && prompt && heading) {
   if (!context) throw new Error('Could not initialize the Aitinerary orb canvas.');
   const askContext = askCanvas?.getContext('2d');
   const packingAskContext = packingAskCanvas?.getContext('2d');
+  const packingBoardContext = packingBoardCanvas?.getContext('2d');
   if (askCanvas && !askContext) throw new Error('Could not initialize the Aitinerary button orb canvas.');
   if (packingAskCanvas && !packingAskContext) throw new Error('Could not initialize the packing button orb canvas.');
+  if (packingBoardCanvas && !packingBoardContext) throw new Error('Could not initialize the packing board button orb canvas.');
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const presetSize = 64;
@@ -23,7 +28,7 @@ if (host && canvas && prompt && heading) {
   const scale = size / presetSize;
   const preset = resolvePreset('connecting', presetSize);
   const renderFrame = MODE_FRAMES[preset.mode];
-  [askCanvas, packingAskCanvas].forEach((buttonCanvas) => {
+  [askCanvas, packingAskCanvas, packingBoardCanvas].forEach((buttonCanvas) => {
     if (!buttonCanvas) return;
     buttonCanvas.width = presetSize;
     buttonCanvas.height = presetSize;
@@ -35,20 +40,23 @@ if (host && canvas && prompt && heading) {
   let visible = false;
   let packingVisible = false;
   let packingBusy = packingForm?.getAttribute('aria-busy') === 'true';
+  let packingBoardVisible = false;
+  let packingBoardBusy = packingBoardButton?.getAttribute('aria-busy') === 'true';
+  let packingBoardOrbColor = '#fff';
 
   function shouldAnimate() {
     return !reducedMotion.matches && !document.hidden
-      && (visible || (packingVisible && packingBusy));
+      && (visible || (packingVisible && packingBusy) || (packingBoardVisible && packingBoardBusy));
   }
 
-  function drawButtonOrb(buttonContext, isBusy, elapsed) {
+  function drawButtonOrb(buttonContext, isBusy, elapsed, color = '#fff') {
     if (!buttonContext) return;
     buttonContext.clearRect(0, 0, presetSize, presetSize);
     if (!isBusy) return;
     paintFrame(buttonContext, renderFrame(presetSize, elapsed, preset.opts), false);
     buttonContext.save();
     buttonContext.globalCompositeOperation = 'source-in';
-    buttonContext.fillStyle = '#fff';
+    buttonContext.fillStyle = color;
     buttonContext.fillRect(0, 0, presetSize, presetSize);
     buttonContext.restore();
   }
@@ -85,6 +93,7 @@ if (host && canvas && prompt && heading) {
 
     drawButtonOrb(askContext, form?.getAttribute('aria-busy') === 'true', elapsed);
     drawButtonOrb(packingAskContext, packingBusy, elapsed);
+    drawButtonOrb(packingBoardContext, packingBoardBusy, elapsed, packingBoardOrbColor);
   }
 
   function animate(time) {
@@ -139,6 +148,25 @@ if (host && canvas && prompt && heading) {
       else if (!visible) stop();
     });
     packingBusyObserver.observe(packingForm, { attributes: true, attributeFilter: ['aria-busy'] });
+  }
+
+  if (packingBoard && packingBoardButton && packingBoardContext) {
+    const boardVisibilityObserver = new IntersectionObserver((entries) => {
+      packingBoardVisible = entries.some((entry) => entry.isIntersecting);
+      draw(performance.now());
+      if (shouldAnimate()) start();
+      else if (!visible && !(packingVisible && packingBusy)) stop();
+    });
+    boardVisibilityObserver.observe(packingBoard);
+
+    const boardBusyObserver = new MutationObserver(() => {
+      packingBoardBusy = packingBoardButton.getAttribute('aria-busy') === 'true';
+      if (packingBoardBusy) packingBoardOrbColor = getComputedStyle(packingBoardCanvas).color;
+      draw(performance.now());
+      if (shouldAnimate()) start();
+      else if (!visible && !(packingVisible && packingBusy)) stop();
+    });
+    boardBusyObserver.observe(packingBoardButton, { attributes: true, attributeFilter: ['aria-busy'] });
   }
 
   const resizeObserver = new ResizeObserver(resize);

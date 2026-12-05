@@ -1,20 +1,29 @@
 const STORAGE_KEY = 'itinerary-app-data';
+const STATE_ACCOUNT_UID_KEY = 'mytinerary-state-account-uid';
 const LAST_OPENED_TRIP_LANGUAGE_KEY = 'mytinerary-last-opened-trip-language';
 const MANUAL_LOGOUT_KEY = 'mytinerary-manual-logout';
 const USER_PROFILE_KEY = 'mytinerary-user-profile';
 const USER_PROFILES_KEY = 'mytinerary-user-profiles';
 const OWNER_TRIPS_KEY = 'mytinerary-owner-trips';
+const PROFILE_COVER_PALETTES = new Set(['lagoon', 'citrus', 'coast', 'dusk', 'ember', 'orchid', 'aurora', 'midnight']);
+const PROFILE_PLANNING_HABITS = new Set(['', 'notes', 'app', 'calendar', 'memory']);
+const PROFILE_TRAVEL_INTERESTS = new Set(['architecture', 'wine', 'desserts', 'local-food', 'nature', 'art', 'shopping', 'photography', 'coffee', 'coffee-brewing']);
 
 const TRAVELER_PERSONALITIES = [
-  { id: 'explorer', name: 'Explorer' },
-  { id: 'foodie', name: 'Foodie' },
-  { id: 'culture', name: 'Culture Seeker' },
-  { id: 'beach', name: 'Beach Lover' },
-  { id: 'night', name: 'Night Owl' },
-  { id: 'photographer', name: 'Photographer' },
-  { id: 'adventurer', name: 'Adventurer' },
-  { id: 'relaxer', name: 'Slow Traveler' },
+  { id: 'explorer', name: 'Explorer', nameZh: '探險家' },
+  { id: 'foodie', name: 'Foodie', nameZh: '美食家' },
+  { id: 'culture', name: 'Culture Seeker', nameZh: '文化探索者' },
+  { id: 'beach', name: 'Beach Lover', nameZh: '海灘愛好者' },
+  { id: 'night', name: 'Night Owl', nameZh: '夜行者' },
+  { id: 'photographer', name: 'Photographer', nameZh: '攝影師' },
+  { id: 'adventurer', name: 'Adventurer', nameZh: '冒險家' },
+  { id: 'relaxer', name: 'Slow Traveler', nameZh: '慢遊者' },
 ];
+
+function getTravelerPersonalityLabel(id) {
+  const personality = TRAVELER_PERSONALITIES.find((item) => item.id === id);
+  return personality ? (state.language === 'zh' ? personality.nameZh : personality.name) : '';
+}
 
 const TRAVELER_AVATAR_ART = {
   explorer: '<path d="M23 34Q27 18 48 17Q69 16 76 35L70 82Q51 91 31 80Z" fill="#f58ca0"/><path d="M23 34Q29 13 51 15Q70 16 76 35Q61 27 49 27Q35 28 23 34Z" fill="#050505"/><path d="M39 51h5M57 51h5M45 64h12" stroke="#171717" stroke-width="2.6" stroke-linecap="round"/>',
@@ -148,12 +157,30 @@ function getDicebearAvatarConfig(avatarId) {
 }
 
 function getTravelerAvatar(avatarId, name = '') {
+  const custom = getCustomAvatarConfig(avatarId);
+  if (custom) return { id: createCustomAvatarId(custom), name: 'Custom avatar' };
   const config = getDicebearAvatarConfig(avatarId);
   if (config) return { id: createDicebearAvatarId(config), name: 'Dylan avatar' };
   return { id: getDefaultAvatarId(name), name: 'Dylan avatar' };
 }
 
 function getTravelerAvatarDataUri(avatarId, name = '') {
+  const custom = getCustomAvatarConfig(avatarId);
+  if (custom) {
+    const style = CUSTOM_AVATAR_STYLES[custom.style];
+    const mouth = {
+      smile: '<path d="M43 63Q50 70 57 63" fill="none" stroke="#241c1a" stroke-width="3" stroke-linecap="round"/>',
+      neutral: '<path d="M44 65H56" fill="none" stroke="#241c1a" stroke-width="3" stroke-linecap="round"/>',
+      grin: '<path d="M42 61Q50 72 58 61L56 68H44Z" fill="#241c1a"/>',
+    }[custom.expression];
+    const glasses = custom.glasses === 'round'
+      ? '<g fill="none" stroke="#241c1a" stroke-width="2.5"><circle cx="41" cy="50" r="8"/><circle cx="59" cy="50" r="8"/><path d="M49 50H51"/></g>'
+      : custom.glasses === 'square'
+        ? '<g fill="none" stroke="#241c1a" stroke-width="2.5"><rect x="32" y="43" width="17" height="14" rx="3"/><rect x="51" y="43" width="17" height="14" rx="3"/><path d="M49 49H51"/></g>'
+        : '';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="${custom.background}"/><path d="${style.back}" fill="${custom.hair}"/><path d="M26 42Q28 21 50 21Q73 21 75 43L71 67Q66 84 50 85Q34 84 29 67Z" fill="${custom.skin}"/><path d="M39 50h5M56 50h5" stroke="#241c1a" stroke-width="3" stroke-linecap="round"/>${mouth}${glasses}<path d="${style.front}" fill="${custom.hair}"/></svg>`;
+    return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+  }
   const dicebear = getDicebearAvatarConfig(avatarId);
   if (dicebear) {
     const params = new URLSearchParams({
@@ -177,18 +204,78 @@ function setTravelerAvatarImage(image, avatarId, name = '') {
 }
 
 // Fixed Google Maps API key (restrict it to your domain via HTTP referrer restrictions in Google Cloud Console).
-const GOOGLE_MAPS_API_KEY = window.FIREBASE_CONFIG?.apiKey || '';
+const GOOGLE_MAPS_API_KEY = window.itineraryNative?.isIOS
+  ? window.itineraryNative.googleMapsApiKey || ''
+  : window.FIREBASE_CONFIG?.apiKey || '';
+const PASSPORT_ACHIEVEMENTS = [
+  {
+    id: 'achievement-first-trip',
+    titleKey: 'passportAchievementFirstTrip',
+    descriptionKey: 'passportAchievementFirstTripDescription',
+    badgeKey: 'passportAchievementFirstTripBadge',
+    image: 'assets/passport-achievement-first-trip.webp',
+  },
+  {
+    id: 'achievement-trip-goblin',
+    titleKey: 'passportAchievementTripGoblin',
+    descriptionKey: 'passportAchievementTripGoblinDescription',
+    badgeKey: 'passportAchievementTripGoblinBadge',
+    image: 'assets/passport-achievement-trip-goblin-mascot.webp',
+  },
+  {
+    id: 'achievement-border-hopper',
+    titleKey: 'passportAchievementBorderHopper',
+    descriptionKey: 'passportAchievementBorderHopperDescription',
+    badgeKey: 'passportAchievementBorderHopperBadge',
+    image: 'assets/passport-achievement-border-hopper.webp',
+  },
+  {
+    id: 'achievement-city-pinball',
+    titleKey: 'passportAchievementCityPinball',
+    descriptionKey: 'passportAchievementCityPinballDescription',
+    badgeKey: 'passportAchievementCityPinballBadge',
+    image: 'assets/passport-achievement-city-pinball.webp',
+  },
+  {
+    id: 'achievement-snack-scout',
+    titleKey: 'passportAchievementSnackScout',
+    descriptionKey: 'passportAchievementSnackScoutDescription',
+    badgeKey: 'passportAchievementSnackScoutBadge',
+    image: 'assets/passport-achievement-snack-scout.webp',
+  },
+  {
+    id: 'achievement-night-owl',
+    titleKey: 'passportAchievementNightOwl',
+    descriptionKey: 'passportAchievementNightOwlDescription',
+    badgeKey: 'passportAchievementNightOwlBadge',
+    image: 'assets/passport-achievement-night-owl.webp',
+  },
+  {
+    id: 'achievement-itinerary-tetris',
+    titleKey: 'passportAchievementItineraryTetris',
+    descriptionKey: 'passportAchievementItineraryTetrisDescription',
+    badgeKey: 'passportAchievementItineraryTetrisBadge',
+    image: 'assets/passport-achievement-itinerary-tetris.webp',
+  },
+];
+const PASSPORT_ACHIEVEMENT_IDS = new Set(PASSPORT_ACHIEVEMENTS.map(({ id }) => id));
 
 const state = loadState();
 if (!Array.isArray(state.packingItems)) state.packingItems = [];
+if (!Array.isArray(state.packingBoardItems)) state.packingBoardItems = [];
 if (!Array.isArray(state.packingGuidance)) state.packingGuidance = [];
 if (typeof state.packingGuidanceDestination !== 'string') state.packingGuidanceDestination = '';
 const userProfile = loadUserProfile();
 const tripOwnership = loadTripOwnership();
 const ownedTripIds = tripOwnership.tripIds;
+const tripLikeSummaries = new Map();
+const FREE_TRIP_PLAN_LIMIT = 5;
+let tripLibraryMetadataUnsubscribe = null;
+let tripLibraryCloudResolved = false;
 let ownershipUid = tripOwnership.uid;
 let requestedTripId = new URLSearchParams(window.location.search).get('trip');
 if (/^[a-zA-Z0-9_-]{8,80}$/.test(requestedTripId || '')) state.activeTripId = requestedTripId;
+if (!state.activeTripId) state.activeTripId = createTripId();
 let selectedDayIndex = 0;
 let tripFolderDraggables = [];
 let itineraryActivityDraggables = [];
@@ -201,11 +288,50 @@ let currentDestinationTimeZone = '';
 let collaborationStarted = false;
 let applyingRemoteState = false;
 let cloudSaveTimer = null;
+let cloudSavePromise = Promise.resolve();
+let localStateOwnerUid = '';
 let localSaveRevision = 0;
 let syncedSaveRevision = 0;
 let saveRevisionTripId = '';
 let aiPlansRemaining = null;
 let aiPlansUnlimited = false;
+let aiPlansLimit = 10;
+let aiPlansResetAt = '';
+let tabSearchAIMode = false;
+let tabSearchAIRequestPending = false;
+let friendCount = 0;
+let friendOverviewCache = { uid: '', tripId: '', friendCount: 0, friends: [], friendsLoaded: false, incomingRequests: [], incomingTripInvitations: [], notifications: [] };
+let friendOverviewFetchedAt = 0;
+let friendOverviewPromise = null;
+let notificationRequestCount = 0;
+let notificationUnreadCount = 0;
+let notificationRingTimer = null;
+let notificationRingResetTimer = null;
+let notificationListenersUid = '';
+let notificationListenersTripId = '';
+let notificationUnsubscribers = [];
+let ambientSystemNotificationTimer = null;
+let ambientNotificationDismissTimer = null;
+let ambientNotificationAdvanceTimer = null;
+let itineraryDayCompleteToastTimer = null;
+let ambientSystemToastCount = 0;
+let activeAmbientNotification = null;
+const ambientNotificationQueue = [];
+const ambientShownSystemNotificationKeys = new Set();
+const ambientShownFriendRequestKeys = new Set();
+const ambientShownTripInvitationKeys = new Set();
+const AMBIENT_SYSTEM_TOAST_INITIAL_DELAY = [60_000, 90_000];
+const AMBIENT_SYSTEM_TOAST_REPEAT_DELAY = [180_000, 300_000];
+const AMBIENT_SYSTEM_TOAST_SESSION_LIMIT = 3;
+const AMBIENT_NOTIFICATION_RECENT_WINDOW_MS = 120_000;
+let tripMemberProfileTarget = null;
+let tripMemberProfileReturnFocus = null;
+let tripMemberProfilePassportPlacements = [];
+let friendRequestsReturnFocus = null;
+let friendListReturnFocus = null;
+let friendRemoveReturnFocus = null;
+let pendingFriendRemoval = null;
+let tripMemberProfileRelationship = 'none';
 let pendingAIRoutePreview = null;
 let pendingAICreatePreview = null;
 let pendingAIActivitySuggestions = null;
@@ -215,7 +341,11 @@ let aiReferencePlaces = [];
 let tripPinTargetId = '';
 let activeAccessMembers = {};
 let activeOnlineMembers = {};
+let activeTripOwnerUid = '';
 let activeTripPinEnabled = false;
+let activeTripAccessId = '';
+let activeTripInvitationPin = null;
+let tripInvitationPinSubmitting = false;
 let creatingTripDraft = false;
 let newTripDraft = null;
 
@@ -235,6 +365,7 @@ const connectedStopsList = document.getElementById('connectedStopsList');
 const connectedStopsPanel = document.querySelector('.map-connect-stops');
 const activityForm = document.getElementById('activityForm');
 const itineraryDays = document.getElementById('itineraryDays');
+const itineraryActivityList = document.querySelector('.itinerary-activity-list');
 const itineraryCollapseToolbar = document.getElementById('itineraryCollapseToolbar');
 const itineraryCollapseToggle = document.getElementById('itineraryCollapseToggle');
 const itineraryCollapseLabel = document.getElementById('itineraryCollapseLabel');
@@ -246,9 +377,7 @@ const emptySetTripDatesBtn = document.getElementById('emptySetTripDatesBtn');
 const itineraryActionsHeader = document.getElementById('itineraryActionsHeader');
 const addActivityBtn = document.getElementById('addActivityBtn');
 const aiPlanBtn = document.getElementById('aiPlanBtn');
-const aiPlanUsageBadge = document.getElementById('aiPlanUsageBadge');
 const aitineraryAssistantDock = document.getElementById('aitineraryAssistantDock');
-const hideAitineraryBtn = document.getElementById('hideAitineraryBtn');
 const showAitineraryBtn = document.getElementById('showAitineraryBtn');
 const aiPlannerModal = document.getElementById('aiPlannerModal');
 const aiPlannerWorkspace = document.getElementById('aitineraryWorkspace');
@@ -377,6 +506,9 @@ const receiptScanLabel = document.getElementById('receiptScanLabel');
 let receiptScanRequestId = 0;
 let currentReceiptNumber = null;
 const billMemberInput = document.getElementById('billMember');
+const billMemberPickerBtn = document.getElementById('billMemberPickerBtn');
+const billMemberPickerSelection = document.getElementById('billMemberPickerSelection');
+const billMemberSuggestions = document.getElementById('billMemberSuggestions');
 const billPaidByInput = document.getElementById('billPaidBy');
 const billSettledInput = document.getElementById('billSettled');
 const billExpenseCurrencyInput = document.getElementById('billExpenseCurrency');
@@ -447,6 +579,7 @@ let highlightedOwedMember = '';
 let isDebtSetoffActive = false;
 let splittingBillId = null;
 let currentPlaceAddress = '';
+let currentPlacePreviewPhoto = null;
 let currentPlaceId = '';
 let currentPlaceCoordinates = null;
 let currentNaverPlaceName = '';
@@ -459,8 +592,14 @@ let currentAttachmentBase64 = '';
 let currentAttachmentFileType = '';
 let currentAttachmentFileName = '';
 let currentAttachmentStoragePath = '';
+let pendingAttachmentDeletionPaths = new Set();
+let newlyUploadedAttachmentPaths = new Set();
+let pendingStorageAttachmentDeletions = new Map();
+let pendingStorageAttachmentUploads = new Map();
+const legacyAttachmentMigrations = new Set();
+const failedLegacyAttachmentMigrations = new Set();
+const legacyAttachmentConflictTrips = new Set();
 let activityAttachmentUploadTask = null;
-let activityAttachmentReader = null;
 let activityAttachmentUploadId = 0;
 let activitySubmissionId = 0;
 
@@ -478,6 +617,13 @@ const spotAChoiceName = document.getElementById('spotAChoiceName');
 const spotBChoiceName = document.getElementById('spotBChoiceName');
 const spotASuggestions = document.getElementById('spotASuggestions');
 const spotBSuggestions = document.getElementById('spotBSuggestions');
+const mapPlaceSearchToggle = document.getElementById('mapPlaceSearchToggle');
+const mapPlaceSearchForm = document.getElementById('mapPlaceSearchForm');
+const mapPlaceSearchInput = document.getElementById('mapPlaceSearchInput');
+const mapPlaceSearchClose = document.getElementById('mapPlaceSearchClose');
+const mapPlaceSearchResults = document.getElementById('mapPlaceSearchResults');
+const mapPlaceSearchStatus = document.getElementById('mapPlaceSearchStatus');
+const spotRouteFields = document.querySelector('.spot-route-fields');
 const spotRouteStatus = document.getElementById('spotRouteStatus');
 const spotRouteResult = document.getElementById('spotRouteResult');
 const spotFareGrid = document.getElementById('spotFareGrid');
@@ -516,6 +662,17 @@ const topBarTripName = document.getElementById('topBarTripName');
 const topBarDestination = document.getElementById('topBarDestination');
 const topBarBonVoyage = document.getElementById('topBarBonVoyage');
 const itineraryBannerDestination = document.getElementById('itineraryBannerDestination');
+const tripProgressAnchor = document.querySelector('.trip-progress-anchor');
+const tripProgressToggle = document.getElementById('tripProgressToggle');
+const tripProgressCard = document.getElementById('tripProgressCard');
+const tripProgressStage = document.getElementById('tripProgressStage');
+const tripProgressDot = document.querySelector('.trip-progress-dot');
+const tripProgressCalendar = document.getElementById('tripProgressCalendar');
+const tripProgressDayGrid = document.getElementById('tripProgressDayGrid');
+const tripProgressDays = document.getElementById('tripProgressDays');
+const tripProgressReward = document.getElementById('tripProgressReward');
+const tripProgressRewardStamps = document.getElementById('tripProgressRewardStamps');
+const tripProgressHint = document.getElementById('tripProgressHint');
 const settingsBtn = document.getElementById('settingsBtn');
 const itineraryProfileBtn = document.getElementById('itineraryProfileBtn');
 const itineraryUserPhoto = document.getElementById('itineraryUserPhoto');
@@ -530,6 +687,10 @@ const mobileTravelerWelcomeSlot = document.getElementById('mobileTravelerWelcome
 const closeSettingsBtn = document.getElementById('closeSettingsBtn');
 const tripSettings = document.getElementById('tripSettings');
 const dayStrip = document.getElementById('dayStrip');
+const tripPackingShortcut = document.getElementById('tripPackingShortcut');
+const packingSuggestionsTitle = document.getElementById('packingSuggestionsTitle');
+const tripCountdownCard = document.getElementById('tripCountdownCard');
+const tripCountdownStatus = document.getElementById('tripCountdownStatus');
 const scheduleConflictAlerts = document.getElementById('scheduleConflictAlerts');
 const scheduleConflictSummary = document.getElementById('scheduleConflictSummary');
 const scheduleConflictCount = document.getElementById('scheduleConflictCount');
@@ -540,12 +701,15 @@ const appTabs = document.querySelectorAll('[data-app-tab]');
 const appTabBar = document.querySelector('.app-tab-bar');
 const mobileSettingsTab = document.getElementById('mobileSettingsTab');
 const mobileSettingsMenu = document.getElementById('mobileSettingsMenu');
+const mobileSettingsMenuHome = mobileSettingsMenu.parentElement;
+const mobileSettingsMenuNextSibling = mobileSettingsMenu.nextSibling;
 const mobileSettingsSearchBtn = document.getElementById('mobileSettingsSearchBtn');
 const mobileSettingsProfileAvatar = document.querySelector('[data-mobile-settings-profile-avatar]');
 const mobileSettingsProfileName = document.querySelector('[data-mobile-settings-profile-name]');
 const mobileTabSearchPanel = document.getElementById('mobileTabSearchPanel');
 const mobileTabSearchInput = document.getElementById('mobileTabSearchInput');
 const mobileTabSearchResults = document.getElementById('mobileTabSearchResults');
+const mobileTabSearchAIResponse = document.getElementById('mobileTabSearchAIResponse');
 
 function setScheduleConflictPanelOpen(open, focusSelectedTab = true) {
   if (!scheduleConflictPanel || !scheduleConflictSummary || scheduleConflictAlerts.classList.contains('hidden')) return;
@@ -579,17 +743,23 @@ const mobileSheetDismissals = new WeakMap();
 const appTabIndicator = document.querySelector('.app-tab-indicator');
 const desktopTabSearchInput = document.getElementById('desktopTabSearchInput');
 const desktopTabSearchResults = document.getElementById('desktopTabSearchResults');
+const desktopTabSearchAIResponse = document.getElementById('desktopTabSearchAIResponse');
+const tabSearchAIToggles = document.querySelectorAll('.tab-search-ai-toggle');
 const desktopHelpBtn = document.getElementById('desktopHelpBtn');
 const desktopSettingsBtn = document.getElementById('desktopSettingsBtn');
 const desktopHelpModal = document.getElementById('desktopHelpModal');
 const closeDesktopHelpBtn = document.getElementById('closeDesktopHelpBtn');
 const desktopHelpAI = document.getElementById('desktopHelpAI');
+const cartTutorialSpotlight = document.getElementById('cartTutorialSpotlight');
+const cartTutorialSpotlightCutout = document.getElementById('cartTutorialSpotlightCutout');
+const cartTutorialCoachmark = document.getElementById('cartTutorialCoachmark');
+const cartTutorialMessage = document.getElementById('cartTutorialMessage');
+const cartTutorialContinueBtn = document.getElementById('cartTutorialContinueBtn');
+const cartTutorialExitBtn = document.getElementById('cartTutorialExitBtn');
 const desktopAccountBtn = document.getElementById('desktopAccountBtn');
 const desktopAccountLabel = document.getElementById('desktopAccountLabel');
 const desktopUpgradeBtn = document.getElementById('desktopUpgradeBtn');
 const desktopUpgradeLearnMoreBtn = document.getElementById('desktopUpgradeLearnMoreBtn');
-const desktopUpgradeDetails = document.getElementById('desktopUpgradeDetails');
-const desktopUpgradeStatus = document.getElementById('desktopUpgradeStatus');
 
 function placeTravelerWelcomeForViewport() {
   if (!itineraryUserWelcome || !desktopNavBottom || !mobileTravelerWelcomeSlot) return;
@@ -619,6 +789,25 @@ const closeProfileQrBtn = document.getElementById('closeProfileQrBtn');
 const profileDayCount = document.getElementById('profileDayCount');
 const profileMemberCount = document.getElementById('profileMemberCount');
 const profileItemCount = document.getElementById('profileItemCount');
+const profileTripStats = document.getElementById('profileTripStats');
+const profileTripStatsToggle = document.getElementById('profileTripStatsToggle');
+const profileTripStatsDesktop = window.matchMedia('(min-width: 960px)');
+profileTripStats.hidden = !profileTripStatsDesktop.matches;
+function updateProfileTripStatsToggle() {
+  const expanded = !profileTripStats.hidden;
+  const label = t(expanded ? 'collapseTripStats' : 'expandTripStats');
+  profileTripStatsToggle.setAttribute('aria-expanded', String(expanded));
+  profileTripStatsToggle.setAttribute('aria-label', label);
+  profileTripStatsToggle.title = label;
+}
+profileTripStatsToggle.addEventListener('click', () => {
+  profileTripStats.hidden = !profileTripStats.hidden;
+  updateProfileTripStatsToggle();
+});
+profileTripStatsDesktop.addEventListener('change', () => {
+  profileTripStats.hidden = !profileTripStatsDesktop.matches;
+  updateProfileTripStatsToggle();
+});
 const greetingScript = document.getElementById('greetingScript');
 const greetingTitle = document.getElementById('greetingTitle');
 const greetingSub = document.getElementById('greetingSub');
@@ -633,6 +822,293 @@ const todayTemperature = document.getElementById('todayTemperature');
 const todayWeatherIcon = document.getElementById('todayWeatherIcon');
 const languageSelect = document.getElementById('languageSelect');
 const targetCurrencySelect = document.getElementById('targetCurrencySelect');
+const appSelectWidgets = new WeakMap();
+const nativeSelectValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+const CUSTOM_TRIP_MEMBER_OPTION = '__custom_member__';
+let appSelectSequence = 0;
+let openAppSelectWidget = null;
+
+function getAppSelectLabel(select) {
+  const explicitLabel = select.getAttribute('aria-label')
+    || select.getAttribute('aria-labelledby')?.split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent.trim())
+      .filter(Boolean)
+      .join(' ');
+  if (explicitLabel) return explicitLabel;
+  const label = select.labels?.[0];
+  if (label) {
+    const copy = label.cloneNode(true);
+    copy.querySelectorAll('select, input, button, .app-suggestion-select').forEach((element) => element.remove());
+    const text = copy.textContent.trim().replace(/\s+/g, ' ');
+    if (text) return text;
+  }
+  const nearbyLabel = select.closest('.currency-box')?.querySelector('.currency-box-label')
+    || select.closest('.profile-setting-row')?.querySelector(':scope > span');
+  return nearbyLabel?.textContent.trim() || select.name || select.id || 'Select option';
+}
+
+function closeAppSelectWidget(widget, returnFocus = false) {
+  if (!widget) return;
+  widget.menu.hidden = true;
+  widget.trigger.setAttribute('aria-expanded', 'false');
+  if (widget.menu.parentElement !== widget.wrapper) widget.wrapper.appendChild(widget.menu);
+  if (openAppSelectWidget === widget) openAppSelectWidget = null;
+  if (returnFocus && widget.trigger.isConnected) widget.trigger.focus();
+}
+
+function positionAppSelectWidget(widget) {
+  if (!widget || widget.menu.hidden || !widget.trigger.isConnected) return;
+  const rect = widget.trigger.getBoundingClientRect();
+  const visualViewport = window.visualViewport;
+  const viewportLeft = visualViewport?.offsetLeft || 0;
+  const viewportTop = visualViewport?.offsetTop || 0;
+  const viewportWidth = visualViewport?.width || window.innerWidth;
+  const viewportBottom = viewportTop + (visualViewport?.height || window.innerHeight);
+  const margin = 8;
+  const below = viewportBottom - rect.bottom - margin;
+  const above = rect.top - viewportTop - margin;
+  const openBelow = below >= Math.min(220, above) || below >= 160;
+  const availableHeight = openBelow ? below : above;
+  const maxHeight = Math.max(80, Math.min(288, availableHeight - margin));
+  const width = Math.min(rect.width, viewportWidth - margin * 2);
+  const left = Math.max(viewportLeft + margin, Math.min(
+    rect.left,
+    viewportLeft + viewportWidth - width - margin,
+  ));
+  widget.menu.style.width = `${width}px`;
+  widget.menu.style.maxHeight = `${maxHeight}px`;
+  const menuHeight = Math.min(widget.menu.scrollHeight, maxHeight);
+  widget.menu.style.left = `${left}px`;
+  widget.menu.style.top = `${openBelow
+    ? rect.bottom + 4
+    : Math.max(viewportTop + margin, rect.top - menuHeight - 4)}px`;
+}
+
+function refreshAppSelectWidget(select) {
+  const widget = appSelectWidgets.get(select);
+  if (!widget) return;
+  const label = getAppSelectLabel(select);
+  const selectedOption = select.selectedOptions[0] || null;
+  const selectedText = selectedOption?.label || selectedOption?.textContent.trim()
+    || (state.language === 'zh' ? '選擇選項' : 'Select an option');
+  const isTripMemberSelect = select.classList.contains('trip-member-select');
+  widget.value.classList.toggle('trip-member-select-value', isTripMemberSelect);
+  if (isTripMemberSelect) {
+    widget.value.replaceChildren();
+    if (selectedOption?.value && selectedOption.value !== CUSTOM_TRIP_MEMBER_OPTION) {
+      widget.value.appendChild(createTripMemberAvatar(
+        selectedOption.dataset.memberName || selectedOption.value,
+        'bill-member-picker-avatar',
+        selectedOption.dataset.avatarId || '',
+      ));
+    }
+    const selectedName = document.createElement('span');
+    selectedName.textContent = selectedText;
+    widget.value.appendChild(selectedName);
+  } else {
+    widget.value.textContent = selectedText;
+  }
+  widget.wrapper.hidden = select.hidden;
+  widget.trigger.disabled = select.disabled || !select.options.length;
+  widget.trigger.setAttribute('aria-required', String(select.required));
+  widget.trigger.setAttribute('aria-label', `${label}: ${selectedText}`);
+  if (widget.trigger.disabled || widget.wrapper.hidden) closeAppSelectWidget(widget);
+  widget.options.replaceChildren();
+
+  let currentGroup = null;
+  [...select.options].forEach((option) => {
+    const group = option.parentElement instanceof HTMLOptGroupElement
+      ? option.parentElement
+      : null;
+    if (group !== currentGroup) {
+      currentGroup = group;
+      if (group?.label) {
+        const heading = document.createElement('div');
+        heading.className = 'suggestion-select-group';
+        heading.setAttribute('role', 'presentation');
+        heading.textContent = group.label;
+        widget.options.appendChild(heading);
+      }
+    }
+    if (option.hidden) return;
+    const suggestion = document.createElement('button');
+    suggestion.type = 'button';
+    const hasMemberAvatar = isTripMemberSelect
+      && Boolean(option.value)
+      && option.value !== CUSTOM_TRIP_MEMBER_OPTION;
+    suggestion.className = `place-suggestion-option suggestion-select-option${hasMemberAvatar ? ' bill-member-suggestion' : ''}`;
+    suggestion.setAttribute('role', 'option');
+    suggestion.setAttribute('aria-selected', String(option === selectedOption));
+    suggestion.disabled = select.disabled || option.disabled || Boolean(group?.disabled);
+    suggestion.tabIndex = option === selectedOption ? 0 : -1;
+    if (hasMemberAvatar) {
+      suggestion.appendChild(createTripMemberAvatar(
+        option.dataset.memberName || option.value,
+        'bill-member-suggestion-avatar',
+        option.dataset.avatarId || '',
+      ));
+    }
+    const text = document.createElement('strong');
+    text.textContent = option.label || option.textContent.trim();
+    suggestion.appendChild(text);
+    suggestion.addEventListener('click', () => {
+      if (select.multiple) {
+        option.selected = !option.selected;
+        refreshAppSelectWidget(select);
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
+      const previousValue = select.value;
+      select.value = option.value;
+      if (select.value !== previousValue) {
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      closeAppSelectWidget(widget, true);
+    });
+    widget.options.appendChild(suggestion);
+  });
+  widget.listbox.setAttribute('aria-label', `${label} suggestions`);
+}
+
+function enhanceAppSelect(select) {
+  if (!(select instanceof HTMLSelectElement)
+    || appSelectWidgets.has(select)
+    || select.matches('.spot-route-native-select, .visually-hidden, .bill-member-native-select, [aria-hidden="true"], [tabindex="-1"]')) return;
+
+  const id = select.id || `app-suggestion-select-${++appSelectSequence}`;
+  const wrapper = document.createElement('span');
+  wrapper.className = 'app-suggestion-select';
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'app-suggestion-select-trigger';
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.setAttribute('aria-controls', `${id}-suggestions`);
+  const value = document.createElement('span');
+  value.className = 'app-suggestion-select-value';
+  const chevron = document.createElement('span');
+  chevron.className = 'app-suggestion-select-chevron';
+  chevron.setAttribute('aria-hidden', 'true');
+  trigger.append(value, chevron);
+
+  const menu = document.createElement('div');
+  menu.className = 'place-suggestions app-suggestion-select-menu';
+  menu.hidden = true;
+  const listbox = document.createElement('div');
+  listbox.id = `${id}-suggestions`;
+  listbox.className = 'app-suggestion-select-options';
+  listbox.setAttribute('role', 'listbox');
+  menu.appendChild(listbox);
+  wrapper.append(trigger, menu);
+  select.insertAdjacentElement('afterend', wrapper);
+  select.classList.add('app-suggestion-select-native');
+  select.dataset.appSuggestionSelect = 'true';
+  select.setAttribute('aria-hidden', 'true');
+  select.tabIndex = -1;
+
+  const widget = { select, wrapper, trigger, value, menu, listbox, options: listbox };
+  appSelectWidgets.set(select, widget);
+  trigger.addEventListener('click', () => {
+    if (trigger.disabled) return;
+    if (openAppSelectWidget === widget) {
+      closeAppSelectWidget(widget);
+      return;
+    }
+    closeAppSelectWidget(openAppSelectWidget);
+    openAppSelectWidget = widget;
+    refreshAppSelectWidget(select);
+    document.body.appendChild(menu);
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    positionAppSelectWidget(widget);
+    (listbox.querySelector('[aria-selected="true"]:not(:disabled)')
+      || listbox.querySelector('button:not(:disabled)'))?.focus();
+  });
+  trigger.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    trigger.click();
+    const options = [...listbox.querySelectorAll('button:not(:disabled)')];
+    if (event.key === 'ArrowUp') options.at(-1)?.focus();
+  });
+  listbox.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeAppSelectWidget(widget, true);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const options = [...listbox.querySelectorAll('button:not(:disabled)')];
+    if (!options.length) return;
+    event.preventDefault();
+    const currentIndex = options.indexOf(document.activeElement);
+    const nextIndex = event.key === 'Home' ? 0
+      : event.key === 'End' ? options.length - 1
+        : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+    options[nextIndex].focus();
+  });
+  select.addEventListener('change', () => refreshAppSelectWidget(select));
+  const observer = new MutationObserver(() => refreshAppSelectWidget(select));
+  observer.observe(select, {
+    attributes: true,
+    attributeFilter: ['disabled', 'hidden', 'label', 'required', 'selected'],
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  widget.observer = observer;
+  const nativeFocus = select.focus.bind(select);
+  select.focus = (options) => {
+    if (trigger.disabled) return nativeFocus(options);
+    trigger.focus(options);
+  };
+  if (nativeSelectValue) {
+    Object.defineProperty(select, 'value', {
+      configurable: true,
+      get() {
+        return nativeSelectValue.get.call(this);
+      },
+      set(nextValue) {
+        nativeSelectValue.set.call(this, nextValue);
+        refreshAppSelectWidget(this);
+      },
+    });
+  }
+  refreshAppSelectWidget(select);
+}
+
+function enhanceAllAppSelects(root = document) {
+  root.querySelectorAll('select').forEach(enhanceAppSelect);
+}
+
+function positionOpenAppSelectWidget() {
+  positionAppSelectWidget(openAppSelectWidget);
+}
+
+enhanceAllAppSelects();
+window.addEventListener('resize', positionOpenAppSelectWidget);
+window.addEventListener('scroll', positionOpenAppSelectWidget, true);
+window.visualViewport?.addEventListener('resize', positionOpenAppSelectWidget);
+window.visualViewport?.addEventListener('scroll', positionOpenAppSelectWidget);
+document.addEventListener('pointerdown', (event) => {
+  if (!(event.target instanceof Element)
+    || (!event.target.closest('.app-suggestion-select')
+      && !event.target.closest('.app-suggestion-select-menu'))) {
+    closeAppSelectWidget(openAppSelectWidget);
+  }
+});
+document.addEventListener('focusin', (event) => {
+  const widget = openAppSelectWidget;
+  if (!widget) return;
+  if (!(event.target instanceof Node)
+    || (!widget.wrapper.contains(event.target) && !widget.menu.contains(event.target))) closeAppSelectWidget(widget);
+});
+document.addEventListener('reset', (event) => {
+  window.requestAnimationFrame(() => {
+    event.target.querySelectorAll('select[data-app-suggestion-select]').forEach(refreshAppSelectWidget);
+  });
+}, true);
 const cityPeriods = document.getElementById('cityPeriods');
 const addCityBtn = document.getElementById('addCityBtn');
 const profileImportItineraryInput = document.getElementById('profileImportItineraryInput');
@@ -642,19 +1118,23 @@ const itineraryTripActions = document.getElementById('itineraryTripActions');
 const itineraryTripActionsToggle = document.getElementById('itineraryTripActionsToggle');
 const newTripBtn = document.getElementById('newTripBtn');
 const newTripSuccessModal = document.getElementById('newTripSuccessModal');
+const newTripSuccessCard = newTripSuccessModal.querySelector('.new-trip-success-card');
 const newTripSuccessDoneBtn = document.getElementById('newTripSuccessDoneBtn');
+const newTripSuccessTitle = document.getElementById('newTripSuccessTitle');
+const newTripSuccessMessage = document.getElementById('newTripSuccessMessage');
 const profileTripLibrary = document.getElementById('profileTripLibrary');
 const tripRemoveDialog = document.getElementById('tripRemoveDialog');
 const tripRemoveTitle = document.getElementById('tripRemoveTitle');
 const tripRemoveMessage = document.getElementById('tripRemoveMessage');
-const tripRemoveSlider = document.getElementById('tripRemoveSlider');
-const tripRemoveSliderThumb = document.getElementById('tripRemoveSliderThumb');
-const tripRemoveSliderFill = document.getElementById('tripRemoveSliderFill');
-const tripRemoveSliderLabel = document.getElementById('tripRemoveSliderLabel');
+const tripRemoveHoldButton = document.getElementById('tripRemoveHoldButton');
+const tripRemoveHoldHint = document.getElementById('tripRemoveHoldHint');
+const tripRemoveHoldLabel = document.getElementById('tripRemoveHoldLabel');
+const tripRemoveHoldFillLabel = document.getElementById('tripRemoveHoldFillLabel');
 const tripRemoveStatus = document.getElementById('tripRemoveStatus');
 const cancelTripRemove = document.getElementById('cancelTripRemove');
 const collaborationStatus = document.getElementById('collaborationStatus');
 const collaborationStatusText = document.getElementById('collaborationStatusText');
+const localBackupWarning = document.getElementById('localBackupWarning');
 const shareTripBtn = document.getElementById('shareTripBtn');
 const shareTripBtnText = document.getElementById('shareTripBtnText');
 const tripPrivacySettings = document.getElementById('tripPrivacySettings');
@@ -681,6 +1161,17 @@ const tripAccessError = document.getElementById('tripAccessError');
 const tripAccessSubmitBtn = document.getElementById('tripAccessSubmitBtn');
 const exitSharedTripBtn = document.getElementById('exitSharedTripBtn');
 const closeTripAccessBtn = document.getElementById('closeTripAccessBtn');
+const tripInvitationPinDialog = document.getElementById('tripInvitationPinDialog');
+const tripInvitationPinKicker = document.getElementById('tripInvitationPinKicker');
+const tripInvitationPinTitle = document.getElementById('tripInvitationPinTitle');
+const tripInvitationPinDescription = document.getElementById('tripInvitationPinDescription');
+const tripInvitationPinLabel = document.getElementById('tripInvitationPinLabel');
+const tripInvitationPinForm = document.getElementById('tripInvitationPinForm');
+const tripInvitationPinInput = document.getElementById('tripInvitationPinInput');
+const tripInvitationPinDigits = [...document.querySelectorAll('#tripInvitationPinDigits > span')];
+const tripInvitationPinStatus = document.getElementById('tripInvitationPinStatus');
+const tripInvitationPinSubmitBtn = document.getElementById('tripInvitationPinSubmitBtn');
+const tripInvitationPinCancelBtn = document.getElementById('tripInvitationPinCancelBtn');
 const shoppingHaulList = document.getElementById('shoppingHaulList');
 const shoppingHaulEmpty = document.getElementById('shoppingHaulEmpty');
 const shoppingHaulEmptyTitle = document.getElementById('shoppingHaulEmptyTitle');
@@ -700,19 +1191,23 @@ const closeShoppingHaulFormBtn = document.getElementById('closeShoppingHaulFormB
 const removeShoppingHaulItemBtn = document.getElementById('removeShoppingHaulItemBtn');
 const shoppingHaulSubmitBtn = document.getElementById('shoppingHaulSubmitBtn');
 const shoppingHaulModalTitle = document.getElementById('shoppingHaulModalTitle');
-const packingAssistantForm = document.getElementById('packingAssistantForm');
-const packingDestinationInput = document.getElementById('packingDestination');
-const packingPassportCountryInput = document.getElementById('packingPassportCountry');
-const packingRequestInput = document.getElementById('packingRequest');
-const generatePackingListBtn = document.getElementById('generatePackingListBtn');
 const packingAssistantStatus = document.getElementById('packingAssistantStatus');
 const packingGuidance = document.getElementById('packingGuidance');
 const packingChecklist = document.getElementById('packingChecklist');
-const packingProgressCount = document.getElementById('packingProgressCount');
 const packingProgress = document.querySelector('.packing-progress');
-const packingProgressFill = document.getElementById('packingProgressFill');
 const packingItemForm = document.getElementById('packingItemForm');
 const packingNewItemInput = document.getElementById('packingNewItem');
+const itineraryPackingBoard = document.getElementById('itineraryPackingBoard');
+const itineraryPackingGenerateButton = document.getElementById('itineraryPackingGenerateButton');
+const itineraryPackingHint = document.getElementById('itineraryPackingHint');
+const itineraryPackingItemForm = document.getElementById('itineraryPackingItemForm');
+const itineraryPackingItemInput = document.getElementById('itineraryPackingItemInput');
+const itineraryPackingSearchLabel = document.getElementById('itineraryPackingSearchLabel');
+const itineraryPackingAddButton = document.getElementById('itineraryPackingAddButton');
+const itineraryPackingSuggestions = document.getElementById('itineraryPackingSuggestions');
+const itineraryPackingPaper = document.getElementById('itineraryPackingPaper');
+const itineraryPackingEmpty = document.getElementById('itineraryPackingEmpty');
+const itineraryPackingStatus = document.getElementById('itineraryPackingStatus');
 let editingShoppingItem = null;
 let editingShoppingActivity = null;
 let shoppingProductLookupId = 0;
@@ -720,10 +1215,93 @@ let shoppingHaulProductLookupId = 0;
 const memberNameInput = document.getElementById('memberNameInput');
 const addMemberBtn = document.getElementById('addMemberBtn');
 const memberList = document.getElementById('memberList');
+const tripFriendInviteSelect = document.getElementById('tripFriendInviteSelect');
+const tripFriendInviteStatus = document.getElementById('tripFriendInviteStatus');
+let tripMemberEntryMode = 'custom';
+let tripFriendInvitePickerKey = '';
 const userProfileModal = document.getElementById('userProfileModal');
+const tripMemberProfileModal = document.getElementById('tripMemberProfileModal');
+const closeTripMemberProfileBtn = document.getElementById('closeTripMemberProfileBtn');
+const tripMemberProfileName = document.getElementById('tripMemberProfileName');
+const tripMemberProfileAvatar = document.getElementById('tripMemberProfileAvatar');
+const tripMemberProfilePersonality = document.getElementById('tripMemberProfilePersonality');
+const tripMemberProfileFriendBtn = document.getElementById('tripMemberProfileFriendBtn');
+const tripMemberProfileFriendStatus = document.getElementById('tripMemberProfileFriendStatus');
+const tripMemberProfileCountriesAction = document.getElementById('tripMemberProfileCountriesAction');
+const tripMemberPassportDialog = document.getElementById('tripMemberPassportDialog');
+const tripMemberPassportTitle = document.getElementById('tripMemberPassportTitle');
+const tripMemberPassportCloseBtn = document.getElementById('closeTripMemberPassportBtn');
+const tripMemberPassportEmpty = document.getElementById('tripMemberPassportEmpty');
+const tripMemberPassportSpread = document.getElementById('tripMemberPassportSpread');
+const tripMemberPassportPages = [...document.querySelectorAll('.trip-member-passport-page')];
+const tripMemberProfileStats = {
+  likes: document.getElementById('tripMemberProfileLikes'),
+  countries: document.getElementById('tripMemberProfileCountries'),
+  friends: document.getElementById('tripMemberProfileFriends'),
+};
+const friendRequestsModal = document.getElementById('friendRequestsModal');
+const friendListModal = document.getElementById('friendListModal');
+const closeFriendRequestsBtn = document.getElementById('closeFriendRequestsBtn');
+const closeFriendListBtn = document.getElementById('closeFriendListBtn');
+const friendRequestsStatus = document.getElementById('friendRequestsStatus');
+const friendRequestsList = document.getElementById('friendRequestsList');
+const friendListStatus = document.getElementById('friendListStatus');
+const friendList = document.getElementById('friendList');
+const friendRemoveModal = document.getElementById('friendRemoveModal');
+const friendRemoveTitle = document.getElementById('friendRemoveTitle');
+const friendRemoveMessage = document.getElementById('friendRemoveMessage');
+const friendRemoveHoldButton = document.getElementById('friendRemoveHoldButton');
+const friendRemoveHoldHint = document.getElementById('friendRemoveHoldHint');
+const friendRemoveHoldLabel = document.getElementById('friendRemoveHoldLabel');
+const friendRemoveHoldFillLabel = document.getElementById('friendRemoveHoldFillLabel');
+const friendRemoveStatus = document.getElementById('friendRemoveStatus');
+const friendRemoveCancel = document.getElementById('friendRemoveCancel');
+const travelerProfileFriendsAction = document.getElementById('travelerProfileFriendsAction');
+const travelerProfileCountriesAction = document.getElementById('travelerProfileCountriesAction');
+const travelerProfileCountriesCount = document.getElementById('travelerProfileCountriesCount');
+const travelerCountriesDialog = document.getElementById('travelerCountriesDialog');
+const travelerCountryStampPreviewDialog = document.getElementById('travelerCountryStampPreviewDialog');
+const travelerCountryStampPreviewCloseBtn = document.getElementById('travelerCountryStampPreviewCloseBtn');
+const travelerCountryStampPreviewArt = document.getElementById('travelerCountryStampPreviewArt');
+const travelerCountryStampPreviewTitle = document.getElementById('travelerCountryStampPreviewTitle');
+const travelerCountryStampPreviewDescription = document.getElementById('travelerCountryStampPreviewDescription');
+const closeTravelerCountriesBtn = document.getElementById('closeTravelerCountriesBtn');
+const travelerPassportCoverView = document.getElementById('travelerPassportCoverView');
+const travelerPassportOpenBtn = document.getElementById('travelerPassportOpenBtn');
+const travelerPassportInterior = document.getElementById('travelerPassportInterior');
+const travelerPassportCloseBtn = document.getElementById('travelerPassportCloseBtn');
+const travelerPassportPages = [...travelerPassportInterior.querySelectorAll('.traveler-passport-page')];
+const travelerPassportPlacements = new Map(
+  userProfile.passportStampPlacements.map((placement) => [placement.code, placement]),
+);
+const travelerPassportAutoPlacementHandledCodes = new Set(userProfile.passportStampAutoPlacementHandledCodes);
+let selectedTravelerPassportStamp = '';
+let activeTravelerPassportStampDrag = null;
+let ignoreTravelerPassportClick = false;
+const travelerPassportInstructions = document.getElementById('travelerPassportInstructions');
+const travelerCountryStampSection = document.getElementById('travelerCountryStampSection');
+const travelerCountryStampCollection = document.getElementById('travelerCountryStampCollection');
+const travelerCountriesEmptyState = document.getElementById('travelerCountriesEmptyState');
+const friendRequestBadge = document.getElementById('friendRequestBadge');
+const notificationCenterBtn = document.getElementById('notificationCenterBtn');
+const notificationBadge = document.getElementById('notificationBadge');
+const ambientNotificationToast = document.getElementById('ambientNotificationToast');
+const itineraryDayCompleteToast = document.getElementById('itineraryDayCompleteToast');
+const itineraryDayCompleteTitle = document.getElementById('itineraryDayCompleteTitle');
+const itineraryDayCompleteMessage = document.getElementById('itineraryDayCompleteMessage');
+const ambientNotificationAction = document.getElementById('ambientNotificationAction');
+const ambientNotificationAvatar = document.getElementById('ambientNotificationAvatar');
+const ambientNotificationSystemIcon = document.getElementById('ambientNotificationSystemIcon');
+const ambientNotificationSender = document.getElementById('ambientNotificationSender');
+const ambientNotificationTime = document.getElementById('ambientNotificationTime');
+const ambientNotificationTitle = document.getElementById('ambientNotificationTitle');
+const ambientNotificationMessage = document.getElementById('ambientNotificationMessage');
+const ambientNotificationDismiss = document.getElementById('ambientNotificationDismiss');
 const loginGate = document.getElementById('loginGate');
 const googleSignInBtn = document.getElementById('googleSignInBtn');
 const googleSignInText = document.getElementById('googleSignInText');
+const appleSignInBtn = document.getElementById('appleSignInBtn');
+const appleSignInText = document.getElementById('appleSignInText');
 const guestSignInBtn = document.getElementById('guestSignInBtn');
 const loginError = document.getElementById('loginError');
 const loginConsent = document.getElementById('loginConsent');
@@ -735,6 +1313,7 @@ const acceptLegalPanelBtn = document.getElementById('acceptLegalPanel');
 const profileAccountStatus = document.getElementById('profileAccountStatus');
 const profileAccountHint = document.getElementById('profileAccountHint');
 const profileGoogleLoginBtn = document.getElementById('profileGoogleLoginBtn');
+const profileAppleLoginBtn = document.getElementById('profileAppleLoginBtn');
 const profileLogoutBtn = document.getElementById('profileLogoutBtn');
 const profileAccountError = document.getElementById('profileAccountError');
 const userProfileForm = document.getElementById('userProfileForm');
@@ -743,8 +1322,13 @@ const profileSetupForm = document.getElementById('profileSetupForm');
 const profileSetupNameInput = document.getElementById('profileSetupNameInput');
 const profileSetupAvatarGrid = document.getElementById('profileSetupAvatarGrid');
 const profileSetupAvatarPreview = document.getElementById('profileSetupAvatarPreview');
+const profileSetupTravelerPreview = document.getElementById('profileSetupTravelerPreview');
+const profileSetupDisplayName = document.getElementById('profileSetupDisplayName');
+const profileSetupPersonalityBadge = document.getElementById('profileSetupPersonalityBadge');
+const profileSetupCustomizeBtn = document.getElementById('profileSetupCustomizeBtn');
 const profileSetupPersonalityStep = document.getElementById('profileSetupPersonalityStep');
 const profileSetupAvatarSubtitle = document.getElementById('profileSetupAvatarSubtitle');
+const profileSetupInterestsStep = document.getElementById('profileSetupInterestsStep');
 const profileSetupHabitsStep = document.getElementById('profileSetupHabitsStep');
 const profileSetupCompleteStep = document.getElementById('profileSetupCompleteStep');
 const userProfileTitle = document.getElementById('userProfileTitle');
@@ -765,6 +1349,13 @@ const subscriptionDialog = document.getElementById('subscriptionDialog');
 const subscriptionOverview = document.getElementById('subscriptionOverview');
 const subscriptionUpgrade = document.getElementById('subscriptionUpgrade');
 let subscriptionDialogScrollY = 0;
+let cartTutorialActive = false;
+let cartTutorialCurrentStep = '';
+let itineraryTutorialScrollPosition = null;
+let cartTutorialCurrentTarget = null;
+let cartTutorialTargetClickHandler = null;
+let cartTutorialPositionFrame = 0;
+let cartTutorialStepRequestId = 0;
 let selectedProfileAvatarId = userProfile.avatarId;
 let selectedTravelerPersonality = userProfile.travelerPersonality;
 let profileSetupStep = 1;
@@ -778,12 +1369,33 @@ function updateMobileSettingsAccountEmail(user = window.itinerarySync?.getCurren
 
 window.addEventListener('itinerary-auth-user-changed', (event) => {
   updateMobileSettingsAccountEmail(event.detail);
+  prepareLocalStateForAccount(window.itinerarySync?.getCurrentUser?.());
+  startNotificationListeners();
+  if (subscriptionDialog?.open) void updateSubscriptionAIUsage();
+  void loadFriendOverview(true).catch((error) => console.error('Could not refresh friend count after account change', error));
 });
 updateMobileSettingsAccountEmail();
+startNotificationListeners();
 
 function closeSubscriptionDialog() {
   if (!subscriptionDialog?.open) return;
   subscriptionDialog.close();
+}
+
+function openSubscriptionDialog(showUpgrade = false) {
+  if (!subscriptionDialog?.showModal) return;
+  subscriptionOverview.hidden = showUpgrade;
+  subscriptionUpgrade.hidden = !showUpgrade;
+  subscriptionDialog.classList.toggle('is-comparing-plans', showUpgrade);
+  updateSubscriptionPlanUsage();
+  void updateSubscriptionStorageUsage();
+  void updateSubscriptionAIUsage();
+  if (window.matchMedia('(max-width: 959px)').matches) {
+    subscriptionDialogScrollY = window.scrollY;
+    document.body.style.top = `-${subscriptionDialogScrollY}px`;
+    document.body.classList.add('subscription-sheet-open');
+  }
+  subscriptionDialog.showModal();
 }
 
 subscriptionDialog?.querySelector('[data-subscription-close]')?.addEventListener('click', closeSubscriptionDialog);
@@ -799,23 +1411,84 @@ subscriptionDialog?.addEventListener('close', () => {
 subscriptionDialog?.querySelector('#subscriptionUpgradeBtn')?.addEventListener('click', () => {
   subscriptionOverview.hidden = true;
   subscriptionUpgrade.hidden = false;
+  subscriptionDialog.classList.add('is-comparing-plans');
 });
 subscriptionDialog?.querySelector('[data-subscription-back]')?.addEventListener('click', () => {
   subscriptionUpgrade.hidden = true;
   subscriptionOverview.hidden = false;
+  subscriptionDialog.classList.remove('is-comparing-plans');
 });
 
 const TRANSLATIONS = {
   en: {
+    profileSetupStepLabel: 'STEP {step} OF {total}',
+    profileSetupInterestsTitle: 'What would you love to experience?',
+    profileSetupInterestsDescription: 'Pick one or more experiences for your travels.',
+    profileSetupInterestsLegend: 'Travel interests',
+    profileSetupInterestsRequired: 'Choose at least one travel interest to continue.',
+    travelInterestCoffee: 'Coffee',
+    signInWithApple: 'Continue with Apple',
+    flightBoardingTime: 'Boarding time',
+    flightDestinationCity: 'Destination city',
+    nativeAccountNote: 'Guest trips stay on this device. Sign in with Google or Apple to access shared trips across devices.',
+    nativeMapsSetup: 'Maps are not configured for this iOS build. Add a compatible Maps API key and rebuild.',
+    travelInterestArchitecture: 'Architecture',
+    travelInterestCoffeeBrewing: 'Coffee brewing',
+    travelInterestWine: 'Wine',
+    travelInterestDesserts: 'Desserts',
+    travelInterestLocalFood: 'Local food',
+    travelInterestNature: 'Nature',
+    travelInterestArt: 'Art & culture',
+    travelInterestShopping: 'Shopping',
+    travelInterestPhotography: 'Photography',
+    profileSetupStep2Title: 'Customize your traveler profile',
+    profileSetupStep2Description: 'Use the pencil on your profile card to customize your avatar and banner.',
+    profileSetupStep3Title: 'How do you plan?',
+    profileSetupStep3Description: 'Choose the approach that feels most like you.',
+    profileSetupPlanningHabitLegend: 'Planning style',
+    profileSetupCustomizeHint: 'Choose avatar features, banner colors, and a traveler personality below.',
+    profileSetupCustomizeAria: 'Customize traveler profile',
+    profileSetupStep4Eyebrow: 'And now',
+    profileSetupStep4Title: "You're ready",
+    profileSetupStep4Description: 'Your traveler profile is all set. Let’s start planning your next trip.',
     currentRouteOption: 'Current route',
     subscription: 'Subscription',
     freeTier: 'Free tier',
+    freeTierTagline: 'For your first adventures',
+    freeTripAllowance: '5 plans total',
+    freeTripAllowanceDetail: 'Create and join up to 5 trips',
+    proTier: 'Pro',
+    proTierTagline: 'For every trip on your list',
+    proTripAllowance: 'Unlimited plans',
+    proTripAllowanceDetail: 'Create and join as many trips as you need',
+    tierComparisonIntro: 'Choose the plan that fits how you travel.',
+    tierFeaturePlanning: 'Trip planning tools',
+    tierFeatureCollaboration: 'Create trips and join shared plans',
+    tierFeatureAIUsage: 'Aitinerary: 10 AI credits per month',
+    tierFeatureAllFree: 'Everything in Free',
+    tierFeatureUnlimited: 'No trip plan limit',
+    tierFeatureFreeStorage: '50 MB storage per account',
+    tierFeatureProStorage: '250 MB storage per account',
+    tripPlanUsage: 'Trip plans used',
+    storageUsage: 'Storage used',
+    storageUsageUnavailable: 'Unavailable',
+    subscriptionAIUsage: 'AI credits used (monthly)',
+    subscriptionAIUnlimited: 'Unlimited',
+    comingSoon: 'Coming soon',
+    proComingSoon: 'Pro is coming soon',
+    proActive: 'Pro access is active',
+    freeTripPlanLimitTitle: 'Free plan limit reached',
+    freeTripPlanLimitReached: 'You have used all your trip plans. Upgrade to create or join more.',
+    viewSubscriptionPlans: 'View subscription plans',
     yourPlan: 'Your plan',
-    freeTierDescription: 'Your current plan',
+    freeTierDescription: 'Create and join up to 5 trip plans',
     currentPlan: 'Current',
     exploreUpgrade: 'Explore upgrade',
     upgradeOptions: 'Upgrade options',
-    upgradeNotAvailable: 'Paid plan checkout is not available yet. Your Free plan remains active.',
+    upgradeNotAvailable: 'Paid checkout is not available yet. Pro access is currently granted manually.',
+    localBackupPending: 'Browser storage is full. Saving changes to Firebase; this device will not keep a local backup.',
+    localBackupSaved: 'Saved to Firebase. Browser storage is full, so there is no local backup on this device.',
+    localBackupUnavailable: 'Browser storage is full and Firebase sync is unavailable. Changes are not saved.',
     backToPlan: 'Back to plan',
     previousFont: 'Previous font',
     nextFont: 'Next font',
@@ -825,13 +1498,16 @@ const TRANSLATIONS = {
     removeTripTitle: 'Remove this trip?',
     removeTripOwnedMessage: 'Are you sure you want to remove “{name}”? This permanently deletes the trip and removes access for everyone.',
     removeTripSharedMessage: 'Are you sure you want to remove “{name}” from your list? You will leave this shared trip.',
-    slideToDeleteTrip: 'Slide to delete',
-    slideToLeaveTrip: 'Slide to leave',
+    holdToDeleteTrip: 'Hold to delete',
+    holdToLeaveTrip: 'Hold to leave',
+    keepHolding: 'Keep holding…',
+    holdToConfirmHint: 'Press and hold for {seconds} seconds.',
     cancel: 'Cancel',
     newTripSuccessTitle: 'Successful',
     newTripSuccessMessage: 'Your new trip is ready to plan.',
     done: 'Done',
     scanReceipt: 'Scan receipt',
+    receiptScanCreditNotice: 'Scanning a receipt uses 1 AI credit.',
     scanningReceipt: 'Reading receipt…',
     receiptLabel: 'Receipt #001',
     receiptScanIdle: 'Ready to scan',
@@ -842,10 +1518,47 @@ const TRANSLATIONS = {
     receiptImageInvalid: 'Choose an image file for the receipt.',
     receiptImageTooLarge: 'Receipt image is too large. Choose a photo 20 MB or smaller.',
     tripRemoveError: 'Could not remove this trip. Please try again.',
-    tripDetails: 'Trip Details', tripName: 'Trip Name', destination: 'Destination', theme: 'Theme', settings: 'Settings', language: 'Language', targetCurrency: 'Target currency',
-    travelerProfile: 'Traveler profile', travelerProfileHint: 'Design your avatar and choose the traveler personality that feels most like you.', travelerPersonality: 'Traveler personality', yourName: 'Your name', saveProfile: 'Save profile', selectFont: 'Select font', conflictResolutionAssistance: 'Conflict support',
+    tripDetails: 'Trip Details', tripName: 'Trip Name', destination: 'Destination', theme: 'Theme', settings: 'Settings', language: 'Language', targetCurrency: 'Target currency', fontFamily: 'Font family',
+    travelerProfile: 'Traveler profile', travelerProfileHint: 'Design your avatar and choose the traveler personality that feels most like you.', profileStats: 'Profile stats', likes: 'Likes', plans: 'Plans', friends: 'Friends', profileCoverColors: 'Banner colors', profileCoverPalette: 'Profile banner color palettes', profileCoverChooseGradient: 'Choose a banner gradient', profilePaletteLagoon: 'Lagoon green', profilePaletteCitrus: 'Citrus green', profilePaletteCoast: 'Coastal blue', profilePaletteDusk: 'Warm dusk', profilePaletteEmber: 'Ember orange', profilePaletteOrchid: 'Orchid violet', profilePaletteAurora: 'Aurora teal', profilePaletteMidnight: 'Midnight blue', profileCoverSaved: 'Banner color saved', profileCoverSaveError: 'Could not sync banner color to your account.', profileSyncError: 'Could not sync your profile to your account. This device copy remains available.', profileLoadError: 'Could not retrieve your saved profile from Firebase. Try again later.', travelerPersonality: 'Traveler personality', yourName: 'Your name', saveProfile: 'Save profile', selectFont: 'Select font', conflictResolutionAssistance: 'Conflict support',
+    countries: 'Countries', stamps: 'Stamps', travelerPassportTitle: 'Passport', travelerPassportDescription: 'Country and achievement stamps from completed trips.', travelerPassportEmptyTitle: 'Your first stamp is waiting', travelerPassportEmptyHint: 'Complete a trip to unlock your first achievement stamp.', travelerPassportClose: 'Close', travelerPassportOpen: 'Open passport', travelerPassportOpenHint: 'Click to open your passport', travelerPassportDropHint: 'Drag stamps to move; return them to the collection to remove.', travelerPassportPageOne: 'Page 1', travelerPassportPageTwo: 'Page 2', travelerPassportPageDrop: 'Drop stamp here', travelerPassportCloseBook: 'Close passport', travelerPassportStampSelected: 'Selected {stamp}. Choose a passport page to place it.', travelerPassportStampPlaced: 'Stamp placed. Drag to move or return it to the collection.', travelerCountryVisitedYear: 'Visited {year}', travelerCountryStampAria: '{country}, visited {year}', travelerPassportAchievementStampAria: '{achievement} achievement stamp. {description}',
+    passportAchievementFirstTrip: 'First Trip', passportAchievementFirstTripDescription: 'First trip complete—with three planned stops. Where to next?', passportAchievementFirstTripBadge: 'FIRST|TRIP',
+    passportAchievementTripGoblin: 'Trip Goblin', passportAchievementTripGoblinDescription: 'Five trips in. Your suitcase knows you by name.', passportAchievementTripGoblinBadge: 'TRIP|GOBLIN',
+    passportAchievementBorderHopper: 'Border Hopper', passportAchievementBorderHopperDescription: 'Five countries down. Your passport is getting a workout.', passportAchievementBorderHopperBadge: 'BORDER|HOPPER',
+    passportAchievementCityPinball: 'City Pinball', passportAchievementCityPinballDescription: 'Five cities in one trip. Your map app is proud.', passportAchievementCityPinballBadge: 'CITY|PINBALL',
+    passportAchievementSnackScout: 'Snack Scout', passportAchievementSnackScoutDescription: 'Five meal stops on one trip. Your taste buds have a passport too.', passportAchievementSnackScoutBadge: 'SNACK|SCOUT',
+    passportAchievementNightOwl: 'Night Owl', passportAchievementNightOwlDescription: 'A stop after 11 PM. The city still had plans for you.', passportAchievementNightOwlBadge: 'NIGHT|OWL',
+    passportAchievementItineraryTetris: 'Itinerary Tetris', passportAchievementItineraryTetrisDescription: 'Fifteen stops in one trip. No empty squares on your schedule.', passportAchievementItineraryTetrisBadge: 'TRIP|TETRIS',
+    tripMemberPassportTitle: "{name}'s passport", tripMemberPassportDescription: 'Passport stamps collected from completed trips.', tripMemberPassportEmpty: 'No passport stamps yet.', tripMemberPassportPageEmpty: 'No stamps on this page.',
+    travelerPassportStampRemoved: 'Stamp returned to your collection.', travelerPassportPlacedSelected: 'Selected {stamp}. Choose a page to move it, drag back to the collection, or press Delete.',
     startDate: 'Start Date', endDate: 'End Date', tripDates: 'Trip dates', tripDateRangePlaceholder: 'Select start and end dates', saveClose: 'Save & Close', today: 'TODAY',
+    itineraryDayWrapTitle: "That's a wrap for today", itineraryDayWrapMessage: '{count} plans done, nothing left', itineraryDayWrapMessageSingular: '{count} plan done, nothing left',
+    itineraryTripStampUnlockedTitle: 'Destination stamp unlocked!', itineraryTripStampUnlockedMessage: 'Find it in your passport collection.',
+    itineraryTripStampsUnlockedTitle: 'Destination stamps unlocked!', itineraryTripStampsUnlockedMessage: 'Find them in your passport collection.',
+    itineraryPlanDoneTitle: 'Plan checked off', itineraryPlanDoneMessage: '{count} plans done, {remaining} left', itineraryPlanDoneMessageSingular: '{count} plan done, {remaining} left',
+    tripCountdownLabel: 'DAYS TO GO', tripCountdownTodayLabel: 'TRIP STARTS', tripCountdownStartedLabel: 'TRIP STARTED',
+    tripCountdownAria: 'Trip starts on {date}. Countdown: {count}. Tap to tear off today’s page.',
+    tripCountdownTornAria: 'Trip starts on {date}. Countdown: {count}. Today’s page is already torn off; try again tomorrow.',
+    tripCountdownTodayAria: 'The trip starts today, on {date}.',
+    tripCountdownZeroAria: 'The countdown is at zero. The trip starts on {date}.',
+    tripCountdownStartedAria: 'The trip has already started.',
+    tripCountdownAlreadyTorn: 'Today’s page is already torn off. Try again tomorrow.',
+    tripCountdownTearComplete: 'Today’s page has been torn off.',
+    tripCountdownStorageError: 'Could not save the torn page. The countdown was not changed.',
+    tripProgressOpen: 'Show trip planning progress', tripProgressCalendarLabel: 'Itinerary days and stamp reward', tripProgressCurrentStage: 'Current stage',
+    tripProgressChooseDestination: 'Choose a destination', tripProgressSetDates: 'Set your trip dates', tripProgressAddFirstStop: 'Add your first stop',
+    tripProgressPlanRemaining: 'Plan the remaining days', tripProgressComplete: 'Trip plan complete',
+    tripProgressDayCount: '{planned} of {total} days planned · {remaining} remaining', tripProgressDatesNeeded: 'Set trip dates to start tracking',
+    tripProgressStampLocked: 'Check off every itinerary item to unlock your {country} stamp.',
+    tripProgressStampUnlocked: '{country} stamp unlocked — find it in your passport.',
+    tripProgressStampsLocked: 'Check off every itinerary item to unlock your destination stamps.',
+    tripProgressStampsRemaining: 'Finish every itinerary item to unlock the remaining stamps.',
+    tripProgressStampsUnlocked: 'Destination stamps unlocked — find them in your passport.',
+    tripProgressStampLockedUnknown: 'Check off every itinerary item to complete your trip.',
+    tripProgressStampUnlockedUnknown: 'All itinerary items are checked off. Your trip is complete.',
+    tripProgressStampPreview: 'Preview the {country} passport stamp',
+    travelerCountryStampPreviewLocked: 'Preview of your {country} stamp. Complete every itinerary item to unlock it.',
     addItem: 'Add Item', aiPlan: 'Aitinerary', clearDay: 'Clear Day', tripMap: 'Map', route: 'Route', suggestedRoute: 'Suggested route · Google Maps', suggestedRouteCard: 'Suggested route', bestTravelMode: 'Best travel mode', spotA: 'Spot A', spotB: 'Spot B', saveRoute: 'Save route', savedRoutes: 'Saved routes',
+    mapPlaceSearch: 'Search place', mapPlaceSearchPlaceholder: 'Type a place name', mapPlaceSearchResults: 'Place search results', mapPlaceSearchClose: 'Close search', mapPlacePreviewClose: 'Close place preview', mapPlaceSearchSearching: 'Searching places…', mapPlaceSearchNoResults: 'No places found. Try another search.', mapPlaceSearchUnavailable: 'Place search is unavailable. Check your map connection and try again.',
     addItem: 'Add Item', aiPlan: 'Aitinerary', clearDay: 'Clear Day', tripMap: 'Map', route: 'Route', suggestedRoute: 'Suggested route · Google Maps', suggestedRouteCard: 'Suggested route', bestTravelMode: 'Best travel mode', spotA: 'Spot A', spotB: 'Spot B', saveRoute: 'Save route', savedRoutes: 'Saved routes', routePlanning: 'Public transit routes available now (not for the trip date)',
     travelMode: 'Travel mode', driving: 'Driving', automobile: 'Car', walking: 'Walk', bicycling: 'Bicycle', transit: 'Transit', publicTransportation: 'Public transportation', mapPlatform: 'Map platform', routeDirections: 'Route details', followRouteOnMap: 'Follow the suggested route on the map',
     publicTransportRoute: 'Public transport route', suggestedTransitRoute: 'Suggested public transport route', rideCount: '{count} rides', rideCountSingular: '{count} ride', transferCount: '{count} transfers', transferCountSingular: '{count} transfer', scheduledNotLive: 'Scheduled times · not live arrivals', liveArrivalFeed: 'Live arrival feed', totalTime: 'Total time', fareUnavailable: 'Not provided',
@@ -856,23 +1569,90 @@ const TRANSLATIONS = {
     distance: 'Distance', eta: 'ETA', fare: 'Fare', bus: 'Bus', subway: 'Subway', train: 'Train', tram: 'Tram', lightRail: 'Light rail', ferry: 'Ferry', cableCar: 'Cable car',
     platform: 'Platform', stationEntrance: 'Station entrance', stationExit: 'Station exit', nearestCar: 'Best car position', detailsNotProvided: 'Not provided by the route provider; follow station signs.', resetMapNorth: 'Reset map north',
     hideSpotSelectors: 'Hide route stops', showSpotSelectors: 'Show route stops',
+    destinations: 'Destinations',
     itinerary: 'Itinerary', compactItinerary: 'Collapse itinerary', expandItinerary: 'Expand itinerary', profile: 'Profile', cart: 'Cart', packingTab: 'Trip prep', tripProfile: 'Trip profile', editTrip: 'Edit trip', tripFiles: 'Trip Files', tripFilesHint: 'Load another saved itinerary to replace this trip.', loadAnotherTrip: 'Load another trip', trips: 'Trips', currentTrip: 'Current trip', removeSavedTrip: 'Remove saved trip', removeSavedTripConfirm: 'Remove this saved trip?', days: 'Days', items: 'Items', wallet: 'Wallet', tripBudget: 'Trip budget', totalSpent: 'Total spent', budgetLeft: 'Budget left', currencyExchange: 'Currency Exchange', bills: 'Bills', billsRateNote: 'Credit card amounts apply your entered markup over the European Central Bank (ECB) reference rate.', addExpense: 'Add Expense',
+    sharedAllMembers: 'Shared / All members', billMemberLabel: 'Member', splitBillTitle: 'Split bill', splitBillHint: 'Choose the members sharing this expense.', splitModeLabel: 'Split method', splitModeEven: 'Split evenly', splitModeSpecific: 'Specific amounts', splitServiceCharge: 'Service charge', splitServiceChargeHint: 'Split evenly across selected members', splitServiceChargeAria: 'Service charge percentage', splitAmountPlaceholder: 'Amount', splitCancel: 'Cancel', splitApply: 'Apply split', splitMemberSuggestions: 'Bill member suggestions', splitClose: 'Close', splitMembersRequired: 'Add trip members before splitting a bill.', splitAmountsInvalid: 'Enter valid specific amounts and a service charge percentage.',
+    currentTripCannotRemove: 'The current trip cannot be removed.',
+    billEmptyTitle: 'No bills yet',
+    billEmptyDescription: 'Add your first expense to start tracking trip costs.',
+    billEmptyAction: 'Add first expense',
     multipleCities: 'Multiple cities', addCity: 'Add city', city: 'City', remove: 'Remove', editItem: 'Edit Item', saveItem: 'Save Item',
-    members: 'Trip members', addMember: 'Add', memberPlaceholder: 'e.g. Alex', shoppingHaul: 'Shopping Haul', shoppingHaulKicker: 'Shopping haul', shoppingHaulHint: 'Keep every shopping target in one place.', targetItems: 'Target items',
-    packingKicker: 'TRIP PREP', packingTitle: 'Packing list', packingHint: 'Build a checklist that fits your destination and trip.', packingDestination: 'Destination', packingDestinationPlaceholder: 'Where are you going?', packingPassportCountry: 'Passport country', packingVisaHint: '(for visa guidance)', packingPassportPlaceholder: 'e.g. Canada', packingAsk: 'Ask', packingRequestPlaceholder: 'Ask for a packing list, local essentials, weather gear…', packingGenerate: 'Ask Aitinerary for packing suggestions', packingChecklist: 'Your checklist', packingChecklistHint: 'Check items as you pack', packingAddLabel: 'Add an item to your packing list', packingAddPlaceholder: 'Add your own item…', packingAddButton: 'Add item', packingDisclaimer: 'Visa, entry, and electrical advice can change. Confirm requirements for your passport with official sources before you travel.', packingGuidanceDestinationChanged: 'Destination changed. Ask Aitinerary again to refresh these reminders.', packingTransitCardTitle: '{card} travel card', packingLocalTransit: 'Local transit card',
+    members: 'Trip members', collapseTripStats: 'Collapse trip statistics', expandTripStats: 'Expand trip statistics', addMember: 'Add', memberPlaceholder: 'e.g. Alex', tripInviteFriendsLabel: 'Invite a friend', tripInviteSend: 'Invite', tripInviteSelectFriend: 'Choose a friend to invite', tripInviteLoading: 'Loading friends…', tripInviteNoFriends: 'You have no friends to invite yet.', tripInviteAlreadyMember: '{name} is already in this trip.', tripInviteAlreadyPending: 'An invitation is already waiting for {name}.', tripInviteSent: 'Invitation sent to {name}.', tripInviteLoadError: 'Could not load friends. Try again.', tripInviteSendError: 'Could not send this invitation. Try again.', tripInviteSignIn: 'Sign in with Google to invite friends.', shoppingHaul: 'Shopping Haul', shoppingHaulKicker: 'Shopping haul', shoppingHaulHint: 'Keep every shopping target in one place.', targetItems: 'Target items',
+    cartTutorialTitle: 'Create a cart item', cartTutorialTripDates: 'This trip needs dates first. Tap Set trip dates to choose them.', cartTutorialTripDatePicker: 'Choose your trip start and end dates.', cartTutorialTripDatesRequired: 'Choose both a start and end date before continuing.', cartTutorialTripDateSave: 'Tap Save & Close to apply the trip dates.', cartTutorialActivityAdd: 'First, add a new item to your itinerary.', cartTutorialCategory: 'Choose Shopping for the activity category.', cartTutorialDate: 'Choose a date for the Shopping stop.', cartTutorialDateRequired: 'A date is required before this stop can be saved.', cartTutorialActivitySave: 'Save this Shopping stop to unlock the cart.', cartTutorialCartAdd: 'Tap Add item to start your first cart entry.', cartTutorialCartStop: 'Choose the Shopping stop for this item.', cartTutorialUrl: 'Optional: paste a product URL to import available details.', cartTutorialName: 'Enter the product name. If the URL fills it in, you can continue without typing.', cartTutorialNameRequired: 'Enter a product name, or provide a product URL that can fill it in.', cartTutorialCartSave: 'Tap Add item to save this product to your trip.', cartTutorialComplete: 'Your cart item has been added.', walletTutorialTitle: 'Add a trip expense', walletTutorialAdd: 'Tap Add Expense to record a trip cost.', walletTutorialName: 'Enter a short name for this expense.', walletTutorialAmount: 'Enter the amount you paid.', walletTutorialSave: 'Tap Add Expense to save this expense to your trip.', walletTutorialNameRequired: 'Enter an expense name before continuing.', walletTutorialAmountRequired: 'Enter a valid amount before continuing.', walletTutorialComplete: 'Your expense has been added to the Wallet.', walletTutorialTargetUnavailable: 'This Wallet tutorial step is unavailable right now. Exit and try again.', cartTutorialContinue: 'Continue', cartTutorialDone: 'Done', cartTutorialExit: 'Exit tutorial', cartTutorialTargetUnavailable: 'This tutorial step is unavailable right now. Exit and try again.',
+    packingKicker: 'TRIP PREP', packingTitle: 'Packing list', packingHint: 'Build a checklist that fits your destination and trip.', packingDestination: 'Destination', packingDestinationPlaceholder: 'Where are you going?', packingPassportCountry: 'Passport country', packingVisaHint: '(for visa guidance)', packingPassportPlaceholder: 'e.g. Canada', packingAsk: 'Ask', packingRequestPlaceholder: 'Ask for a packing list, local essentials, weather gear…', packingGenerate: 'Ask Aitinerary for packing suggestions (1 AI credit)', packingChecklist: 'Your checklist', packingChecklistHint: 'Check items as you pack', packingAddLabel: 'Add an item to your packing list', packingAddPlaceholder: 'Add your own item…', packingAddButton: 'Add item', packingDisclaimer: 'Visa, entry, and electrical advice can change. Confirm requirements for your passport with official sources before you travel.', packingGuidanceDestinationChanged: 'Destination changed. Ask Aitinerary again to refresh these reminders.', packingTransitCardTitle: '{card} travel card', packingLocalTransit: 'Local transit card',
+    packingProgressTitle: 'Pack for the trip',
     exportItinerary: 'Download trip', importItinerary: 'Load itinerary', newTrip: 'New trip', sharedTrip: 'Shared trip', shareTrip: 'Share trip',
     simulateTransit: 'Simulate', transitButtonSimulated: 'Simulated', transitSimulationTapHint: 'Tap Simulate to start', transitStopsLegend: 'Stops', transitStopsTimeline: 'Route progress', transitStopMapDetails: 'Stop {number} of {total}', unnamedTransitStop: 'Stop {number} · name unavailable',
   },
   zh: {
+    profileSetupStepLabel: '第 {step} 步，共 {total} 步',
+    profileSetupInterestsTitle: '旅行中，你最想體驗什麼？',
+    profileSetupInterestsDescription: '選擇一項或多項你喜愛的旅行體驗。',
+    profileSetupInterestsLegend: '旅行興趣',
+    profileSetupInterestsRequired: '請至少選擇一項旅行興趣以繼續。',
+    travelInterestCoffee: '咖啡',
+    signInWithApple: '繼續使用 Apple 登入',
+    flightBoardingTime: '登機時間',
+    flightDestinationCity: '目的地城市',
+    nativeAccountNote: '訪客行程只保留在此裝置。使用 Google 或 Apple 登入，即可跨裝置存取共享行程。',
+    nativeMapsSetup: '此 iOS 版本尚未設定地圖。請加入相容的 Maps API 金鑰並重新建置。',
+    travelInterestArchitecture: '建築',
+    travelInterestCoffeeBrewing: '手沖與煮咖啡',
+    travelInterestWine: '葡萄酒',
+    travelInterestDesserts: '甜點',
+    travelInterestLocalFood: '在地美食',
+    travelInterestNature: '自然風景',
+    travelInterestArt: '藝術與文化',
+    travelInterestShopping: '購物',
+    travelInterestPhotography: '攝影',
+    profileSetupStep2Title: '自訂你的旅人個人檔案',
+    profileSetupStep2Description: '使用個人檔案卡片上的鉛筆，自訂頭像與橫幅。',
+    profileSetupStep3Title: '你習慣如何規劃？',
+    profileSetupStep3Description: '選擇最符合你的規劃方式。',
+    profileSetupPlanningHabitLegend: '規劃方式',
+    profileSetupCustomizeHint: '在下方選擇頭像特徵、橫幅顏色與旅人性格。',
+    profileSetupCustomizeAria: '自訂旅人個人檔案',
+    profileSetupStep4Eyebrow: '接下來',
+    profileSetupStep4Title: '準備就緒',
+    profileSetupStep4Description: '旅人個人檔案已設定完成，現在開始規劃下一趟旅程吧。',
     currentRouteOption: '目前路線',
     subscription: '訂閱方案',
     freeTier: '免費方案',
+    freeTierTagline: '開始規劃你的旅程',
+    freeTripAllowance: '共 5 個行程',
+    freeTripAllowanceDetail: '建立或加入行程，合計最多 5 個',
+    proTier: 'Pro',
+    proTierTagline: '安排清單上的每一趟旅程',
+    proTripAllowance: '不限行程數量',
+    proTripAllowanceDetail: '依需要建立或加入任意數量的行程',
+    tierComparisonIntro: '選擇符合你旅遊規劃方式的方案。',
+    tierFeaturePlanning: '行程規劃工具',
+    tierFeatureCollaboration: '建立行程並加入共享行程',
+    tierFeatureAIUsage: 'Aitinerary：每月 10 點 AI 額度',
+    tierFeatureAllFree: '包含免費方案所有功能',
+    tierFeatureUnlimited: '行程數量不限',
+    tierFeatureFreeStorage: '每個帳戶 50 MB 儲存空間',
+    tierFeatureProStorage: '每個帳戶 250 MB 儲存空間',
+    tripPlanUsage: '已使用行程',
+    storageUsage: '已使用儲存空間',
+    storageUsageUnavailable: '無法載入',
+    subscriptionAIUsage: '本月已使用 AI 額度',
+    subscriptionAIUnlimited: '無限',
+    comingSoon: '即將推出',
+    proComingSoon: 'Pro 即將推出',
+    proActive: 'Pro 方案已啟用',
+    freeTripPlanLimitTitle: '已達免費方案上限',
+    freeTripPlanLimitReached: '目前的行程額度已用完。升級方案即可建立或加入更多行程。',
+    viewSubscriptionPlans: '查看訂閱方案',
     yourPlan: '你的方案',
-    freeTierDescription: '目前使用的方案',
+    freeTierDescription: '建立或加入行程，合計最多 5 個',
     currentPlan: '目前方案',
     exploreUpgrade: '查看升級方案',
     upgradeOptions: '升級方案',
-    upgradeNotAvailable: '付費方案尚未開放。你的免費方案仍會繼續使用。',
+    upgradeNotAvailable: '付費結帳尚未開放，目前由管理員手動授予 Pro 權限。',
+    localBackupPending: '瀏覽器儲存空間已滿，正在儲存至 Firebase；此裝置將不會保留本機備份。',
+    localBackupSaved: '已儲存至 Firebase。瀏覽器儲存空間已滿，因此此裝置沒有本機備份。',
+    localBackupUnavailable: '瀏覽器儲存空間已滿，且 Firebase 同步無法使用；變更尚未儲存。',
     backToPlan: '返回方案',
     previousFont: '上一個字體',
     nextFont: '下一個字體',
@@ -882,13 +1662,16 @@ const TRANSLATIONS = {
     removeTripTitle: '要移除此行程嗎？',
     removeTripOwnedMessage: '確定要移除「{name}」嗎？此操作會永久刪除行程，並撤銷所有人的存取權。',
     removeTripSharedMessage: '確定要將「{name}」從清單移除嗎？你將離開此共享行程。',
-    slideToDeleteTrip: '滑動以刪除',
-    slideToLeaveTrip: '滑動以離開',
+    holdToDeleteTrip: '按住以刪除',
+    holdToLeaveTrip: '按住以離開',
+    keepHolding: '請持續按住…',
+    holdToConfirmHint: '請按住 {seconds} 秒。',
     cancel: '取消',
     newTripSuccessTitle: '建立成功',
     newTripSuccessMessage: '你的新行程已準備就緒。',
     done: '完成',
     scanReceipt: '掃描收據',
+    receiptScanCreditNotice: '掃描收據會使用 1 點 AI 額度。',
     scanningReceipt: '正在讀取收據…',
     receiptLabel: '收據 #001',
     receiptScanIdle: '準備掃描',
@@ -899,10 +1682,47 @@ const TRANSLATIONS = {
     receiptImageInvalid: '請選擇收據圖片。',
     receiptImageTooLarge: '收據圖片過大，請選擇 20 MB 以下的照片。',
     tripRemoveError: '目前無法移除此行程，請再試一次。',
-    tripDetails: '行程詳情', tripName: '行程名稱', destination: '目的地', theme: '主題', settings: '設定', language: '語言', targetCurrency: '目標貨幣',
-    travelerProfile: '旅人個人檔案', travelerProfileHint: '設計你的頭像，並選擇最符合你的旅人性格。', travelerPersonality: '旅人性格', yourName: '你的姓名', saveProfile: '儲存個人檔案', selectFont: '選擇字體', conflictResolutionAssistance: '行程衝突支援',
+    tripDetails: '行程詳情', tripName: '行程名稱', destination: '目的地', theme: '主題', settings: '設定', language: '語言', targetCurrency: '目標貨幣', fontFamily: '字體',
+    travelerProfile: '旅人個人檔案', travelerProfileHint: '設計你的頭像，並選擇最符合你的旅人性格。', profileStats: '個人檔案統計', likes: '喜歡', plans: '行程', friends: '朋友', profileCoverColors: '橫幅顏色', profileCoverPalette: '個人檔案橫幅配色', profileCoverChooseGradient: '選擇橫幅漸層', profilePaletteLagoon: '湖綠色', profilePaletteCitrus: '柑橘綠', profilePaletteCoast: '海岸藍', profilePaletteDusk: '暖暮色', profilePaletteEmber: '琥珀橘', profilePaletteOrchid: '蘭花紫', profilePaletteAurora: '極光藍綠', profilePaletteMidnight: '午夜藍', profileCoverSaved: '橫幅顏色已儲存', profileCoverSaveError: '無法同步橫幅顏色至你的帳戶。', profileSyncError: '無法同步個人檔案至你的帳戶；此裝置上的資料仍可使用。', profileLoadError: '無法從 Firebase 讀取已儲存的個人檔案，請稍後再試。', travelerPersonality: '旅人性格', yourName: '你的姓名', saveProfile: '儲存個人檔案', selectFont: '選擇字體', conflictResolutionAssistance: '行程衝突支援',
+    countries: '國家', stamps: '郵票', travelerPassportTitle: '護照', travelerPassportDescription: '完成旅程後，可收集造訪國家與成就郵票。', travelerPassportEmptyTitle: '等待你的第一枚郵票', travelerPassportEmptyHint: '完成一趟旅程，解鎖你的第一枚成就郵票。', travelerPassportClose: '關閉', travelerPassportOpen: '打開護照', travelerPassportOpenHint: '點擊打開你的護照', travelerPassportDropHint: '拖曳郵票可移動，拖回收藏即可移除。', travelerPassportPageOne: '第 1 頁', travelerPassportPageTwo: '第 2 頁', travelerPassportPageDrop: '將郵票放在這裡', travelerPassportCloseBook: '收起護照', travelerPassportStampSelected: '已選取「{stamp}」。選擇護照頁面即可放置。', travelerPassportStampPlaced: '已放置郵票。拖曳即可移動或放回收藏。', travelerCountryVisitedYear: '{year} 年造訪', travelerCountryStampAria: '{country}，於 {year} 年造訪', travelerPassportAchievementStampAria: '{achievement}成就郵票。{description}',
+    passportAchievementFirstTrip: '首趟旅程', passportAchievementFirstTripDescription: '完成第一趟旅程，還規劃了三個行程點。下一站呢？', passportAchievementFirstTripBadge: '初次|旅行',
+    passportAchievementTripGoblin: '旅行小怪獸', passportAchievementTripGoblinDescription: '完成五趟旅程，連行李箱都認得你。', passportAchievementTripGoblinBadge: '旅行|怪獸',
+    passportAchievementBorderHopper: '跨國跳跳', passportAchievementBorderHopperDescription: '走訪五個國家，護照也忙起來了。', passportAchievementBorderHopperBadge: '跨國|跳跳',
+    passportAchievementCityPinball: '城市彈珠台', passportAchievementCityPinballDescription: '一趟穿梭五座城市，方向感真厲害。', passportAchievementCityPinballBadge: '城市|彈珠',
+    passportAchievementSnackScout: '點心偵察員', passportAchievementSnackScoutDescription: '一趟旅程安排五個用餐點，味蕾也有護照。', passportAchievementSnackScoutBadge: '點心|偵察',
+    passportAchievementNightOwl: '夜貓旅人', passportAchievementNightOwlDescription: '晚上十一點後還有行程，這座城市不打烊。', passportAchievementNightOwlBadge: '夜貓|出沒',
+    passportAchievementItineraryTetris: '行程方塊王', passportAchievementItineraryTetrisDescription: '一趟排進十五個行程，時間管理太神啦。', passportAchievementItineraryTetrisBadge: '行程|滿檔',
+    tripMemberPassportTitle: '{name}的護照', tripMemberPassportDescription: '從已完成行程收集的國家印章。', tripMemberPassportEmpty: '目前沒有護照印章。', tripMemberPassportPageEmpty: '此頁尚無印章。',
+    travelerPassportStampRemoved: '郵票已放回收藏。', travelerPassportPlacedSelected: '已選取「{stamp}」。選擇頁面即可移動，拖回收藏或按 Delete 鍵即可移除。',
     startDate: '開始日期', endDate: '結束日期', tripDates: '行程日期', tripDateRangePlaceholder: '選擇開始與結束日期', saveClose: '儲存並關閉', today: '今天',
+    itineraryDayWrapTitle: '今天的行程就到這裡', itineraryDayWrapMessage: '已完成 {count} 個行程，今天沒有剩下的安排', itineraryDayWrapMessageSingular: '已完成 {count} 個行程，今天沒有剩下的安排',
+    itineraryTripStampUnlockedTitle: '已解鎖目的地郵票！', itineraryTripStampUnlockedMessage: '可在你的護照收藏中查看。',
+    itineraryTripStampsUnlockedTitle: '已解鎖目的地郵票！', itineraryTripStampsUnlockedMessage: '可在你的護照收藏中查看。',
+    itineraryPlanDoneTitle: '已勾選行程', itineraryPlanDoneMessage: '已完成 {count} 個行程，還剩 {remaining} 個', itineraryPlanDoneMessageSingular: '已完成 {count} 個行程，還剩 {remaining} 個',
+    tripCountdownLabel: '距離出發', tripCountdownTodayLabel: '今天出發', tripCountdownStartedLabel: '行程已開始',
+    tripCountdownAria: '行程將於 {date} 開始，倒數 {count} 天。點擊撕下今天的日曆頁。',
+    tripCountdownTornAria: '行程將於 {date} 開始，倒數 {count} 天。今天的日曆頁已撕下，請明天再試。',
+    tripCountdownTodayAria: '行程將於今天（{date}）開始。',
+    tripCountdownZeroAria: '倒數已歸零，行程將於 {date} 開始。',
+    tripCountdownStartedAria: '行程已經開始。',
+    tripCountdownAlreadyTorn: '今天的日曆頁已撕下，請明天再試。',
+    tripCountdownTearComplete: '今天的日曆頁已撕下。',
+    tripCountdownStorageError: '無法儲存撕下的日曆頁，倒數未變更。',
+    tripProgressOpen: '查看行程規劃進度', tripProgressCalendarLabel: '行程日期與郵票獎勵', tripProgressCurrentStage: '目前階段',
+    tripProgressChooseDestination: '選擇目的地', tripProgressSetDates: '設定行程日期', tripProgressAddFirstStop: '新增第一個行程項目',
+    tripProgressPlanRemaining: '規劃剩餘日期', tripProgressComplete: '行程規劃完成',
+    tripProgressDayCount: '已規劃 {planned} / {total} 天，還有 {remaining} 天待規劃', tripProgressDatesNeeded: '設定行程日期以開始追蹤',
+    tripProgressStampLocked: '勾選所有行程項目，即可解鎖「{country}」郵票。',
+    tripProgressStampUnlocked: '已解鎖「{country}」郵票，可在護照中查看。',
+    tripProgressStampsLocked: '勾選所有行程項目，即可解鎖目的地郵票。',
+    tripProgressStampsRemaining: '完成所有行程項目，即可解鎖剩餘郵票。',
+    tripProgressStampsUnlocked: '已解鎖目的地郵票，可在護照中查看。',
+    tripProgressStampLockedUnknown: '勾選所有行程項目，即可完成這趟旅程。',
+    tripProgressStampUnlockedUnknown: '所有行程項目都已勾選，旅程完成！',
+    tripProgressStampPreview: '預覽「{country}」護照郵票',
+    travelerCountryStampPreviewLocked: '「{country}」郵票預覽。完成所有行程項目即可解鎖。',
     addItem: '新增項目', aiPlan: 'Aitinerary', clearDay: '清除當天', tripMap: '地圖', route: '路線', suggestedRoute: '建議路線 · Google 地圖', suggestedRouteCard: '建議路線', bestTravelMode: '最佳交通方式', spotA: '地點 A', spotB: '地點 B', saveRoute: '儲存路線', savedRoutes: '已儲存路線',
+    mapPlaceSearch: '搜尋地點', mapPlaceSearchPlaceholder: '輸入地點名稱', mapPlaceSearchResults: '地點搜尋結果', mapPlaceSearchClose: '關閉搜尋', mapPlacePreviewClose: '關閉地點預覽', mapPlaceSearchSearching: '正在搜尋地點…', mapPlaceSearchNoResults: '找不到地點，請嘗試其他搜尋內容。', mapPlaceSearchUnavailable: '無法搜尋地點，請檢查地圖連線後再試。',
     addItem: '新增項目', aiPlan: 'Aitinerary', clearDay: '清除當天', tripMap: '地圖', route: '路線', suggestedRoute: '建議路線 · Google 地圖', suggestedRouteCard: '建議路線', bestTravelMode: '最佳交通方式', spotA: '地點 A', spotB: '地點 B', saveRoute: '儲存路線', savedRoutes: '已儲存路線', routePlanning: '目前可用的大眾運輸路線（非行程日期）',
     travelMode: '交通方式', driving: '開車', automobile: '汽車', walking: '步行', bicycling: '自行車', transit: '大眾運輸', publicTransportation: '大眾運輸', mapPlatform: '地圖平台', routeDirections: '路線詳情', followRouteOnMap: '請依照地圖上的建議路線行駛',
     publicTransportRoute: '大眾運輸路線', suggestedTransitRoute: '建議大眾運輸路線', rideCount: '{count} 段車程', rideCountSingular: '{count} 段車程', transferCount: '{count} 次轉乘', transferCountSingular: '{count} 次轉乘', scheduledNotLive: '班次時間 · 非即時到站', liveArrivalFeed: '即時到站資訊', totalTime: '總時間', fareUnavailable: '未提供',
@@ -913,17 +1733,112 @@ const TRANSLATIONS = {
     distance: '距離', eta: '預計時間', fare: '車資', bus: '公車', subway: '地鐵', train: '火車', tram: '路面電車', lightRail: '輕軌', ferry: '渡輪', cableCar: '纜車',
     platform: '月台', stationEntrance: '車站入口', stationExit: '車站出口', nearestCar: '建議車廂位置', detailsNotProvided: '路線服務未提供此資訊，請依照車站指示。', resetMapNorth: '將地圖恢復朝北',
     hideSpotSelectors: '隱藏路線地點', showSpotSelectors: '顯示路線地點',
+    destinations: '目的地',
     itinerary: '行程', compactItinerary: '收合行程', expandItinerary: '展開行程', profile: '個人檔案', cart: '購物車', packingTab: '旅程準備', tripProfile: '行程檔案', editTrip: '編輯行程', tripFiles: '行程檔案', tripFilesHint: '載入另一個已儲存的行程以取代目前行程。', loadAnotherTrip: '載入其他行程', trips: '行程', currentTrip: '目前行程', removeSavedTrip: '移除已儲存行程', removeSavedTripConfirm: '要移除這個已儲存的行程嗎？', days: '天', items: '項目', wallet: '錢包', tripBudget: '旅程預算', totalSpent: '已支出', budgetLeft: '剩餘預算', currencyExchange: '貨幣兌換', bills: '帳單', billsRateNote: '信用卡金額會在歐洲央行（ECB）參考匯率上，加計你輸入的加成％。', addExpense: '新增支出',
+    sharedAllMembers: '共同 / 所有人', billMemberLabel: '成員', splitBillTitle: '分攤帳單', splitBillHint: '選擇要共同分攤這筆支出的成員。', splitModeLabel: '分攤方式', splitModeEven: '平均分攤', splitModeSpecific: '指定金額', splitServiceCharge: '服務費', splitServiceChargeHint: '由所選成員平均分攤', splitServiceChargeAria: '服務費百分比', splitAmountPlaceholder: '金額', splitCancel: '取消', splitApply: '套用分攤', splitMemberSuggestions: '帳單成員建議清單', splitClose: '關閉', splitMembersRequired: '請先新增同行成員，再分攤帳單。', splitAmountsInvalid: '請輸入有效的指定金額與服務費百分比。',
+    currentTripCannotRemove: '目前行程無法移除。',
+    billEmptyTitle: '尚無帳單',
+    billEmptyDescription: '新增第一筆支出，開始記錄旅程花費。',
+    billEmptyAction: '新增第一筆支出',
     multipleCities: '多城市行程', addCity: '新增城市', city: '城市', remove: '移除', editItem: '編輯項目', saveItem: '儲存項目',
-    members: '同行成員', addMember: '新增', memberPlaceholder: '例如：小明', shoppingHaul: '購物清單', shoppingHaulKicker: '購物整理', shoppingHaulHint: '把所有想買的商品集中在這裡。', targetItems: '目標商品',
-    packingKicker: '出發準備', packingTitle: '行李清單', packingHint: '依照目的地和旅程建立專屬清單。', packingDestination: '目的地', packingDestinationPlaceholder: '你要去哪裡？', packingPassportCountry: '護照簽發國家／地區', packingVisaHint: '（提供簽證參考）', packingPassportPlaceholder: '例如：加拿大', packingAsk: '詢問', packingRequestPlaceholder: '詢問行李清單、當地必需品或天氣裝備…', packingGenerate: '詢問 Aitinerary 行李建議', packingChecklist: '你的清單', packingChecklistHint: '打包時勾選已完成項目', packingAddLabel: '新增行李清單項目', packingAddPlaceholder: '新增自訂項目…', packingAddButton: '新增項目', packingDisclaimer: '簽證、入境和電器資訊可能變動。出發前請向官方來源確認符合護照身分的最新規定。', packingGuidanceDestinationChanged: '目的地已變更。請重新詢問 Aitinerary 以更新提醒。', packingTransitCardTitle: '{card} 交通卡', packingLocalTransit: '當地交通卡',
+    members: '同行成員', collapseTripStats: '收合行程統計', expandTripStats: '展開行程統計', addMember: '新增', memberPlaceholder: '例如：小明', tripInviteFriendsLabel: '邀請朋友', tripInviteSend: '邀請', tripInviteSelectFriend: '選擇要邀請的朋友', tripInviteLoading: '正在載入朋友…', tripInviteNoFriends: '目前沒有可邀請的朋友。', tripInviteAlreadyMember: '{name} 已是此行程成員。', tripInviteAlreadyPending: '已向 {name} 發出邀請，正在等待回覆。', tripInviteSent: '已向 {name} 發出行程邀請。', tripInviteLoadError: '無法載入朋友清單，請再試一次。', tripInviteSendError: '無法送出行程邀請，請再試一次。', tripInviteSignIn: '請使用 Google 登入以邀請朋友。', shoppingHaul: '購物清單', shoppingHaulKicker: '購物整理', shoppingHaulHint: '把所有想買的商品集中在這裡。', targetItems: '目標商品',
+    cartTutorialTitle: '建立購物清單項目', cartTutorialTripDates: '此行程需要先設定日期。點選「設定行程日期」開始選擇。', cartTutorialTripDatePicker: '選擇行程的開始與結束日期。', cartTutorialTripDatesRequired: '請先選擇開始與結束日期。', cartTutorialTripDateSave: '點選「儲存並關閉」套用行程日期。', cartTutorialActivityAdd: '首先，在行程中新增一個項目。', cartTutorialCategory: '將活動類別選為「購物」。', cartTutorialDate: '選擇購物活動的日期。', cartTutorialDateRequired: '儲存此活動前需要先選擇日期。', cartTutorialActivitySave: '儲存此購物活動以啟用購物清單。', cartTutorialCartAdd: '點選「新增項目」開始建立購物清單項目。', cartTutorialCartStop: '選擇此商品所屬的購物活動。', cartTutorialUrl: '選填：貼上商品網址以匯入可取得的資料。', cartTutorialName: '輸入商品名稱。若網址已自動填入名稱，可直接繼續。', cartTutorialNameRequired: '請輸入商品名稱，或提供可自動填入名稱的商品網址。', cartTutorialCartSave: '點選「新增項目」將商品儲存至行程。', cartTutorialComplete: '商品已加入購物清單。', walletTutorialTitle: '新增旅程支出', walletTutorialAdd: '點選「新增支出」記錄旅程花費。', walletTutorialName: '輸入簡短的支出名稱。', walletTutorialAmount: '輸入支出金額。', walletTutorialSave: '點選「新增支出」將費用儲存至旅程。', walletTutorialNameRequired: '請先輸入支出名稱。', walletTutorialAmountRequired: '請輸入有效的金額。', walletTutorialComplete: '支出已新增至錢包。', walletTutorialTargetUnavailable: '目前無法使用錢包教學步驟，請結束後再試一次。', cartTutorialContinue: '繼續', cartTutorialDone: '完成', cartTutorialExit: '結束教學', cartTutorialTargetUnavailable: '目前無法使用此教學步驟，請結束後再試一次。',
+    packingKicker: '出發準備', packingTitle: '行李清單', packingHint: '依照目的地和旅程建立專屬清單。', packingDestination: '目的地', packingDestinationPlaceholder: '你要去哪裡？', packingPassportCountry: '護照簽發國家／地區', packingVisaHint: '（提供簽證參考）', packingPassportPlaceholder: '例如：加拿大', packingAsk: '詢問', packingRequestPlaceholder: '詢問行李清單、當地必需品或天氣裝備…', packingGenerate: '詢問 Aitinerary 行李建議（消耗 1 點 AI 額度）', packingChecklist: '你的清單', packingChecklistHint: '打包時勾選已完成項目', packingAddLabel: '新增行李清單項目', packingAddPlaceholder: '新增自訂項目…', packingAddButton: '新增項目', packingDisclaimer: '簽證、入境和電器資訊可能變動。出發前請向官方來源確認符合護照身分的最新規定。', packingGuidanceDestinationChanged: '目的地已變更。請重新詢問 Aitinerary 以更新提醒。', packingTransitCardTitle: '{card} 交通卡', packingLocalTransit: '當地交通卡',
+    packingProgressTitle: '為旅程打包',
     exportItinerary: '下載行程', importItinerary: '載入行程', newTrip: '新行程', sharedTrip: '共享行程', shareTrip: '分享行程',
     simulateTransit: '開始模擬', transitButtonSimulated: '模擬中', transitSimulationTapHint: '點擊「開始模擬」以開始', transitStopsLegend: '沿途車站', transitStopsTimeline: '路線進度', transitStopMapDetails: '第 {number} 站，共 {total} 站', unnamedTransitStop: '第 {number} 站 · 未提供名稱',
   },
 };
 
+const TUTORIAL_STEP_TRANSLATIONS = {
+  en: {
+    cartTutorialCategoryRequired: 'Choose Shopping before continuing.',
+    walletTutorialCategory: 'Choose the category that best describes this expense.',
+    walletTutorialCategoryRequired: 'Choose an expense category before continuing.',
+    mapTutorialTitle: 'Explore the Map',
+    mapTutorialOverview: 'The map shows itinerary stops that have a location.',
+    mapTutorialOrigin: 'Choose a starting place for a route. You can continue without selecting one.',
+    mapTutorialDestination: 'Choose a destination to preview routes between places.',
+    mapTutorialDriving: 'After choosing Spot A and Spot B, select Driving to preview a road route. Tap it to try, or continue without choosing locations.',
+    mapTutorialTransit: 'Select Public transportation to view transit options when supported. Tap it to try, or continue without choosing locations.',
+    mapTutorialDatePills: 'These date pills filter the map to one trip day. Choose a pill to switch days; use the arrow to collapse them and make more room for the map.',
+    mapTutorialRouteDetails: 'Route details appear in this panel after you choose two places. Expand it to explore the directions.',
+    mapTutorialSave: 'Save a suggested route with your trip when one is available. You can continue without saving.',
+    mapTutorialComplete: 'You have explored map locations, route planning, travel modes, and date pills.',
+    mapTutorialTargetUnavailable: 'This Map tutorial step is unavailable right now. Exit and try again.',
+    itineraryTutorialTitle: 'Plan your itinerary',
+    itineraryTutorialOverview: 'Your trip days appear here. Select a day to view its schedule.',
+    itineraryTutorialSchedule: 'Your places and activities appear here in time order. Empty days show where to begin.',
+    itineraryTutorialScheduleNoDates: 'Set trip dates to create day cards before adding itinerary items. You can do that later.',
+    itineraryTutorialAdd: 'Add a place, activity, or stay to your trip. Continue opens the form; no details are required.',
+    itineraryTutorialDate: 'Choose which trip day this item belongs to. You can continue without selecting a date.',
+    itineraryTutorialName: 'Name the place or activity so it is easy to recognize. You can continue without typing.',
+    itineraryTutorialLocation: 'Type at least two characters of a place name or address in Location, then pause for Google Places matches.',
+    itineraryTutorialPlaceSuggestions: 'Matching Google Places appear in the suggestions list near this field. Select a match to fill in its address and place details. You can continue without searching.',
+    itineraryTutorialCategory: 'Choose a category to organize this stop. You can continue without choosing one.',
+    itineraryTutorialSave: 'Save the item when you are ready. Use Continue to close the form without saving.',
+    itineraryTutorialComplete: 'You have explored trip days, the schedule, and how to add an item.',
+    itineraryTutorialTargetUnavailable: 'This Itinerary tutorial step is unavailable right now. Exit and try again.',
+    profileTutorialTitle: 'Set up your profile',
+    profileTutorialOverview: 'Your traveler profile shows your name, avatar, and traveler personality.',
+    profileTutorialEdit: 'Use the pencil on your avatar to customize your avatar, cover, and personality. You can continue without changing anything.',
+    profileTutorialTrip: 'Your current trip name, destination, and dates appear here. The QR code beside it lets others join.',
+    profileTutorialTrips: 'Switch between saved trips here, or start a new trip or load one from a file.',
+    profileTutorialSettings: 'Choose your language, target currency, font, and conflict-support preference here.',
+    profileTutorialComplete: 'You have explored your profile, trip management, and preferences.',
+    profileTutorialTargetUnavailable: 'This Profile tutorial step is unavailable right now. Exit and try again.',
+  },
+  zh: {
+    cartTutorialCategoryRequired: '請先選擇「購物」類別，再繼續。',
+    walletTutorialCategory: '選擇最符合這筆支出的類別。',
+    walletTutorialCategoryRequired: '請先選擇支出類別，再繼續。',
+    mapTutorialTitle: '探索地圖',
+    mapTutorialOverview: '地圖會顯示行程中已設定地點的項目。',
+    mapTutorialOrigin: '選擇路線起點；現在不需要選取即可繼續。',
+    mapTutorialDestination: '選擇目的地以預覽地點之間的路線。',
+    mapTutorialDriving: '選好地點 A 和地點 B 後，選擇「開車」即可預覽行車路線。可點選試用，或不選地點直接繼續。',
+    mapTutorialTransit: '選擇「大眾運輸」查看支援的交通路線。可點選試用，或不選地點直接繼續。',
+    mapTutorialDatePills: '這些日期按鈕可篩選地圖，只顯示指定日期的行程。選擇日期即可切換；點擊箭頭收合按鈕，為地圖騰出更多空間。',
+    mapTutorialRouteDetails: '選擇兩個地點後，路線詳細資訊會顯示在此面板。展開即可查看路線。',
+    mapTutorialSave: '有建議路線時，可將路線儲存到行程；現在可直接繼續，不必儲存。',
+    mapTutorialComplete: '你已了解地圖地點、路線規劃、交通方式和日期按鈕。',
+    mapTutorialTargetUnavailable: '目前無法使用此地圖教學步驟，請結束後再試一次。',
+    itineraryTutorialTitle: '規劃行程',
+    itineraryTutorialOverview: '你的行程日期會顯示在這裡。選擇日期即可查看當天安排。',
+    itineraryTutorialSchedule: '地點和活動會依時間顯示在這裡；空白日期會提示你從哪裡開始。',
+    itineraryTutorialScheduleNoDates: '設定行程日期後即可建立日期卡片並新增項目。稍後再設定也可以。',
+    itineraryTutorialAdd: '新增地點、活動或住宿。繼續會開啟表單；不必填寫任何資料。',
+    itineraryTutorialDate: '選擇此項目所屬的行程日期。現在不選日期也可以繼續。',
+    itineraryTutorialName: '輸入地點或活動名稱方便辨識。現在不輸入也可以繼續。',
+    itineraryTutorialLocation: '在「地點」欄輸入至少兩個字的地點名稱或地址，稍候 Google 地點服務搜尋結果。',
+    itineraryTutorialPlaceSuggestions: '符合的 Google 地點會顯示在此欄附近的建議清單中。選擇正確地點即可填入地址和地點資料；不搜尋也可以繼續。',
+    itineraryTutorialCategory: '選擇類別整理此行程項目。現在不選類別也可以繼續。',
+    itineraryTutorialSave: '準備好後再儲存項目。按「繼續」會關閉表單而不儲存。',
+    itineraryTutorialComplete: '你已了解行程日期、每日安排和新增項目的方式。',
+    itineraryTutorialTargetUnavailable: '目前無法使用此行程教學步驟，請結束後再試一次。',
+    profileTutorialTitle: '設定個人檔案',
+    profileTutorialOverview: '你的旅人檔案會顯示名稱、頭像和旅人個性。',
+    profileTutorialEdit: '點擊頭像上的鉛筆即可自訂頭像、封面和旅人個性。你也可以不作修改直接繼續。',
+    profileTutorialTrip: '目前旅程的名稱、目的地和日期會顯示在這裡。旁邊的 QR 碼可供同行者加入。',
+    profileTutorialTrips: '在這裡切換已儲存的旅程，也可以建立新旅程或從檔案載入旅程。',
+    profileTutorialSettings: '你可以在這裡選擇語言、目標貨幣、字型和行程衝突支援偏好。',
+    profileTutorialComplete: '你已了解個人檔案、旅程管理和偏好設定。',
+    profileTutorialTargetUnavailable: '目前無法使用此個人檔案教學步驟，請結束後再試一次。',
+  },
+};
+
 function t(key) {
-  return TRANSLATIONS[state.language || 'en'][key] || TRANSLATIONS.en[key] || key;
+  if (key === 'itineraryPackingBoardHeading') return state.language === 'zh' ? '行李整理板' : 'Packing board';
+  if (key === 'packingBoardGenerate') return state.language === 'zh' ? 'AI 產生清單 · 1 點額度' : 'Generate with AI · 1 credit';
+  if (key === 'packingBoardThinking') return state.language === 'zh' ? 'Aitinerary 正在思考…' : 'Thinking…';
+  if (key === 'packingBoardGenerateMissingDestination') return state.language === 'zh'
+    ? '請先設定行程目的地，再產生打包建議。'
+    : 'Set a trip destination before generating packing suggestions.';
+  return TRANSLATIONS[state.language || 'en'][key]
+    || TUTORIAL_STEP_TRANSLATIONS[state.language || 'en'][key]
+    || TRANSLATIONS.en[key]
+    || TUTORIAL_STEP_TRANSLATIONS.en[key]
+    || key;
 }
 
 const STATIC_COPY_TRANSLATIONS = {
@@ -972,6 +1887,7 @@ const STATIC_COPY_TRANSLATIONS = {
   'Private': '私人',
   'Trip privacy': '行程隱私設定',
   'New members need this PIN to join.': '新成員必須輸入此 PIN 碼才能加入。',
+  'Each trip has its own PIN. New members need it to join.': '每個行程都有自己的 PIN 碼。新成員必須輸入才能加入。',
   '4-digit PIN': '4 位數 PIN 碼',
   'Show PIN': '顯示 PIN 碼',
   'Hide PIN': '隱藏 PIN 碼',
@@ -1028,10 +1944,6 @@ const STATIC_COPY_TRANSLATIONS = {
   'Your travel companions will see this name.': '同行旅伴會看到這個名字。',
   'Design your avatar': '設計你的頭像',
   'Choose an avatar, then tap the pencil to make it yours.': '選擇一個頭像，再點按鉛筆圖示進行自訂。',
-  'How do you plan?': '你習慣如何規劃？',
-  'Tell us how you usually keep track of things.': '告訴我們你平時如何記錄待辦事項。',
-  'How do you usually plan and manage tasks?': '你通常如何規劃及管理任務？',
-  'Choose the one that feels most like you.': '選擇最符合你的選項。',
   'I write things on paper or in a digital note': '我會寫在紙上或數位筆記裡',
   'I use a task management app': '我會使用任務管理應用程式',
   'I create events in my digital calendar': '我會在數位行事曆建立事項',
@@ -1052,7 +1964,7 @@ const STATIC_COPY_TRANSLATIONS = {
   'Remove item': '移除項目',
   'Trip details and usage': '行程詳情與使用量',
   'Checking usage…': '正在確認使用量…',
-  'Usage resets daily at 00:00 UTC.': '使用量每日於 UTC 00:00 重設。',
+  'Credits renew on the 1st of each month at 00:00 UTC.': 'AI 額度於每月 1 日 UTC 00:00 更新。',
   'Checking…': '正在確認…',
   'Checking access…': '正在確認存取權…',
   'What should Aitinerary do?': '希望 Aitinerary 為你做什麼？',
@@ -1143,6 +2055,8 @@ const STATIC_COPY_TRANSLATIONS = {
   'Meal': '餐飲',
   'Transport': '交通',
   'Shopping': '購物',
+  'Coffee': '咖啡',
+  'Matcha': '抹茶',
   'Other bills': '其他帳單',
   'Currency, payer, and bill sharing': '貨幣、付款人與帳單分攤',
   'Payment settled': '款項已結清',
@@ -1162,9 +2076,11 @@ const STATIC_COPY_TRANSLATIONS = {
   'Sign out': '登出',
   'General': '一般',
   'Help Desk': '支援中心',
+  'MYTINERARY GUIDE': 'MYTINERARY 使用指南',
+  'Shopping cart': '購物車',
   'Sign in': '登入',
   'Upgrade Pro!': '升級至 Pro！',
-  'Plan more with better organization': '更有條理地規劃更多行程',
+  'Compare Free and Pro plan limits': '比較 Free 與 Pro 方案限制',
   'Upgrade': '升級',
   'Learn more': '了解更多',
   'Welcome back,': '歡迎回來，',
@@ -1174,8 +2090,11 @@ const STATIC_COPY_TRANSLATIONS = {
   'Trip Map': '行程地圖',
   'Explore places and routes': '探索地點與路線',
   'Track trip spending': '追蹤旅程支出',
+  'Track trip expenses': '追蹤旅程支出',
   'Manage trip shopping': '管理旅程購物清單',
+  'Manage shopping list': '管理購物清單',
   'Profile & settings': '個人檔案與設定',
+  'Set up your profile and preferences': '設定個人檔案與偏好設定',
   'Manage trips and preferences': '管理行程與偏好設定',
   'Ask for plans, ideas, or route help': '詢問行程規劃、靈感或路線協助',
   'Account': '帳戶',
@@ -1275,7 +2194,6 @@ const STATIC_COPY_TRANSLATIONS = {
   'Edit': '編輯',
   'Your avatar': '你的頭像',
   'Starter faces': '預設頭像',
-  'Click me!': '點擊我！',
   'Back to login': '返回登入',
   "Let's start": '開始規劃',
   "You're all set!": '全部準備就緒！',
@@ -1373,7 +2291,8 @@ function applyUnmarkedCopyTranslations(root = document.body) {
   const language = state.language || 'en';
   const localizeText = (node) => {
     const parent = node.parentElement;
-    if (!parent || parent.closest('[data-i18n],script,style,textarea,input,select,[contenteditable="true"],#topBarTripName,#profileTripName,#profileTripNameFallback,#profileDestination,#profileRouteOriginName,#itineraryBannerDestination,#todayLocation,#memberList,#cityPeriods,#tripMemberAvatars,#expenseList,#memberOwesSummary,#profileTripLibrary,#shoppingItemList,#aiSearchHistoryList,#aiRoutePreviewList,#routePlanningList,#connectedStopsList,.item-title,.activity-location,.category-tag,.map-spot-activity,.map-spot-time,.shopping-haul-group-heading,.shopping-haul-item-copy,.packing-item-copy,.packing-item-category,.packing-guidance-card,.member-chip,.profile-trip-library-list,.shopping-item-list,.expense-list,.ai-search-history-list,.ai-route-preview-list,.place-suggestions,.spot-place-suggestions,.route-planning-list,.connected-stops-list')) return;
+    if (parent?.closest('.shopping-cart-copy')) return;
+    if (!parent || parent.closest('[data-i18n],script,style,textarea,input,select,[contenteditable="true"],#topBarTripName,#profileTripName,#profileTripNameFallback,#profileDestination,#profileRouteOriginName,#itineraryBannerDestination,#todayLocation,#memberList,#cityPeriods,#tripMemberAvatars,#expenseList,#memberOwesSummary,#profileTripLibrary,#shoppingItemList,#aiSearchHistoryList,#aiRoutePreviewList,#routePlanningList,#connectedStopsList,#tripMemberPassportTitle,#tripMemberProfileCountries,.traveler-country-stamp-item,.traveler-country-stamp-art,.item-title,.activity-location,.category-tag,.map-spot-activity,.map-spot-time,.shopping-haul-group-heading,.shopping-haul-item-copy,.packing-item-copy,.packing-item-category,.packing-guidance-card,.member-chip,.profile-trip-library-list,.shopping-item-list,.expense-list,.ai-search-history-list,.ai-route-preview-list,.place-suggestions,.spot-place-suggestions,.route-planning-list,.connected-stops-list,.trip-progress-card')) return;
     let source = localizedTextSources.get(node);
     if (!source || (node.nodeValue !== source.applied && node.nodeValue !== source.value)) {
       source = { value: node.nodeValue, applied: node.nodeValue };
@@ -1613,9 +2532,13 @@ function applyTranslations() {
   document.querySelectorAll('[data-i18n-title]').forEach((element) => {
     element.title = t(element.dataset.i18nTitle);
   });
+  document.querySelectorAll('[data-i18n-label]').forEach((element) => {
+    element.setAttribute('aria-label', t(element.dataset.i18nLabel));
+  });
   document.querySelectorAll('[data-i18n-aria-label]').forEach((element) => {
     element.setAttribute('aria-label', t(element.dataset.i18nAriaLabel));
   });
+  if (travelerCountriesDialog?.open) renderTravelerCountriesSheet();
   document.querySelectorAll('option[data-copy-source]').forEach((option) => {
     const source = option.dataset.copySource;
     option.textContent = language === 'zh' ? COPY_TRANSLATIONS[source] || source : source;
@@ -1628,6 +2551,7 @@ function applyTranslations() {
   mobileSettingsTab.setAttribute('aria-label', t('settings'));
   if (collaborationStatus?.dataset.status) updateCollaborationStatus(collaborationStatus.dataset.status);
   updateSettingsButtonLabel();
+  updateProfileTripStatsToggle();
   renderMembers();
   updateAIPlanUsage();
   const selectedActivityCategory = ACTIVITY_CATEGORY_OPTIONS.find((option) => (
@@ -1638,6 +2562,7 @@ function applyTranslations() {
       ? COPY_TRANSLATIONS[selectedActivityCategory.label] || selectedActivityCategory.label
       : selectedActivityCategory.label;
   }
+  updateTabSearchAIModeUI();
   applyUnmarkedCopyTranslations(document.body);
 }
 
@@ -1678,6 +2603,15 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const savedState = JSON.parse(raw);
+      if (Array.isArray(savedState.tripLibrary)) {
+        const activeEntry = savedState.tripLibrary.find((trip) => trip.id === savedState.activeTripId && trip.data === null);
+        if (activeEntry) {
+          const activeData = { ...savedState };
+          delete activeData.tripLibrary;
+          delete activeData.activeTripId;
+          activeEntry.data = activeData;
+        }
+      }
       const lastOpenedTripLanguage = localStorage.getItem(LAST_OPENED_TRIP_LANGUAGE_KEY);
       if (lastOpenedTripLanguage === 'en' || lastOpenedTripLanguage === 'zh') {
         savedState.language = lastOpenedTripLanguage;
@@ -1750,6 +2684,9 @@ function loadTripOwnership() {
 }
 
 function startCleanAccountProfile(account) {
+  window.itinerarySync?.disconnect?.();
+  collaborationStarted = false;
+  legacyAttachmentConflictTrips.clear();
   const language = state.language || 'en';
   const theme = state.theme || 'cobalt';
   const activeTripId = requestedTripId || createTripId();
@@ -1757,34 +2694,91 @@ function startCleanAccountProfile(account) {
   Object.assign(state, {
     tripName: '', tripDestination: '', tripStartDate: '', tripEndDate: '', multipleCities: false,
     cities: [], members: [], memberProfiles: {}, language, departureFlight: '', returnFlight: '', geocodeCache: {},
-    activities: [], bills: [], routeFees: {}, settlementLogs: [], walletBudget: 0, packingItems: [], packingGuidance: [], packingGuidanceDestination: '', theme,
+    activities: [], bills: [], routeFees: {}, settlementLogs: [], walletBudget: 0, packingItems: [], packingBoardItems: [], packingGuidance: [], packingGuidanceDestination: '', theme,
     savedRoutes: [], aiSearchHistory: [], walletTargetCurrency: 'HKD', tripLibrary: [], activeTripId,
   });
   ownedTripIds.clear();
+  tripLikeSummaries.clear();
+  tripLibraryCloudResolved = false;
+  tripLibraryMetadataUnsubscribe?.();
+  tripLibraryMetadataUnsubscribe = null;
   ownershipUid = account?.uid || '';
   localStorage.removeItem(OWNER_TRIPS_KEY);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(STATE_ACCOUNT_UID_KEY, ownershipUid);
+  } catch (error) {
+    console.error('Could not save the trip account locally', error);
+  }
+  persistStateLocally();
   userProfile.name = '';
   userProfile.avatarId = getDefaultAvatarId('Traveler');
   userProfile.travelerPersonality = TRAVELER_PERSONALITIES[0].id;
+  userProfile.coverPalette = 'aurora';
   userProfile.planningHabit = '';
+  userProfile.travelInterests = [];
   userProfile.setupComplete = false;
   userProfile.uid = account?.uid || '';
+  userProfile.passportStampPlacements = [];
+  userProfile.passportStampAutoPlacementHandledCodes = [];
+  userProfile.passportStampAchievementIds = [];
+  userProfile.passportStampCountryCodes = [];
+  restoreTravelerPassportPlacements();
   localStorage.removeItem(USER_PROFILE_KEY);
   init(true);
+  return true;
+}
+
+function prepareLocalStateForAccount(account) {
+  if (!account?.uid) return false;
+  let savedUid = '';
+  try {
+    savedUid = localStorage.getItem(STATE_ACCOUNT_UID_KEY) || '';
+  } catch (error) {
+    console.error('Could not check the saved trip account', error);
+  }
+  const profileUid = userProfile.uid || '';
+  if (!savedUid) savedUid = profileUid || ownershipUid || '';
+  localStateOwnerUid = account.uid;
+  if (savedUid !== account.uid || (profileUid && profileUid !== account.uid)) {
+    startCleanAccountProfile(account);
+    return true;
+  }
+  try {
+    localStorage.setItem(STATE_ACCOUNT_UID_KEY, account.uid);
+  } catch (error) {
+    console.error('Could not save the trip account locally', error);
+  }
+  return false;
+}
+
+function clearRequestedTrip() {
+  requestedTripId = '';
+  const cleanUrl = new URL(window.location.href);
+  cleanUrl.searchParams.delete('trip');
+  window.history.replaceState(null, '', cleanUrl);
 }
 
 function saveTripOwnership() {
-  localStorage.setItem(OWNER_TRIPS_KEY, JSON.stringify({ uid: ownershipUid, tripIds: [...ownedTripIds] }));
+  try {
+    localStorage.setItem(OWNER_TRIPS_KEY, JSON.stringify({ uid: ownershipUid, tripIds: [...ownedTripIds] }));
+  } catch (error) {
+    if (!isLocalStorageQuotaError(error)) throw error;
+    console.warn('Could not cache trip ownership because browser storage is full.', error);
+    setLocalBackupWarning('unavailable');
+  }
 }
 
 function setTripOwnership(tripId, isOwner, uid) {
   if (!uid || ownershipUid !== uid) {
     ownedTripIds.clear();
+    tripLikeSummaries.clear();
+    tripLibraryCloudResolved = false;
     ownershipUid = uid || '';
   }
   if (isOwner) ownedTripIds.add(tripId);
   else ownedTripIds.delete(tripId);
+  const likeSummary = tripLikeSummaries.get(tripId);
+  if (likeSummary) tripLikeSummaries.set(tripId, { ...likeSummary, owner: isOwner });
   saveTripOwnership();
   renderTripLibrary();
   if (shareTripBtn) shareTripBtn.classList.remove('hidden');
@@ -1810,12 +2804,42 @@ async function refreshTripLibraryOwnership() {
   }
 }
 
-async function reconcileTripLibraryFromCloud() {
+async function reconcileTripLibraryFromCloud(force = false) {
   const account = window.itinerarySync?.getCurrentUser?.();
-  if (!account || account.anonymous || !window.itinerarySync?.getAccessibleTrips) return false;
+  if (!account || account.anonymous || !window.itinerarySync?.getAccessibleTrips) {
+    tripLibraryMetadataUnsubscribe?.();
+    tripLibraryMetadataUnsubscribe = null;
+    tripLibraryCloudResolved = false;
+    tripLikeSummaries.clear();
+    return false;
+  }
+  prepareLocalStateForAccount(account);
   try {
     const result = await window.itinerarySync.getAccessibleTrips();
     const cloudTrips = Array.isArray(result.trips) ? result.trips : [];
+    const cloudById = new Map(cloudTrips.map((trip) => [trip.id, trip.state]));
+    const localTrips = (state.tripLibrary || [])
+      .filter((trip) => trip.id !== state.activeTripId)
+      .map((trip) => [trip.id, trip.data]);
+    localTrips.push([state.activeTripId, state]);
+    const conflictingTrips = localTrips.filter(([id, trip]) => hasUnmatchedLegacyAttachments(trip, cloudById.get(id)));
+    if (conflictingTrips.length) {
+      conflictingTrips.forEach(([id]) => legacyAttachmentConflictTrips.add(id));
+      tripLibraryCloudResolved = false;
+      showLegacyAttachmentConflict();
+      return false;
+    }
+    legacyAttachmentConflictTrips.clear();
+    tripLikeSummaries.clear();
+    cloudTrips.forEach((trip) => {
+      tripLikeSummaries.set(trip.id, {
+        isMember: true,
+        liked: trip.liked === true,
+        likesCount: normalizeTripLikesCount(trip.likesCount),
+        owner: trip.owner === true,
+      });
+    });
+    tripLibraryCloudResolved = true;
     const cloudEntries = cloudTrips.map((trip) => ({
       id: trip.id,
       savedAt: trip.updatedAt ? new Date(trip.updatedAt).toISOString() : new Date().toISOString(),
@@ -1826,15 +2850,19 @@ async function reconcileTripLibraryFromCloud() {
       (savedTripOrder.get(first.id) ?? Number.MAX_SAFE_INTEGER)
       - (savedTripOrder.get(second.id) ?? Number.MAX_SAFE_INTEGER)
     ));
-    const activeStillAvailable = cloudEntries.some((trip) => trip.id === state.activeTripId) 
+    const activeStillAvailable = cloudEntries.some((trip) => trip.id === state.activeTripId)
       || (requestedTripId && state.activeTripId === requestedTripId);
     ownedTripIds.clear();
     cloudTrips.filter((trip) => trip.owner).forEach((trip) => ownedTripIds.add(trip.id));
     ownershipUid = result.uid || '';
     saveTripOwnership();
     state.tripLibrary = cloudEntries;
+    tripLibraryMetadataUnsubscribe?.();
+    tripLibraryMetadataUnsubscribe = await window.itinerarySync.watchAccessibleTrips((tripId, metadata) => {
+      setTripLikeSummary(tripId, metadata);
+    });
     if (activeStillAvailable) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      persistStateLocally({ cloudSaved: true });
       renderTripLibrary();
       return false;
     }
@@ -1852,7 +2880,7 @@ async function reconcileTripLibraryFromCloud() {
         savedRoutes: [], aiSearchHistory: [], walletTargetCurrency: 'HKD', tripLibrary: [], activeTripId: createTripId(),
       });
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    persistStateLocally({ cloudSaved: true });
     init(true);
     return true;
   } catch (error) {
@@ -1861,36 +2889,60 @@ async function reconcileTripLibraryFromCloud() {
   }
 }
 
+function normalizeUserProfile(saved = {}, uid = '') {
+  const profile = saved && typeof saved === 'object' ? saved : {};
+  const name = typeof profile.name === 'string' ? profile.name.trim().slice(0, 40) : '';
+  return {
+    name,
+    avatarId: getTravelerAvatar(
+      typeof profile.avatarId === 'string' ? profile.avatarId.slice(0, 2048) : '',
+      name,
+    ).id,
+    travelerPersonality: TRAVELER_PERSONALITIES.some((personality) => personality.id === profile.travelerPersonality)
+      ? profile.travelerPersonality
+      : TRAVELER_PERSONALITIES[0].id,
+    coverPalette: PROFILE_COVER_PALETTES.has(profile.coverPalette) ? profile.coverPalette : 'aurora',
+    planningHabit: PROFILE_PLANNING_HABITS.has(profile.planningHabit) ? profile.planningHabit : '',
+    travelInterests: Array.isArray(profile.travelInterests)
+      ? [...new Set(profile.travelInterests
+        .map((id) => id === 'coffee-beans' ? 'coffee' : id)
+        .filter((id) => PROFILE_TRAVEL_INTERESTS.has(id)))]
+      : [],
+    setupComplete: typeof profile.setupComplete === 'boolean' ? profile.setupComplete : Boolean(name),
+    updatedAt: Number.isFinite(Number(profile.updatedAt)) ? Number(profile.updatedAt) : 0,
+    passportStampPlacements: normalizeTravelerPassportPlacements(profile.passportStampPlacements),
+    passportStampAchievementIds: Array.isArray(profile.passportStampAchievementIds)
+      ? [...new Set(profile.passportStampAchievementIds.filter((id) => PASSPORT_ACHIEVEMENT_IDS.has(id)))]
+      : [],
+    passportStampAutoPlacementHandledCodes: Array.isArray(profile.passportStampAutoPlacementHandledCodes)
+      ? [...new Set(profile.passportStampAutoPlacementHandledCodes.filter(
+        (code) => typeof code === 'string' && /^[A-Z]{2}$/.test(code),
+      ))]
+      : [],
+    passportStampCountryCodes: Array.isArray(profile.passportStampCountryCodes)
+      ? [...new Set(profile.passportStampCountryCodes.filter(
+        (code) => typeof code === 'string' && /^[A-Z]{2}$/.test(code),
+      ))].sort()
+      : undefined,
+    uid: uid || (typeof profile.uid === 'string' ? profile.uid : ''),
+  };
+}
+
 function loadUserProfile() {
   try {
-    const saved = JSON.parse(localStorage.getItem(USER_PROFILE_KEY) || '{}');
-    const name = typeof saved.name === 'string' ? saved.name.trim().slice(0, 40) : '';
-    return {
-      name,
-      avatarId: getTravelerAvatar(saved.avatarId, name).id,
-      travelerPersonality: TRAVELER_PERSONALITIES.some((personality) => personality.id === saved.travelerPersonality)
-        ? saved.travelerPersonality
-        : TRAVELER_PERSONALITIES[0].id,
-      planningHabit: saved.planningHabit || '',
-      setupComplete: typeof saved.setupComplete === 'boolean' ? saved.setupComplete : Boolean(name),
-      uid: typeof saved.uid === 'string' ? saved.uid : '',
-    };
+    return normalizeUserProfile(JSON.parse(localStorage.getItem(USER_PROFILE_KEY) || '{}'));
   } catch (error) {
-    return {
-      name: '',
-      avatarId: getDefaultAvatarId('Traveler'),
-      travelerPersonality: TRAVELER_PERSONALITIES[0].id,
-      planningHabit: '',
-      setupComplete: false,
-      uid: '',
-    };
+    console.error('Could not load traveler profile', error);
+    return normalizeUserProfile();
   }
 }
 
-function persistUserProfile() {
-  const uid = window.itinerarySync?.getUid?.() || userProfile.uid;
+async function persistUserProfile(syncCloud = true) {
+  const account = window.itinerarySync?.getCurrentUser?.();
+  const uid = account?.uid || userProfile.uid;
+  if (syncCloud) userProfile.updatedAt = Date.now();
+  Object.assign(userProfile, normalizeUserProfile(userProfile, uid));
   if (uid) {
-    userProfile.uid = uid;
     try {
       const profiles = JSON.parse(localStorage.getItem(USER_PROFILES_KEY) || '{}');
       profiles[uid] = { ...userProfile };
@@ -1899,26 +2951,131 @@ function persistUserProfile() {
       console.error('Could not save account profile', error);
     }
   }
-  localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(userProfile));
+  try {
+    localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(userProfile));
+  } catch (error) {
+    if (!isLocalStorageQuotaError(error)) throw error;
+    console.warn('Could not cache the profile because browser storage is full.', error);
+    setLocalBackupWarning('unavailable');
+  }
+  if (syncCloud && account) {
+    await window.itinerarySync.saveAccountProfile(userProfile);
+  }
+}
+
+async function restoreAccountProfile(account) {
+  if (!account) return 'missing';
+  try {
+    const saved = await window.itinerarySync.loadAccountProfile();
+    if (!saved) return 'missing';
+    let cachedProfile = null;
+    try {
+      cachedProfile = JSON.parse(localStorage.getItem(USER_PROFILES_KEY) || '{}')[account.uid] || null;
+    } catch (error) {
+      console.error('Could not load cached account profile', error);
+    }
+    const cloudUpdatedAt = Number(saved.updatedAt) || 0;
+    const cachedUpdatedAt = Number(cachedProfile?.updatedAt) || 0;
+    const isDefaultAppearance = (profile) => {
+      if (!profile) return true;
+      const normalized = normalizeUserProfile(profile);
+      return normalized.avatarId === getDefaultAvatarId(normalized.name)
+        && normalized.travelerPersonality === TRAVELER_PERSONALITIES[0].id
+        && ['aurora', 'lagoon'].includes(normalized.coverPalette)
+        && !normalized.planningHabit
+        && !normalized.travelInterests.length;
+    };
+    const useCachedProfile = cachedProfile && (
+      cachedUpdatedAt > cloudUpdatedAt
+      || (cachedUpdatedAt === cloudUpdatedAt && isDefaultAppearance(saved) && !isDefaultAppearance(cachedProfile))
+    );
+    const profileToRestore = useCachedProfile ? cachedProfile : saved;
+    const savedProfile = {
+      ...profileToRestore,
+      travelInterests: Array.isArray(profileToRestore.travelInterests)
+        ? profileToRestore.travelInterests
+        : cachedProfile?.travelInterests || [],
+      passportStampPlacements: Array.isArray(profileToRestore.passportStampPlacements)
+        ? profileToRestore.passportStampPlacements
+        : cachedProfile?.passportStampPlacements || userProfile.passportStampPlacements,
+      passportStampAutoPlacementHandledCodes: Array.isArray(profileToRestore.passportStampAutoPlacementHandledCodes)
+        ? profileToRestore.passportStampAutoPlacementHandledCodes
+        : cachedProfile?.passportStampAutoPlacementHandledCodes || userProfile.passportStampAutoPlacementHandledCodes,
+      passportStampAchievementIds: Array.isArray(profileToRestore.passportStampAchievementIds)
+        ? profileToRestore.passportStampAchievementIds
+        : cachedProfile?.passportStampAchievementIds || userProfile.passportStampAchievementIds,
+      passportStampCountryCodes: Array.isArray(profileToRestore.passportStampCountryCodes)
+        ? profileToRestore.passportStampCountryCodes
+        : cachedProfile?.passportStampCountryCodes,
+    };
+    Object.assign(userProfile, normalizeUserProfile(savedProfile, account.uid));
+    restoreTravelerPassportPlacements();
+    try {
+      await persistUserProfile(false);
+    } catch (error) {
+      console.error('Could not cache the account profile locally', error);
+    }
+    return 'restored';
+  } catch (error) {
+    console.error('Could not restore account profile from Firebase', error);
+    profileAccountError.textContent = t('profileLoadError');
+    return 'unavailable';
+  }
+}
+
+function setTripMemberAvatarsExpanded(expanded) {
+  tripMemberAvatars.classList.toggle('is-expanded', expanded);
+  const overflowButton = tripMemberAvatars.querySelector('.trip-member-avatar-overflow');
+  if (!overflowButton) return;
+  if (expanded) {
+    overflowButton.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>';
+  } else {
+    overflowButton.textContent = `+${overflowButton.dataset.extraMembers}`;
+  }
+  overflowButton.setAttribute('aria-expanded', String(expanded));
+  overflowButton.setAttribute(
+    'aria-label',
+    expanded
+      ? (state.language === 'zh' ? '收起其他旅伴' : 'Hide extra trip members')
+      : (state.language === 'zh' ? '查看所有旅伴' : 'Show all trip members'),
+  );
 }
 
 function renderTripMemberAvatars() {
   if (!tripMemberAvatars) return;
   tripMemberAvatars.innerHTML = '';
-  
-  // Render every member of the trip (including ourselves so the owner is always visible here)
+  tripMemberAvatars.classList.remove('is-expanded');
+
   const currentUserName = userProfile.name || (state.language === 'zh' ? '旅人' : 'Traveler');
-  const memberNames = [...new Set([...(state.members || []), currentUserName].filter((name) => name))];
-  
+  const accessMembers = Object.entries(activeAccessMembers).filter(([, member]) => member?.name?.trim());
+  const memberNames = [...new Map([
+    ...accessMembers.map(([, member]) => member.name.trim()),
+    ...(state.members || []).filter((name) => typeof name === 'string' && name.trim()),
+    currentUserName,
+  ].map((name) => name.trim()).filter(Boolean).map((name) => [name.toLowerCase(), name])).values()];
+  const currentUid = userProfile.uid || '';
+
   memberNames.forEach((name) => {
-    const isMe = name.trim().toLowerCase() === currentUserName.trim().toLowerCase();
+    const matchingAccessMember = Object.entries(activeAccessMembers).find(([, member]) => (
+      member?.name?.trim().toLowerCase() === name.trim().toLowerCase()
+    ));
+    const matchingPresence = Object.entries(activeOnlineMembers || {}).find(([, member]) => (
+      member?.name?.trim().toLowerCase() === name.trim().toLowerCase()
+    ));
+    const memberUid = matchingAccessMember?.[0] || matchingPresence?.[0] || '';
+    const isMe = currentUid && memberUid
+      ? memberUid === currentUid
+      : name.trim().toLowerCase() === currentUserName.trim().toLowerCase();
     const wrapper = document.createElement('div');
     wrapper.className = 'trip-member-avatar-wrapper';
 
     const image = document.createElement('img');
     image.className = 'trip-member-avatar';
-    
-    const avatarId = isMe ? userProfile.avatarId : state.memberProfiles?.[name];
+
+    const matchingProfileName = Object.keys(state.memberProfiles || {}).find((profileName) => (
+      profileName.trim().toLowerCase() === name.trim().toLowerCase()
+    ));
+    const avatarId = isMe ? userProfile.avatarId : state.memberProfiles?.[matchingProfileName];
     image.alt = name;
     image.title = name;
     setTravelerAvatarImage(image, avatarId, name);
@@ -1932,67 +3089,40 @@ function renderTripMemberAvatars() {
       profileButton.appendChild(image);
       wrapper.appendChild(profileButton);
     } else {
-      wrapper.appendChild(image);
+      const profileButton = document.createElement('button');
+      profileButton.type = 'button';
+      profileButton.className = 'trip-member-avatar-button';
+      profileButton.setAttribute(
+        'aria-label',
+        state.language === 'zh' ? `查看 ${name} 的個人檔案` : `View ${name}'s profile`,
+      );
+      profileButton.title = name;
+      profileButton.addEventListener('click', () => openTripMemberProfile({
+        name,
+        avatarId,
+        uid: memberUid,
+        isOnline: Boolean(matchingPresence),
+      }));
+      profileButton.appendChild(image);
+      wrapper.appendChild(profileButton);
     }
 
-    // Resolve owner credentials either by ownershipUid or local owned flag
-    const accessMember = Object.entries(activeAccessMembers).find(([, member]) => member?.name === name);
-    const isMeOwner = isMe && ownedTripIds.has(state.activeTripId);
-    const isPartnerOwner = accessMember && accessMember[0] === ownershipUid;
-    const isOwner = isMeOwner || isPartnerOwner || (name === state.members[0]); // fallback first member as owner
-
     // Check if the current member is online
-    const memberPresence = Object.values(activeOnlineMembers || {}).find(
-      (user) => user.name && user.name.trim().toLowerCase() === name.trim().toLowerCase()
-    );
+    const memberPresence = matchingPresence?.[1];
     const isOnline = isMe || !!memberPresence;
 
     if (isOnline) {
       const dot = document.createElement('span');
       dot.className = 'online-indicator';
       wrapper.appendChild(dot);
-
-      // Only allow tapping other online members (not ourselves) to send emojis
-      if (!isMe) {
-        image.style.cursor = 'pointer';
-        image.addEventListener('click', (event) => {
-          event.stopPropagation();
-          // Remove any open pickers
-          document.querySelectorAll('.emoji-picker-popover').forEach((el) => el.remove());
-
-          // Create a secure custom emoji popover
-          const picker = document.createElement('div');
-          picker.className = 'emoji-picker-popover';
-
-          const emojiSet = ['👋', '❤️', '👍', '😂', '🎉', '🔥'];
-          emojiSet.forEach((emoji) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'emoji-picker-btn';
-            btn.textContent = emoji;
-            window.MorphiconsIcons?.render(btn);
-            btn.addEventListener('click', async (e) => {
-              e.stopPropagation();
-              picker.remove();
-
-              if (window.itinerarySync && typeof window.itinerarySync.sendPresenceEmoji === 'function') {
-                await window.itinerarySync.sendPresenceEmoji(emoji, name);
-              }
-            });
-            picker.appendChild(btn);
-          });
-
-          wrapper.appendChild(picker);
-        });
-      }
     }
 
     // Render incoming speech bubble above this online member's avatar
     const now = Date.now();
-    
+
     // Check if this specific member sent an emoji targeted to us OR targeted to everyone
-    const hasIncomingEmoji = memberPresence && memberPresence.emoji && memberPresence.emojiTime 
-      && (now - memberPresence.emojiTime) < 5000 
+    const hasIncomingEmoji = memberPresence && memberPresence.emoji && memberPresence.emojiTime
+      && (now - memberPresence.emojiTime) < 5000
       && (!memberPresence.emojiTarget || memberPresence.emojiTarget.trim().toLowerCase() === userProfile.name.trim().toLowerCase());
 
     if (hasIncomingEmoji) {
@@ -2010,20 +3140,28 @@ function renderTripMemberAvatars() {
     tripMemberAvatars.appendChild(wrapper);
   });
   if (memberNames.length > 2) {
-    const overflowBadge = document.createElement('span');
+    const overflowBadge = document.createElement('button');
+    overflowBadge.type = 'button';
     overflowBadge.className = 'trip-member-avatar-overflow';
-    overflowBadge.textContent = `+${memberNames.length - 2}`;
-    overflowBadge.setAttribute('role', 'img');
-    overflowBadge.setAttribute('aria-label', `${memberNames.length - 2} more trip members`);
+    overflowBadge.dataset.extraMembers = String(memberNames.length - 2);
+    overflowBadge.setAttribute('aria-controls', 'tripMemberAvatars');
+    overflowBadge.addEventListener('click', () => {
+      setTripMemberAvatarsExpanded(!tripMemberAvatars.classList.contains('is-expanded'));
+    });
     tripMemberAvatars.appendChild(overflowBadge);
+    setTripMemberAvatarsExpanded(false);
   }
-  // The strip is visible if there is at least one trip member (our list includes ourselves now)
   tripMemberStrip.classList.toggle('hidden', memberNames.length === 0);
 }
 
 function renderUserProfile() {
   const name = userProfile.name || (state.language === 'zh' ? '旅人' : 'Traveler');
   const initial = name.trim().slice(0, 1).toUpperCase() || 'T';
+  renderTravelerProfileCover();
+  document.getElementById('travelerProfileDisplayName').textContent = name;
+  const personalityBadge = document.getElementById('travelerProfilePersonalityBadge');
+  personalityBadge.textContent = getTravelerPersonalityLabel(userProfile.travelerPersonality);
+  personalityBadge.dataset.travelerPersonality = userProfile.travelerPersonality;
   itineraryWelcomeLabel.textContent = state.language === 'zh' ? '歡迎回來，' : 'Welcome back,';
   itineraryWelcomeName.textContent = name;
   itineraryUserInitial.textContent = initial;
@@ -2063,6 +3201,2477 @@ function renderUserProfile() {
   }
 
   renderTripMemberAvatars();
+  renderTravelerProfileSummary();
+}
+
+function renderTravelerProfileCover() {
+  const section = document.querySelector('.profile-traveler-settings');
+  if (!section) return;
+  if (!PROFILE_COVER_PALETTES.has(userProfile.coverPalette)
+    || (!userProfile.setupComplete && userProfile.coverPalette === 'lagoon')) {
+    userProfile.coverPalette = 'aurora';
+  }
+  section.dataset.coverPalette = userProfile.coverPalette;
+  section.querySelectorAll('.traveler-cover-palette-option').forEach((option) => {
+    const selected = option.dataset.coverPalette === userProfile.coverPalette;
+    option.classList.toggle('selected', selected);
+    option.setAttribute('aria-pressed', String(selected));
+  });
+}
+
+async function saveTravelerProfileCoverPalette(palette, statusElement) {
+  userProfile.coverPalette = palette;
+  try {
+    await persistUserProfile();
+    statusElement.textContent = `${t(`profilePalette${palette[0].toUpperCase()}${palette.slice(1)}`)} · ${t('profileCoverSaved')}`;
+  } catch (error) {
+    statusElement.textContent = t('profileCoverSaveError');
+    console.error('Could not save traveler profile cover colors', error);
+  }
+  renderTravelerProfileCover();
+}
+
+const COUNTRY_REGION_EXCLUSIONS = new Set(['AC', 'CP', 'DG', 'EA', 'EU', 'EZ', 'IC', 'QO', 'TA', 'UN', 'ZZ']);
+const COUNTRY_NAMES_BY_CODE = (() => {
+  const names = new Map();
+  if (typeof Intl.DisplayNames !== 'function') return names;
+  const english = new Intl.DisplayNames(['en'], { type: 'region' });
+  const traditionalChinese = new Intl.DisplayNames(['zh-Hant'], { type: 'region' });
+  for (let first = 65; first <= 90; first += 1) {
+    for (let second = 65; second <= 90; second += 1) {
+      const code = String.fromCharCode(first, second);
+      if (COUNTRY_REGION_EXCLUSIONS.has(code)) continue;
+      const englishName = english.of(code);
+      if (!englishName || englishName === code || /unknown region/i.test(englishName)) continue;
+      names.set(code, {
+        en: englishName,
+        zh: traditionalChinese.of(code) || englishName,
+      });
+    }
+  }
+  return names;
+})();
+const COUNTRY_CODE_ALIASES = {
+  'america': 'US', 'u s': 'US', 'u s a': 'US', 'usa': 'US', 'united states of america': 'US',
+  'uk': 'GB', 'u k': 'GB', 'britain': 'GB', 'great britain': 'GB', 'england': 'GB',
+  'south korea': 'KR', 'republic of korea': 'KR', 'north korea': 'KP',
+  'russia': 'RU', 'russian federation': 'RU', 'czech republic': 'CZ', 'vietnam': 'VN',
+  'viet nam': 'VN', 'laos': 'LA', 'burma': 'MM', 'ivory coast': 'CI', 'uae': 'AE',
+  'united arab emirates': 'AE', 'taiwan': 'TW', 'kosovo': 'XK',
+  '中国': 'CN', '中國': 'CN', '日本': 'JP', '台灣': 'TW', '台湾': 'TW',
+  '香港': 'HK', '澳門': 'MO', '澳门': 'MO', '韓國': 'KR', '韩国': 'KR',
+  '泰國': 'TH', '泰国': 'TH', '新加坡': 'SG', '越南': 'VN', '馬來西亞': 'MY',
+  '马来西亚': 'MY', '印尼': 'ID', '印度尼西亞': 'ID', '印度尼西亚': 'ID',
+  '美國': 'US', '美国': 'US', '英國': 'GB', '英国': 'GB', '法國': 'FR',
+  '法国': 'FR', '意大利': 'IT', '西班牙': 'ES', '德國': 'DE', '德国': 'DE',
+  '澳洲': 'AU', '澳大利亞': 'AU', '澳大利亚': 'AU', '加拿大': 'CA', '墨西哥': 'MX',
+  '土耳其': 'TR', '紐西蘭': 'NZ', '新西兰': 'NZ', '阿聯酋': 'AE', '阿联酋': 'AE',
+};
+const CITY_COUNTRY_ALIASES = new Map([
+  ['tokyo', 'JP'], ['kyoto', 'JP'], ['osaka', 'JP'], ['sapporo', 'JP'], ['okinawa', 'JP'],
+  ['taipei', 'TW'], ['taipei city', 'TW'], ['kaohsiung', 'TW'], ['seoul', 'KR'], ['busan', 'KR'],
+  ['bangkok', 'TH'], ['phuket', 'TH'], ['chiang mai', 'TH'], ['singapore', 'SG'],
+  ['hong kong', 'HK'], ['macau', 'MO'], ['hanoi', 'VN'], ['ho chi minh city', 'VN'], ['da nang', 'VN'],
+  ['kuala lumpur', 'MY'], ['penang', 'MY'], ['bali', 'ID'], ['jakarta', 'ID'], ['manila', 'PH'],
+  ['london', 'GB'], ['edinburgh', 'GB'], ['paris', 'FR'], ['nice', 'FR'], ['rome', 'IT'],
+  ['milan', 'IT'], ['venice', 'IT'], ['barcelona', 'ES'], ['madrid', 'ES'], ['lisbon', 'PT'],
+  ['amsterdam', 'NL'], ['berlin', 'DE'], ['munich', 'DE'], ['zurich', 'CH'], ['geneva', 'CH'],
+  ['vienna', 'AT'], ['prague', 'CZ'], ['budapest', 'HU'], ['athens', 'GR'], ['istanbul', 'TR'],
+  ['dubai', 'AE'], ['new york', 'US'], ['los angeles', 'US'], ['san francisco', 'US'],
+  ['las vegas', 'US'], ['honolulu', 'US'], ['vancouver', 'CA'], ['toronto', 'CA'], ['montreal', 'CA'],
+  ['mexico city', 'MX'], ['cancun', 'MX'], ['rio de janeiro', 'BR'], ['sao paulo', 'BR'],
+  ['buenos aires', 'AR'], ['lima', 'PE'], ['bogota', 'CO'], ['sydney', 'AU'], ['melbourne', 'AU'],
+  ['auckland', 'NZ'], ['cairo', 'EG'], ['cape town', 'ZA'], ['johannesburg', 'ZA'], ['marrakech', 'MA'],
+]);
+const COUNTRY_STAMP_SPRITE_INDEX = {
+  JP: 0, FR: 1, HK: 2, US: 3, SG: 4, GB: 5, IT: 6, AU: 7,
+  EG: 8, IN: 9, BR: 10, ZA: 11, NL: 12, TR: 13, CH: 14, CA: 15,
+  KR: 16, TH: 17, MX: 18, ES: 19, DE: 20, GR: 21, ID: 22, AE: 23,
+  NZ: 24, PT: 25, AT: 26, PE: 27, AR: 28, MA: 29, VN: 30, MY: 31,
+};
+const COUNTRY_FALLBACK_NAMES = { XK: { en: 'Kosovo', zh: '科索沃' } };
+
+function normalizeTravelPlace(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('en')
+    .replace(/[.’'`]/g, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function findCountryCodeByName(value) {
+  const normalized = normalizeTravelPlace(value);
+  if (!normalized) return '';
+  if (Object.prototype.hasOwnProperty.call(COUNTRY_CODE_ALIASES, normalized)) {
+    return COUNTRY_CODE_ALIASES[normalized];
+  }
+  for (const [code, names] of COUNTRY_NAMES_BY_CODE) {
+    if (normalizeTravelPlace(names.en) === normalized || normalizeTravelPlace(names.zh) === normalized) return code;
+  }
+  return '';
+}
+
+function getDestinationCountryCode(destination) {
+  const normalized = normalizeTravelPlace(destination);
+  if (!normalized) return '';
+
+  const fullNameMatch = findCountryCodeByName(normalized);
+  if (fullNameMatch) return fullNameMatch;
+
+  const parts = String(destination || '').split(/[,，;|/、]/).map(normalizeTravelPlace).filter(Boolean);
+  for (const part of parts.slice().reverse()) {
+    const countryCode = findCountryCodeByName(part);
+    if (countryCode) return countryCode;
+  }
+  const cityMatch = CITY_COUNTRY_ALIASES.get(normalized);
+  if (cityMatch) return cityMatch;
+  return CITY_COUNTRY_ALIASES.get(parts[0]) || '';
+}
+
+function getCountryDisplayName(code) {
+  const names = COUNTRY_NAMES_BY_CODE.get(code);
+  return names?.[state.language === 'zh' ? 'zh' : 'en']
+    || COUNTRY_FALLBACK_NAMES[code]?.[state.language === 'zh' ? 'zh' : 'en']
+    || code;
+}
+
+function getLocalDateIso() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function getTravelerTrips() {
+  const trips = Array.isArray(state.tripLibrary) ? [...state.tripLibrary] : [];
+  if (!state.activeTripId) return trips;
+
+  const activeTrip = { id: state.activeTripId, data: createTripSnapshot() };
+  const activeTripIndex = trips.findIndex((trip) => trip.id === state.activeTripId);
+  if (activeTripIndex === -1) trips.push(activeTrip);
+  else trips[activeTripIndex] = activeTrip;
+  return trips;
+}
+
+function getTravelerTripPeriods(data) {
+  const cities = Array.isArray(data.cities) ? data.cities : [];
+  return data.multipleCities && cities.length > 1
+    ? cities
+    : [{
+      destination: data.tripDestination || cities[0]?.destination || '',
+      endDate: data.tripEndDate || cities[0]?.endDate || '',
+    }];
+}
+
+function getTravelerTripPeriodEndDate(period, index, data) {
+  return String(period?.endDate || (index === 0 ? data.tripEndDate : '') || '').slice(0, 10);
+}
+
+function isTravelerTripPeriodComplete(endDate, today) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(endDate) && endDate < today;
+}
+
+function getCompletedTravelerTrips(trips) {
+  const today = getLocalDateIso();
+  return trips.filter((trip) => {
+    const data = trip?.data && typeof trip.data === 'object' ? trip.data : {};
+    const periods = getTravelerTripPeriods(data);
+    return periods.length > 0 && periods.every((period, index) => (
+      isTravelerTripPeriodComplete(getTravelerTripPeriodEndDate(period, index, data), today)
+    ));
+  });
+}
+
+function getTravelerTripActivities(trip) {
+  const activities = trip?.data?.activities;
+  return Array.isArray(activities)
+    ? activities.filter((activity) => activity && typeof activity === 'object')
+    : [];
+}
+
+function areTripActivitiesComplete(activities) {
+  return Array.isArray(activities)
+    && activities.length > 0
+    && activities.every((activity) => activity && typeof activity === 'object' && Boolean(activity.completed));
+}
+
+function isTravelerCountryStampUnlocked(endDate, today, activities) {
+  return isTravelerTripPeriodComplete(endDate, today) || areTripActivitiesComplete(activities);
+}
+
+function collectVisitedCountries(trips = getTravelerTrips()) {
+  const today = getLocalDateIso();
+  const visited = new Map();
+  trips.forEach((trip) => {
+    const data = trip?.data && typeof trip.data === 'object' ? trip.data : {};
+    const periods = getTravelerTripPeriods(data);
+    const activities = getTravelerTripActivities(trip);
+    periods.forEach((period, index) => {
+      const endDate = getTravelerTripPeriodEndDate(period, index, data);
+      if (!isTravelerCountryStampUnlocked(endDate, today, activities)) return;
+      const code = getDestinationCountryCode(period?.destination);
+      if (!code) return;
+      const visitedOn = endDate || today;
+      const existing = visited.get(code);
+      if (!existing || visitedOn < existing.visitedOn) {
+        visited.set(code, { code, name: getCountryDisplayName(code), visitedOn });
+      }
+    });
+  });
+  return [...visited.values()].sort((first, second) => first.visitedOn.localeCompare(second.visitedOn));
+}
+
+function getTravelerPassportAchievements(trips, countries) {
+  const completedTrips = getCompletedTravelerTrips(trips);
+  const unlockedIds = new Set(userProfile.passportStampAchievementIds);
+  const shouldUnlock = new Map([
+    ['achievement-first-trip', completedTrips.some((trip) => getTravelerTripActivities(trip).length >= 3)],
+    ['achievement-trip-goblin', completedTrips.length >= 5],
+    ['achievement-border-hopper', countries.length >= 5],
+    ['achievement-city-pinball', completedTrips.some((trip) => (
+      trip.data.multipleCities && Array.isArray(trip.data.cities) && trip.data.cities.length >= 5
+    ))],
+    ['achievement-snack-scout', completedTrips.some((trip) => (
+      getTravelerTripActivities(trip).filter((activity) => activity.category === 'meal').length >= 5
+    ))],
+    ['achievement-night-owl', completedTrips.some((trip) => (
+      getTravelerTripActivities(trip).some((activity) => (
+        typeof activity.time === 'string' && /^23:[0-5]\d$/.test(activity.time)
+      ))
+    ))],
+    ['achievement-itinerary-tetris', completedTrips.some((trip) => (
+      getTravelerTripActivities(trip).length >= 15
+    ))],
+  ]);
+  let changed = false;
+  shouldUnlock.forEach((earned, id) => {
+    if (earned && !unlockedIds.has(id)) {
+      unlockedIds.add(id);
+      changed = true;
+    }
+  });
+  if (changed) {
+    userProfile.passportStampAchievementIds = [...unlockedIds];
+    void persistUserProfile().catch((error) => {
+      console.error('Could not save passport achievements', error);
+    });
+  }
+  return PASSPORT_ACHIEVEMENTS.filter(({ id }) => unlockedIds.has(id));
+}
+
+function getCountryStampSeed(code) {
+  return [...code].reduce((total, letter) => total + letter.charCodeAt(0), 0);
+}
+
+function normalizeTravelerPassportPlacements(placements) {
+  if (!Array.isArray(placements)) return [];
+  const normalized = new Map();
+  placements.forEach((placement) => {
+    if (!placement || typeof placement !== 'object'
+      || typeof placement.code !== 'string'
+      || (!/^[A-Z]{2}$/.test(placement.code) && !PASSPORT_ACHIEVEMENT_IDS.has(placement.code))
+      || ![0, 1].includes(placement.pageIndex)
+      || !Number.isFinite(placement.x)
+      || !Number.isFinite(placement.y)) return;
+    normalized.set(placement.code, {
+      code: placement.code,
+      pageIndex: placement.pageIndex,
+      x: Math.max(16, Math.min(84, placement.x)),
+      y: Math.max(18, Math.min(82, placement.y)),
+    });
+  });
+  return [...normalized.values()];
+}
+
+function persistTravelerPassportPlacements() {
+  userProfile.passportStampPlacements = [...travelerPassportPlacements]
+    .map(([code, placement]) => ({ code, ...placement }));
+  userProfile.passportStampAutoPlacementHandledCodes = [...travelerPassportAutoPlacementHandledCodes];
+  void persistUserProfile().catch((error) => {
+    console.error('Could not save passport stamp placements', error);
+  });
+}
+
+function restoreTravelerPassportPlacements() {
+  travelerPassportPlacements.clear();
+  normalizeTravelerPassportPlacements(userProfile.passportStampPlacements)
+    .forEach((placement) => travelerPassportPlacements.set(placement.code, placement));
+  travelerPassportAutoPlacementHandledCodes.clear();
+  userProfile.passportStampAutoPlacementHandledCodes
+    .forEach((code) => travelerPassportAutoPlacementHandledCodes.add(code));
+  if (travelerCountriesDialog?.open) renderTravelerCountriesSheet();
+}
+
+function getNextTravelerPassportPlacement() {
+  const slots = [0, 1].flatMap((pageIndex) => [31, 60, 80].flatMap((y) => (
+    [28, 72].map((x) => ({ pageIndex, x, y }))
+  )));
+  return slots.find((slot) => [...travelerPassportPlacements.values()].every((placement) => (
+    placement.pageIndex !== slot.pageIndex
+    || Math.abs(placement.x - slot.x) >= 24
+    || Math.abs(placement.y - slot.y) >= 24
+  ))) || slots[travelerPassportPlacements.size % slots.length];
+}
+
+function setCountryStampSprite(art, code) {
+  const index = COUNTRY_STAMP_SPRITE_INDEX[code] ?? getCountryStampSeed(code) % 32;
+  const spriteIndex = index % 16;
+  art.classList.toggle('is-alternate-country-stamp', index >= 16);
+  const column = spriteIndex % 4;
+  const row = Math.floor(spriteIndex / 4);
+  art.style.backgroundPosition = `${column * 100 / 3}% ${row * 100 / 3}%`;
+}
+
+function createTravelerPassportAchievementStampArt(achievement) {
+  const art = document.createElement('span');
+  art.className = 'traveler-country-stamp-art is-achievement-stamp';
+  art.setAttribute('aria-hidden', 'true');
+  const image = document.createElement('img');
+  image.className = 'traveler-achievement-stamp-image';
+  image.src = achievement.image;
+  image.alt = '';
+  image.draggable = false;
+  image.decoding = 'async';
+  art.appendChild(image);
+
+  const label = document.createElement('span');
+  label.className = 'traveler-achievement-stamp-label';
+  t(achievement.badgeKey).split('|').slice(0, 2).forEach((line) => {
+    const labelLine = document.createElement('span');
+    labelLine.textContent = line;
+    label.appendChild(labelLine);
+  });
+  art.appendChild(label);
+  return art;
+}
+
+function createTravelerPassportStampItem(code, name, ariaLabel, art) {
+  const item = document.createElement('li');
+  item.className = 'traveler-country-stamp-item';
+  item.dataset.stampId = code;
+  item.dataset.stampName = name;
+  item.setAttribute('role', 'button');
+  item.setAttribute('tabindex', '0');
+  item.setAttribute('aria-pressed', 'false');
+  item.setAttribute('aria-label', ariaLabel);
+  const alreadyPlaced = travelerPassportPlacements.has(code);
+  item.classList.toggle('is-placed', alreadyPlaced);
+  item.setAttribute('aria-disabled', String(alreadyPlaced));
+  item.appendChild(art);
+  return item;
+}
+
+function openTravelerCountryStampPreview(stamp) {
+  const art = stamp.querySelector('.traveler-country-stamp-art');
+  if (!art) return;
+  const achievement = PASSPORT_ACHIEVEMENTS.find(({ id }) => id === stamp.dataset.stampId);
+  const year = art.querySelector('.traveler-country-stamp-year')?.textContent || '';
+  const previewArt = art.cloneNode(true);
+  previewArt.classList.remove('is-locked');
+  travelerCountryStampPreviewArt.replaceChildren(previewArt);
+  travelerCountryStampPreviewTitle.textContent = stamp.dataset.stampName;
+  travelerCountryStampPreviewDescription.textContent = achievement
+    ? t(achievement.descriptionKey)
+    : art.classList.contains('is-locked')
+      ? t('travelerCountryStampPreviewLocked').replace('{country}', stamp.dataset.stampName)
+      : t('travelerCountryVisitedYear').replace('{year}', year);
+  travelerCountryStampPreviewDialog.showModal();
+  travelerCountryStampPreviewCloseBtn.focus();
+}
+
+function addTravelerPassportStampToPage(code, item, placement) {
+  const page = travelerPassportPages[placement.pageIndex];
+  const stampLayer = page?.querySelector('.traveler-passport-page-stamps');
+  const art = item?.querySelector('.traveler-country-stamp-art');
+  if (!page || !stampLayer || !art) return;
+
+  const stamp = document.createElement('button');
+  stamp.type = 'button';
+  stamp.className = 'traveler-passport-placed-stamp';
+  stamp.classList.toggle('is-achievement-placement', PASSPORT_ACHIEVEMENT_IDS.has(code));
+  stamp.dataset.stampId = code;
+  stamp.dataset.stampName = item.dataset.stampName;
+  stamp.setAttribute('aria-label', item.getAttribute('aria-label'));
+  stamp.setAttribute('aria-pressed', 'false');
+  stamp.setAttribute('aria-describedby', 'travelerPassportInstructions');
+  stamp.style.left = `${placement.x}%`;
+  stamp.style.top = `${placement.y}%`;
+  stamp.appendChild(art.cloneNode(true));
+  stampLayer.appendChild(stamp);
+  page.classList.add('has-stamps');
+}
+
+function placeTravelerPassportStamp(code, pageIndex, x, y) {
+  const item = [...travelerCountryStampCollection.children]
+    .find((stampItem) => stampItem.dataset.stampId === code);
+  const page = travelerPassportPages[pageIndex];
+  if (!item || !page) return false;
+
+  const placement = {
+    pageIndex,
+    x: Math.max(16, Math.min(84, x)),
+    y: Math.max(18, Math.min(82, y)),
+  };
+  travelerCountriesDialog.querySelector(`.traveler-passport-placed-stamp[data-stamp-id="${code}"]`)?.remove();
+  travelerPassportPlacements.set(code, placement);
+  travelerPassportAutoPlacementHandledCodes.add(code);
+  persistTravelerPassportPlacements();
+  addTravelerPassportStampToPage(code, item, placement);
+  item.classList.add('is-placed');
+  item.setAttribute('aria-disabled', 'true');
+  travelerPassportPages.forEach((passportPage) => {
+    passportPage.classList.toggle('has-stamps', !!passportPage.querySelector('.traveler-passport-placed-stamp'));
+  });
+  clearTravelerPassportStampSelection();
+  travelerPassportInstructions.textContent = t('travelerPassportStampPlaced');
+  return true;
+}
+
+function clearTravelerPassportStampSelection() {
+  travelerCountriesDialog.querySelectorAll('.is-selected').forEach((stamp) => {
+    stamp.classList.remove('is-selected');
+    stamp.setAttribute('aria-pressed', 'false');
+  });
+  selectedTravelerPassportStamp = '';
+}
+
+function removeTravelerPassportStamp(code) {
+  if (!travelerPassportPlacements.delete(code)) return false;
+  travelerPassportAutoPlacementHandledCodes.add(code);
+  persistTravelerPassportPlacements();
+  travelerCountriesDialog.querySelector(`.traveler-passport-placed-stamp[data-stamp-id="${code}"]`)?.remove();
+  const item = travelerCountryStampCollection.querySelector(`[data-stamp-id="${code}"]`);
+  item?.classList.remove('is-placed');
+  item?.setAttribute('aria-disabled', 'false');
+  travelerPassportPages.forEach((page) => {
+    page.classList.toggle('has-stamps', !!page.querySelector('.traveler-passport-placed-stamp'));
+  });
+  clearTravelerPassportStampSelection();
+  travelerPassportInstructions.textContent = t('travelerPassportStampRemoved');
+  return true;
+}
+
+function selectTravelerPassportStamp(code) {
+  const isPlaced = travelerPassportPlacements.has(code);
+  const item = isPlaced
+    ? travelerCountriesDialog.querySelector(`.traveler-passport-placed-stamp[data-stamp-id="${code}"]`)
+    : travelerCountryStampCollection.querySelector(`[data-stamp-id="${code}"]`);
+  if (!item) return;
+  clearTravelerPassportStampSelection();
+  item.classList.add('is-selected');
+  item.setAttribute('aria-pressed', 'true');
+  selectedTravelerPassportStamp = code;
+  travelerPassportInstructions.textContent = t(isPlaced ? 'travelerPassportPlacedSelected' : 'travelerPassportStampSelected')
+    .replace('{stamp}', item.dataset.stampName);
+}
+
+function setTravelerPassportOpened(isOpen) {
+  travelerPassportCoverView.hidden = isOpen;
+  travelerPassportInterior.hidden = !isOpen;
+  travelerCountryStampSection.hidden = !isOpen;
+  clearTravelerPassportStampSelection();
+  if (!isOpen) {
+    travelerPassportOpenBtn.focus();
+  } else {
+    travelerPassportInstructions.textContent = t('travelerPassportDropHint');
+  }
+}
+
+function renderTravelerCountriesSheet() {
+  if (activeTravelerPassportStampDrag) {
+    finishTravelerPassportStampDrag({ pointerId: activeTravelerPassportStampDrag.pointerId }, true);
+  }
+  const trips = getTravelerTrips();
+  const countries = collectVisitedCountries(trips);
+  const achievements = getTravelerPassportAchievements(trips, countries);
+  syncTravelerPassportCountryCodes(countries);
+  let autoPlacementChanged = false;
+  countries.forEach((country) => {
+    if (travelerPassportPlacements.has(country.code)
+      || travelerPassportAutoPlacementHandledCodes.has(country.code)) return;
+    travelerPassportPlacements.set(country.code, getNextTravelerPassportPlacement());
+    travelerPassportAutoPlacementHandledCodes.add(country.code);
+    autoPlacementChanged = true;
+  });
+  if (autoPlacementChanged) persistTravelerPassportPlacements();
+  travelerCountryStampCollection.replaceChildren();
+  travelerCountriesEmptyState.hidden = countries.length + achievements.length > 0;
+  travelerPassportPages.forEach((page) => {
+    page.querySelector('.traveler-passport-page-stamps').replaceChildren();
+    page.classList.remove('has-stamps', 'is-drop-target');
+  });
+  travelerPassportPlacements.forEach((placement, code) => {
+    if (!travelerPassportPages[placement.pageIndex]) {
+      travelerPassportPlacements.delete(code);
+    }
+  });
+  clearTravelerPassportStampSelection();
+  travelerPassportInstructions.textContent = t('travelerPassportDropHint');
+
+  achievements.forEach((achievement) => {
+    const name = t(achievement.titleKey);
+    const description = t(achievement.descriptionKey);
+    const ariaLabel = t('travelerPassportAchievementStampAria')
+      .replace('{achievement}', name)
+      .replace('{description}', description);
+    const item = createTravelerPassportStampItem(
+      achievement.id,
+      name,
+      ariaLabel,
+      createTravelerPassportAchievementStampArt(achievement),
+    );
+    travelerCountryStampCollection.appendChild(item);
+  });
+
+  countries.forEach((country) => {
+    const year = country.visitedOn.slice(0, 4);
+    const art = document.createElement('span');
+    art.className = 'traveler-country-stamp-art';
+    art.setAttribute('aria-hidden', 'true');
+    setCountryStampSprite(art, country.code);
+    const stampYear = document.createElement('span');
+    stampYear.className = 'traveler-country-stamp-year';
+    stampYear.textContent = year;
+    const stampName = document.createElement('span');
+    stampName.className = 'traveler-country-stamp-name';
+    stampName.textContent = country.name;
+    art.append(stampYear, stampName);
+    const item = createTravelerPassportStampItem(
+      country.code,
+      country.name,
+      t('travelerCountryStampAria')
+      .replace('{country}', country.name)
+      .replace('{year}', year),
+      art,
+    );
+    travelerCountryStampCollection.appendChild(item);
+  });
+
+  travelerPassportPlacements.forEach((placement, code) => {
+    const item = [...travelerCountryStampCollection.children]
+      .find((stampItem) => stampItem.dataset.stampId === code);
+    if (item) addTravelerPassportStampToPage(code, item, placement);
+  });
+}
+
+function updateTravelerProfileCountryCount() {
+  const countries = collectVisitedCountries();
+  travelerProfileCountriesCount.textContent = String(countries.length);
+  syncTravelerPassportCountryCodes(countries);
+  if (travelerCountriesDialog.open) renderTravelerCountriesSheet();
+}
+
+function syncTravelerPassportCountryCodes(countries) {
+  const countryCodes = [...new Set(countries.map((country) => country.code))].sort();
+  const savedCountryCodes = userProfile.passportStampCountryCodes;
+  if (Array.isArray(savedCountryCodes)
+    && savedCountryCodes.length === countryCodes.length
+    && countryCodes.every((code, index) => code === savedCountryCodes[index])) return;
+  userProfile.passportStampCountryCodes = countryCodes;
+  void persistUserProfile().catch((error) => {
+    console.error('Could not save passport country codes', error);
+  });
+}
+
+function renderTravelerProfileSummary() {
+  const trips = Array.isArray(state.tripLibrary) ? state.tripLibrary : [];
+  const likesReceived = trips.reduce((total, trip) => (
+    tripLikeSummaries.get(trip.id)?.owner === true
+      ? total + normalizeTripLikesCount(tripLikeSummaries.get(trip.id)?.likesCount)
+      : total
+  ), 0);
+  document.getElementById('travelerProfileLikesCount').textContent = String(likesReceived);
+  updateTravelerProfileCountryCount();
+  document.getElementById('travelerProfileFriendsCount').textContent = String(friendCount);
+  void loadFriendOverview().catch((error) => console.error('Could not load friend count', error));
+}
+
+function friendText(english, traditionalChinese) {
+  return state.language === 'zh' ? traditionalChinese : english;
+}
+
+const SYSTEM_NOTIFICATION_COPY = {
+  welcome: {
+    title: ['Welcome to Mytinerary!', '歡迎使用 Mytinerary！'],
+    message: [
+      'Your next adventure starts here. Plan a trip, invite friends, and make memories along the way.',
+      '你的下一段旅程由此開始。規劃行程、邀請朋友，一起創造美好回憶。',
+    ],
+  },
+  'first-bill': {
+    title: ['Add your first bill', '新增你的第一筆帳單'],
+    message: [
+      'Keep trip expenses together by adding your first bill to a trip.',
+      '新增第一筆旅程帳單，將旅途開支集中管理。',
+    ],
+  },
+  'first-shopping-item': {
+    title: ['Start your shopping list', '建立你的購物清單'],
+    message: [
+      'Add a first item to your trip shopping cart so nothing gets left behind.',
+      '在旅程購物清單加入第一件物品，避免遺漏想買的東西。',
+    ],
+  },
+  'trip-dates': {
+    title: ['Set your trip dates', '設定你的旅程日期'],
+    message: [
+      'Add a date to your trip to organize its itinerary.',
+      '為旅程設定日期，讓行程安排更清晰。',
+    ],
+  },
+  'packing-board': {
+    title: ['Prepare with the packing board', '使用打包整理板準備旅程'],
+    message: [
+      'Use the packing board to organize essentials and get ready for your trip.',
+      '使用打包整理板整理必需品，為旅程做好準備。',
+    ],
+  },
+  'help-desk-guide': {
+    title: ['Explore Help Desk guides', '查看說明中心指南'],
+    message: [
+      'Check the Help Desk for step-by-step guides to the Itinerary, Map, Wallet, and Cart.',
+      '前往說明中心查看行程、地圖、錢包及購物車的逐步指南。',
+    ],
+  },
+};
+
+function getSystemNotificationCopy(notification) {
+  if (notification.type === 'friend-accepted') {
+    const friendName = notification.friendName || 'Traveler';
+    return {
+      topic: 'friend-accepted',
+      title: friendText('Friend request accepted', '交友邀請已接受'),
+      message: friendText(
+        `You and ${friendName} are now friends.`,
+        `你和 ${friendName} 成為朋友了。`,
+      ),
+    };
+  }
+  const topic = notification.type === 'welcome' ? 'welcome' : notification.topic;
+  const copy = SYSTEM_NOTIFICATION_COPY[topic];
+  if (!copy) return null;
+  return {
+    topic,
+    title: friendText(...copy.title),
+    message: friendText(...copy.message),
+  };
+}
+
+const SYSTEM_NOTIFICATION_ICON_GLYPHS = {
+  'friend-accepted': '✓',
+  welcome: '✦',
+  'first-bill': '$',
+  'first-shopping-item': '▤',
+  'trip-dates': '▦',
+  'packing-board': '▧',
+  'help-desk-guide': '?',
+};
+
+function getSystemNotificationIconGlyph(topic) {
+  return SYSTEM_NOTIFICATION_ICON_GLYPHS[topic] || '▦';
+}
+
+function getFriendCallable(name, options) {
+  return firebase.app().functions('asia-east2').httpsCallable(name, options);
+}
+
+function updateFriendCount(count) {
+  friendCount = Number.isInteger(count) ? Math.max(0, count) : 0;
+  document.getElementById('travelerProfileFriendsCount').textContent = String(friendCount);
+}
+
+function normalizeSystemNotifications(notifications, tripId) {
+  const uniqueNotifications = new Map();
+  (Array.isArray(notifications) ? notifications : []).forEach((notification) => {
+    if (!notification || notification.dismissed === true || notification.resolved === true) return;
+    const isWelcome = notification.type === 'welcome';
+    const isFriendAccepted = notification.type === 'friend-accepted';
+    const isGettingStarted = notification.type === 'getting-started'
+      && notification.topic !== 'welcome'
+      && notification.tripId === tripId;
+    if (!isWelcome && !isGettingStarted && !isFriendAccepted) return;
+    const key = isWelcome ? 'welcome' : notification.id;
+    if (!uniqueNotifications.has(key)) uniqueNotifications.set(key, notification);
+  });
+  return [...uniqueNotifications.values()];
+}
+
+function updateFriendRequestBadge(count, unreadNotifications = 0) {
+  const pendingCount = Number.isInteger(count) ? Math.max(0, count) : 0;
+  const unreadCount = Number.isInteger(unreadNotifications) ? Math.max(0, unreadNotifications) : 0;
+  const previousTotal = notificationRequestCount + notificationUnreadCount;
+  notificationRequestCount = pendingCount;
+  notificationUnreadCount = unreadCount;
+  const notificationCount = notificationRequestCount + notificationUnreadCount;
+  const label = friendText(
+    notificationCount
+      ? `${notificationCount} new notification${notificationCount === 1 ? '' : 's'}`
+      : 'Notifications',
+    notificationCount ? `${notificationCount} 則新通知` : '通知',
+  );
+  const requestLabel = friendText(
+    pendingCount ? `${pendingCount} pending requests and trip invitations` : 'View requests and invitations',
+    pendingCount ? `${pendingCount} 個待處理的交友與行程邀請` : '查看交友與行程邀請',
+  );
+  friendRequestBadge.hidden = pendingCount === 0;
+  friendRequestBadge.textContent = pendingCount ? String(pendingCount) : '';
+  friendRequestBadge.setAttribute('aria-label', requestLabel);
+  notificationBadge.hidden = notificationCount === 0;
+  notificationBadge.textContent = notificationCount > 99 ? '99+' : String(notificationCount);
+  notificationCenterBtn.setAttribute('aria-label', label);
+  if (notificationCount > previousTotal) ringNotificationBell();
+  syncNotificationBellTimer(notificationCount);
+}
+
+function ringNotificationBell() {
+  notificationCenterBtn.classList.remove('is-ringing');
+  if (notificationRingResetTimer) clearTimeout(notificationRingResetTimer);
+  requestAnimationFrame(() => {
+    notificationCenterBtn.classList.add('is-ringing');
+    notificationRingResetTimer = window.setTimeout(() => {
+      notificationCenterBtn.classList.remove('is-ringing');
+      notificationRingResetTimer = null;
+    }, 300);
+  });
+}
+
+function syncNotificationBellTimer(notificationCount = notificationRequestCount + notificationUnreadCount) {
+  if (notificationCount <= 0 || document.visibilityState === 'hidden') {
+    if (notificationRingTimer) clearInterval(notificationRingTimer);
+    notificationRingTimer = null;
+    return;
+  }
+  if (!notificationRingTimer) {
+    notificationRingTimer = window.setInterval(() => {
+      if (notificationRequestCount + notificationUnreadCount > 0) ringNotificationBell();
+    }, 30000);
+  }
+}
+
+function getUnshownFriendRequest() {
+  return friendOverviewCache.incomingRequests.find((request) => (
+    !request.notificationDismissed
+      && !ambientShownFriendRequestKeys.has(getFriendRequestNotificationKey(request))
+  ));
+}
+
+function getFriendRequestNotificationKey(request) {
+  return `${friendOverviewCache.uid}:${request.senderUid}:${request.createdAt || ''}`;
+}
+
+function getAmbientSystemNotificationKey(notification) {
+  return `${notificationListenersUid}:${notification.id}`;
+}
+
+function getNotificationCreatedAtMillis(value) {
+  if (typeof value?.toMillis === 'function') return value.toMillis();
+  if (Number.isFinite(value?.seconds)) return value.seconds * 1000;
+  const timestamp = typeof value === 'number' ? value : Date.parse(value || '');
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+function isRecentNotification(createdAt, listenerStartedAt) {
+  const timestamp = getNotificationCreatedAtMillis(createdAt);
+  return timestamp > 0 && timestamp >= listenerStartedAt - AMBIENT_NOTIFICATION_RECENT_WINDOW_MS;
+}
+
+function clearAmbientSystemNotificationTimer() {
+  if (ambientSystemNotificationTimer) {
+    clearTimeout(ambientSystemNotificationTimer);
+    ambientSystemNotificationTimer = null;
+  }
+}
+
+function presentNextAmbientNotification() {
+  if (activeAmbientNotification || ambientNotificationAdvanceTimer
+    || document.visibilityState === 'hidden') return;
+  const notification = ambientNotificationQueue.shift();
+  if (notification) showAmbientNotificationToast(notification);
+}
+
+function enqueueAmbientNotificationToast(notification) {
+  ambientNotificationQueue.push(notification);
+  presentNextAmbientNotification();
+}
+
+function hideAmbientNotificationToast(advance = true) {
+  if (!ambientNotificationToast) return;
+  if (ambientNotificationDismissTimer) {
+    clearTimeout(ambientNotificationDismissTimer);
+    ambientNotificationDismissTimer = null;
+  }
+  if (ambientNotificationAdvanceTimer) {
+    clearTimeout(ambientNotificationAdvanceTimer);
+    ambientNotificationAdvanceTimer = null;
+  }
+  const restoreFocus = ambientNotificationToast.contains(document.activeElement);
+  ambientNotificationToast.classList.remove('is-visible');
+  ambientNotificationToast.setAttribute('aria-hidden', 'true');
+  ambientNotificationToast.inert = true;
+  activeAmbientNotification = null;
+  if (restoreFocus && document.visibilityState === 'visible') {
+    notificationCenterBtn.focus({ preventScroll: true });
+  }
+  if (advance !== false && ambientNotificationQueue.length) {
+    ambientNotificationAdvanceTimer = window.setTimeout(() => {
+      ambientNotificationAdvanceTimer = null;
+      presentNextAmbientNotification();
+    }, 180);
+  }
+}
+
+function showItineraryDayCompleteToast(completedCount, remainingCount, tripStampUnlocked = false, multipleTripStamps = false) {
+  if (!itineraryDayCompleteToast) return;
+  clearTimeout(itineraryDayCompleteToastTimer);
+  const isWrap = remainingCount === 0;
+  const messageKey = tripStampUnlocked
+    ? multipleTripStamps ? 'itineraryTripStampsUnlockedMessage' : 'itineraryTripStampUnlockedMessage'
+    : isWrap
+      ? (completedCount === 1 ? 'itineraryDayWrapMessageSingular' : 'itineraryDayWrapMessage')
+      : (completedCount === 1 ? 'itineraryPlanDoneMessageSingular' : 'itineraryPlanDoneMessage');
+  itineraryDayCompleteTitle.textContent = t(tripStampUnlocked
+    ? multipleTripStamps ? 'itineraryTripStampsUnlockedTitle' : 'itineraryTripStampUnlockedTitle'
+    : isWrap ? 'itineraryDayWrapTitle' : 'itineraryPlanDoneTitle');
+  itineraryDayCompleteMessage.textContent = t(messageKey)
+    .replace('{count}', String(completedCount))
+    .replace('{remaining}', String(remainingCount));
+  itineraryDayCompleteToast.setAttribute('aria-hidden', 'false');
+  itineraryDayCompleteToast.classList.add('is-visible');
+  itineraryDayCompleteToastTimer = window.setTimeout(() => {
+    itineraryDayCompleteToast.classList.remove('is-visible');
+    itineraryDayCompleteToast.setAttribute('aria-hidden', 'true');
+    itineraryDayCompleteToastTimer = null;
+  }, 6000);
+}
+
+function showAmbientNotificationToast(notification) {
+  if (!ambientNotificationToast) return;
+  if (ambientNotificationDismissTimer) clearTimeout(ambientNotificationDismissTimer);
+  const useSystemIcon = notification.kind === 'system' && !notification.avatarId;
+  ambientNotificationAvatar.hidden = useSystemIcon;
+  ambientNotificationSystemIcon.hidden = !useSystemIcon;
+  if (notification.avatarId) {
+    setTravelerAvatarImage(ambientNotificationAvatar, notification.avatarId, notification.sender);
+  } else if (useSystemIcon) {
+    const topic = Object.prototype.hasOwnProperty.call(SYSTEM_NOTIFICATION_ICON_GLYPHS, notification.topic)
+      ? notification.topic
+      : 'welcome';
+    ambientNotificationSystemIcon.className = `system-notification-icon system-notification-icon-${topic} ambient-notification-system-icon`;
+    ambientNotificationSystemIcon.textContent = getSystemNotificationIconGlyph(topic);
+  } else {
+    ambientNotificationAvatar.src = 'assets/Mytinerary-applogo.png';
+  }
+  ambientNotificationAvatar.alt = '';
+  ambientNotificationSender.textContent = notification.kind === 'system' ? '' : notification.sender;
+  ambientNotificationTime.textContent = friendText('now', '現在');
+  ambientNotificationTime.dateTime = new Date().toISOString();
+  ambientNotificationTitle.textContent = notification.title;
+  ambientNotificationMessage.textContent = notification.message;
+  ambientNotificationDismiss.setAttribute(
+    'aria-label',
+    friendText('Dismiss notification', '關閉通知'),
+  );
+  activeAmbientNotification = {
+    kind: notification.kind,
+    topic: notification.topic,
+    senderUid: notification.senderUid,
+  };
+  ambientNotificationToast.inert = false;
+  ambientNotificationToast.setAttribute('aria-hidden', 'false');
+  ambientNotificationToast.classList.add('is-visible');
+  ambientNotificationDismissTimer = window.setTimeout(hideAmbientNotificationToast, 6500);
+}
+
+function showAmbientFriendRequestToast(request) {
+  if (!request || request.notificationDismissed) return false;
+  const key = getFriendRequestNotificationKey(request);
+  if (ambientShownFriendRequestKeys.has(key)) return false;
+  ambientShownFriendRequestKeys.add(key);
+  enqueueAmbientNotificationToast({
+    kind: 'friend-request',
+    sender: request.name || 'Traveler',
+    title: friendText('Friend request', '交友邀請'),
+    message: friendText('Would like to connect with you.', '想與你成為朋友。'),
+    avatarId: request.avatarId,
+    senderUid: request.senderUid,
+  });
+  scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_REPEAT_DELAY);
+  return true;
+}
+
+function showAmbientTripInvitationToast(invitation) {
+  if (!invitation) return false;
+  const key = `${notificationListenersUid}:${invitation.id}`;
+  if (ambientShownTripInvitationKeys.has(key)) return false;
+  ambientShownTripInvitationKeys.add(key);
+  enqueueAmbientNotificationToast({
+    kind: 'trip-invitation',
+    sender: invitation.ownerName || 'Traveler',
+    title: friendText('Trip invitation', '行程邀請'),
+    message: friendText(
+      `${invitation.ownerName || 'A friend'} invited you to ${invitation.tripName || 'a trip'}.`,
+      `${invitation.ownerName || '朋友'} 邀請你加入「${invitation.tripName || '行程'}」。`,
+    ),
+    avatarId: invitation.ownerAvatarId,
+  });
+  scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_REPEAT_DELAY);
+  return true;
+}
+
+function showAmbientSystemNotificationToast(notification, isNewEvent = false) {
+  const copy = getSystemNotificationCopy(notification);
+  if (!copy || (!isNewEvent && ambientSystemToastCount >= AMBIENT_SYSTEM_TOAST_SESSION_LIMIT)) return false;
+  const key = getAmbientSystemNotificationKey(notification);
+  if (ambientShownSystemNotificationKeys.has(key)) return false;
+  ambientShownSystemNotificationKeys.add(key);
+  ambientSystemToastCount += 1;
+  enqueueAmbientNotificationToast({
+    kind: 'system',
+    sender: 'Mytinerary',
+    title: copy.title,
+    message: copy.message,
+    topic: copy.topic,
+    avatarId: copy.topic === 'friend-accepted'
+      ? notification.friendAvatarId || notification.avatarId
+      : '',
+  });
+  scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_REPEAT_DELAY);
+  return true;
+}
+
+function scheduleAmbientSystemNotification(minDelay, maxDelay) {
+  if (ambientSystemNotificationTimer
+    || ambientSystemToastCount >= AMBIENT_SYSTEM_TOAST_SESSION_LIMIT
+    || !notificationListenersUid
+    || document.visibilityState === 'hidden') return;
+  const delay = minDelay + Math.floor(Math.random() * (maxDelay - minDelay + 1));
+  ambientSystemNotificationTimer = window.setTimeout(() => {
+    ambientSystemNotificationTimer = null;
+    if (document.visibilityState === 'hidden') return;
+    if (document.querySelector('.modal-overlay:not(.hidden), dialog[open]')) {
+      scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_REPEAT_DELAY);
+      return;
+    }
+    const pendingRequest = getUnshownFriendRequest();
+    if (pendingRequest) {
+      if (!showAmbientFriendRequestToast(pendingRequest)) {
+        scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_REPEAT_DELAY);
+      }
+      return;
+    }
+    const notifications = friendOverviewCache.notifications.filter((notification) => (
+      getSystemNotificationCopy(notification)
+        && !ambientShownSystemNotificationKeys.has(getAmbientSystemNotificationKey(notification))
+    ));
+    if (!notifications.length) return;
+    const notification = notifications[Math.floor(Math.random() * notifications.length)];
+    showAmbientSystemNotificationToast(notification);
+  }, delay);
+}
+
+function stopNotificationListeners() {
+  clearAmbientSystemNotificationTimer();
+  ambientNotificationQueue.length = 0;
+  hideAmbientNotificationToast(false);
+  notificationUnsubscribers.forEach((unsubscribe) => unsubscribe());
+  notificationUnsubscribers = [];
+  notificationListenersUid = '';
+  notificationListenersTripId = '';
+}
+
+function startNotificationListeners(user = window.itinerarySync?.getCurrentUser?.()) {
+  const uid = user?.uid && !user.anonymous ? user.uid : '';
+  const tripId = state.activeTripId || '';
+  if (notificationListenersUid === uid && notificationListenersTripId === tripId) return;
+  stopNotificationListeners();
+  friendOverviewCache = { uid, tripId, friendCount: 0, friends: [], friendsLoaded: false, incomingRequests: [], incomingTripInvitations: [], notifications: [] };
+  friendOverviewFetchedAt = 0;
+  updateFriendRequestBadge(0, false);
+  if (!uid || !window.firebase?.firestore) return;
+
+  notificationListenersUid = uid;
+  notificationListenersTripId = tripId;
+  const database = firebase.firestore();
+  const incomingRequestsRef = database.collection('friendRequests')
+    .doc(uid)
+    .collection('incoming')
+    .where('status', '==', 'pending');
+  const incomingTripInvitationsRef = database.collection('tripInvitations')
+    .doc(uid)
+    .collection('incoming')
+    .where('status', '==', 'pending');
+  const notificationsRef = database.collection('systemNotifications').doc(uid).collection('items');
+  const listenerStartedAt = Date.now();
+  let receivedInitialRequestServerSnapshot = false;
+  let previousUnreadRequestKeys = new Set();
+  let receivedInitialTripInvitationServerSnapshot = false;
+  let previousTripInvitationIds = new Set();
+  let receivedInitialSystemServerSnapshot = false;
+  let previousSystemNotificationIds = new Set();
+  notificationUnsubscribers = [
+    incomingRequestsRef.onSnapshot((snapshot) => {
+      if (window.itinerarySync?.getCurrentUser?.()?.uid !== uid) return;
+      const requests = snapshot.docs.map((document) => {
+        const request = document.data();
+        return {
+          senderUid: document.id,
+          name: request.senderName || 'Traveler',
+          avatarId: request.senderAvatarId || '',
+          createdAt: getNotificationCreatedAtMillis(request.createdAt),
+          notificationDismissed: request.notificationDismissed === true,
+        };
+      });
+      const unreadRequests = requests.filter((request) => !request.notificationDismissed);
+      const unreadRequestKeys = new Set(unreadRequests.map(getFriendRequestNotificationKey));
+      const newRequests = receivedInitialRequestServerSnapshot
+        ? unreadRequests.filter((request) => !previousUnreadRequestKeys.has(
+          getFriendRequestNotificationKey(request),
+        ))
+        : unreadRequests.filter((request) => (
+          isRecentNotification(request.createdAt, listenerStartedAt)
+        ));
+      previousUnreadRequestKeys = unreadRequestKeys;
+      if (snapshot.metadata?.fromCache !== true) receivedInitialRequestServerSnapshot = true;
+      friendOverviewCache.incomingRequests = requests;
+      updateFriendRequestBadge(
+        unreadRequests.length + friendOverviewCache.incomingTripInvitations.length,
+        friendOverviewCache.notifications.filter((notification) => notification.dismissed !== true).length,
+      );
+      newRequests.forEach(showAmbientFriendRequestToast);
+      scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_INITIAL_DELAY);
+      if (!friendRequestsModal.classList.contains('hidden')) {
+        renderFriendRequests(friendOverviewCache.incomingRequests, friendOverviewCache.notifications, friendOverviewCache.incomingTripInvitations);
+      }
+    }, (error) => console.error('Could not listen for friend requests', error)),
+    incomingTripInvitationsRef.onSnapshot((snapshot) => {
+      if (window.itinerarySync?.getCurrentUser?.()?.uid !== uid) return;
+      const invitations = snapshot.docs.map((document) => {
+        const invitation = document.data();
+        return {
+          id: document.id,
+          ownerName: invitation.ownerName || 'Traveler',
+          ownerAvatarId: invitation.ownerAvatarId || '',
+          tripName: invitation.tripName || '',
+          createdAt: getNotificationCreatedAtMillis(invitation.createdAt),
+        };
+      });
+      const newInvitations = receivedInitialTripInvitationServerSnapshot
+        ? invitations.filter((invitation) => !previousTripInvitationIds.has(invitation.id))
+        : invitations.filter((invitation) => (
+          isRecentNotification(invitation.createdAt, listenerStartedAt)
+        ));
+      previousTripInvitationIds = new Set(invitations.map((invitation) => invitation.id));
+      if (snapshot.metadata?.fromCache !== true) receivedInitialTripInvitationServerSnapshot = true;
+      friendOverviewCache.incomingTripInvitations = invitations;
+      updateFriendRequestBadge(
+        friendOverviewCache.incomingRequests.filter((request) => !request.notificationDismissed).length
+          + invitations.length,
+        friendOverviewCache.notifications.filter((notification) => notification.dismissed !== true).length,
+      );
+      if (!friendRequestsModal.classList.contains('hidden')) {
+        renderFriendRequests(friendOverviewCache.incomingRequests, friendOverviewCache.notifications, invitations);
+      }
+      newInvitations.forEach(showAmbientTripInvitationToast);
+      scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_INITIAL_DELAY);
+    }, (error) => console.error('Could not listen for trip invitations', error)),
+    notificationsRef.onSnapshot((snapshot) => {
+      if (window.itinerarySync?.getCurrentUser?.()?.uid !== uid) return;
+      const notifications = normalizeSystemNotifications(
+        snapshot.docs.map((document) => ({ id: document.id, ...document.data() })),
+        state.activeTripId,
+      );
+      const newNotifications = receivedInitialSystemServerSnapshot
+        ? notifications.filter((notification) => !previousSystemNotificationIds.has(notification.id))
+        : notifications.filter((notification) => (
+          isRecentNotification(notification.createdAt, listenerStartedAt)
+        ));
+      previousSystemNotificationIds = new Set(notifications.map((notification) => notification.id));
+      if (snapshot.metadata?.fromCache !== true) receivedInitialSystemServerSnapshot = true;
+      friendOverviewCache.notifications = notifications;
+      updateFriendRequestBadge(
+        friendOverviewCache.incomingRequests.filter((request) => !request.notificationDismissed).length
+          + friendOverviewCache.incomingTripInvitations.length,
+        friendOverviewCache.notifications.filter((notification) => notification.dismissed !== true).length,
+      );
+      if (!friendRequestsModal.classList.contains('hidden')) {
+        renderFriendRequests(friendOverviewCache.incomingRequests, friendOverviewCache.notifications, friendOverviewCache.incomingTripInvitations);
+      }
+      newNotifications.forEach((notification) => showAmbientSystemNotificationToast(notification, true));
+      scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_INITIAL_DELAY);
+    }, (error) => console.error('Could not listen for system notifications', error)),
+  ];
+  scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_INITIAL_DELAY);
+}
+
+async function refreshFriendNotifications() {
+  if (document.visibilityState === 'hidden') return;
+  const user = window.itinerarySync?.getCurrentUser?.();
+  if (!user?.uid) return;
+  try {
+    await loadFriendOverview(true);
+  } catch (error) {
+    console.error('Could not refresh notifications', error);
+  }
+}
+
+window.addEventListener('focus', refreshFriendNotifications);
+document.addEventListener('visibilitychange', () => {
+  syncNotificationBellTimer();
+  if (document.visibilityState === 'hidden') {
+    clearAmbientSystemNotificationTimer();
+    hideAmbientNotificationToast(false);
+  } else {
+    presentNextAmbientNotification();
+    scheduleAmbientSystemNotification(...AMBIENT_SYSTEM_TOAST_INITIAL_DELAY);
+  }
+  void refreshFriendNotifications();
+});
+
+async function loadFriendOverview(force = false, includeFriends = false) {
+  startNotificationListeners();
+  const account = window.itinerarySync?.getCurrentUser?.();
+  const tripId = state.activeTripId || '';
+  if (!account?.uid) {
+    friendOverviewCache = { uid: '', tripId: '', friendCount: 0, friends: [], friendsLoaded: false, incomingRequests: [], incomingTripInvitations: [], notifications: [] };
+    friendOverviewFetchedAt = 0;
+    updateFriendCount(0);
+    updateFriendRequestBadge(0);
+    return friendOverviewCache;
+  }
+  const requestFriends = includeFriends && !account.anonymous;
+  if (friendOverviewPromise) {
+    if (!force) return friendOverviewPromise;
+    try {
+      await friendOverviewPromise;
+    } catch (error) {
+      console.error('Previous friend overview request failed before refresh', error);
+    }
+  }
+  if (!force
+    && friendOverviewCache.uid === account.uid
+    && friendOverviewCache.tripId === tripId
+    && Date.now() - friendOverviewFetchedAt < 60000
+    && (!requestFriends || friendOverviewCache.friendsLoaded)) return friendOverviewCache;
+
+  friendOverviewPromise = (async () => {
+    try {
+      const result = await getFriendCallable('getFriendOverview')({
+        currentTripId: tripId,
+        includeFriends: requestFriends,
+      });
+      const overview = {
+        uid: account.uid,
+        tripId,
+        friendCount: Number.isInteger(result.data?.friendCount) ? Math.max(0, result.data.friendCount) : 0,
+        friends: Array.isArray(result.data?.friends) ? result.data.friends : [],
+        friendsLoaded: requestFriends,
+        incomingRequests: Array.isArray(result.data?.incomingRequests) ? result.data.incomingRequests : [],
+        incomingTripInvitations: Array.isArray(result.data?.incomingTripInvitations) ? result.data.incomingTripInvitations : [],
+        notifications: normalizeSystemNotifications(result.data?.notifications, tripId),
+      };
+      if (window.itinerarySync?.getCurrentUser?.()?.uid === account.uid
+        && (state.activeTripId || '') === tripId) {
+        friendOverviewCache = overview;
+        friendOverviewFetchedAt = Date.now();
+        updateFriendCount(overview.friendCount);
+        updateFriendRequestBadge(
+          overview.incomingRequests.filter((request) => !request.notificationDismissed).length
+            + overview.incomingTripInvitations.length,
+          overview.notifications.filter((notification) => notification.dismissed !== true).length,
+        );
+      }
+      return overview;
+    } finally {
+      friendOverviewPromise = null;
+    }
+  })();
+  return friendOverviewPromise;
+}
+
+function setFriendRequestStatus(message) {
+  friendRequestsStatus.textContent = message;
+}
+
+function createNotificationDismissButton(label, onDismiss) {
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'notification-dismiss-button';
+  dismiss.setAttribute('aria-label', label);
+  dismiss.title = label;
+  dismiss.textContent = '×';
+  dismiss.addEventListener('click', onDismiss);
+  return dismiss;
+}
+
+function updateNotificationCache() {
+  const visibleRequests = friendOverviewCache.incomingRequests.filter(
+    (request) => !request.notificationDismissed,
+  ).length + friendOverviewCache.incomingTripInvitations.length;
+  const visibleSystemNotifications = friendOverviewCache.notifications.filter(
+    (notification) => notification.dismissed !== true,
+  ).length;
+  updateFriendRequestBadge(visibleRequests, visibleSystemNotifications);
+  renderFriendRequests(friendOverviewCache.incomingRequests, friendOverviewCache.notifications);
+}
+
+async function dismissSystemNotification(notificationId, dismissButton) {
+  dismissButton.disabled = true;
+  try {
+    await getFriendCallable('markSystemNotificationsRead')({
+      notificationIds: [notificationId],
+      currentTripId: state.activeTripId,
+    });
+    friendOverviewCache.notifications = friendOverviewCache.notifications
+      .filter((notification) => notification.id !== notificationId);
+    updateNotificationCache();
+    setFriendRequestStatus('');
+  } catch (error) {
+    console.error('Could not dismiss system notification', error);
+    dismissButton.disabled = false;
+    setFriendRequestStatus(friendText(
+      'Could not dismiss this notification. Try again.',
+      '無法關閉此通知，請再試一次。',
+    ));
+  }
+}
+
+async function dismissFriendRequestNotification(senderUid, dismissButton) {
+  dismissButton.disabled = true;
+  try {
+    await getFriendCallable('dismissFriendRequestNotification')({ senderUid });
+    friendOverviewCache.incomingRequests = friendOverviewCache.incomingRequests.map((request) => (
+      request.senderUid === senderUid ? { ...request, notificationDismissed: true } : request
+    ));
+    updateNotificationCache();
+    setFriendRequestStatus('');
+  } catch (error) {
+    console.error('Could not dismiss friend request notification', error);
+    dismissButton.disabled = false;
+    setFriendRequestStatus(friendText(
+      'Could not dismiss this notification. Try again.',
+      '無法關閉此通知，請再試一次。',
+    ));
+  }
+}
+
+function renderFriendRequests(
+  requests,
+  notifications = friendOverviewCache.notifications,
+  tripInvitations = friendOverviewCache.incomingTripInvitations,
+) {
+  friendRequestsList.replaceChildren();
+  const notificationOrder = [
+    'friend-accepted', 'welcome', 'help-desk-guide', 'first-bill',
+    'first-shopping-item', 'trip-dates', 'packing-board',
+  ];
+  const getNotificationOrderKey = (notification) => (
+    notification.type === 'welcome' || notification.type === 'friend-accepted'
+      ? notification.type
+      : notification.topic
+  );
+  [...notifications]
+    .sort((left, right) => notificationOrder.indexOf(getNotificationOrderKey(left))
+      - notificationOrder.indexOf(getNotificationOrderKey(right)))
+    .forEach((notification) => {
+      const copy = getSystemNotificationCopy(notification);
+      if (!copy) return;
+      const item = document.createElement('article');
+      item.className = 'system-notification-row';
+      item.setAttribute('role', 'listitem');
+      const icon = document.createElement('span');
+      const { topic } = copy;
+      icon.className = `system-notification-icon system-notification-icon-${topic}`;
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = getSystemNotificationIconGlyph(topic);
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'system-notification-action';
+      action.setAttribute('aria-label', friendText(`Open ${copy.title}`, `前往${copy.title}`));
+      const content = document.createElement('div');
+      content.className = 'system-notification-copy';
+      const heading = document.createElement('strong');
+      heading.textContent = copy.title;
+      const message = document.createElement('p');
+      message.textContent = copy.message;
+      content.append(heading, message);
+      action.append(icon, content);
+      action.addEventListener('click', () => {
+        if (notification.type === 'friend-accepted') {
+          void openFriendList();
+          return;
+        }
+        openNotificationDestination(topic);
+      });
+      const dismiss = createNotificationDismissButton(
+        friendText(`Dismiss ${copy.title}`, `關閉「${copy.title}」`),
+        (event) => dismissSystemNotification(notification.id, event.currentTarget),
+      );
+      item.append(action, dismiss);
+      friendRequestsList.appendChild(item);
+    });
+  const visibleRequests = requests.filter((request) => !request.notificationDismissed);
+  if (!visibleRequests.length && !tripInvitations.length) {
+    const empty = document.createElement('p');
+    empty.className = 'friend-requests-empty';
+    empty.textContent = friendText(
+      'No pending friend requests or trip invitations.',
+      '目前沒有待處理的交友或行程邀請。',
+    );
+    empty.setAttribute('role', 'listitem');
+    friendRequestsList.appendChild(empty);
+  }
+
+  tripInvitations.forEach((invitation) => {
+    const row = document.createElement('div');
+    row.className = 'friend-request-row';
+    row.setAttribute('role', 'listitem');
+    const avatar = document.createElement('img');
+    avatar.className = 'friend-request-avatar';
+    avatar.alt = '';
+    setTravelerAvatarImage(avatar, invitation.ownerAvatarId, invitation.ownerName);
+    const copy = document.createElement('div');
+    copy.className = 'friend-request-copy';
+    const name = document.createElement('strong');
+    name.className = 'friend-request-name';
+    name.textContent = invitation.ownerName;
+    const title = document.createElement('span');
+    title.className = 'friend-request-title';
+    title.textContent = friendText('Trip invitation', '行程邀請');
+    const message = document.createElement('p');
+    message.className = 'friend-request-message';
+    message.textContent = friendText(
+      `Invited you to join ${invitation.tripName || 'a trip'}.`,
+      `邀請你加入「${invitation.tripName || '行程'}」。`,
+    );
+    copy.append(name, title, message);
+    const actions = document.createElement('div');
+    actions.className = 'friend-request-actions';
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'btn-primary';
+    accept.textContent = friendText('Accept', '接受');
+    accept.setAttribute('aria-label', friendText(
+      `Accept trip invitation from ${invitation.ownerName}`,
+      `接受 ${invitation.ownerName} 的行程邀請`,
+    ));
+    const decline = document.createElement('button');
+    decline.type = 'button';
+    decline.className = 'btn-secondary';
+    decline.textContent = friendText('Decline', '拒絕');
+    decline.setAttribute('aria-label', friendText(
+      `Decline trip invitation from ${invitation.ownerName}`,
+      `拒絕 ${invitation.ownerName} 的行程邀請`,
+    ));
+    accept.addEventListener('click', () => respondToTripInvitation(invitation.id, true));
+    decline.addEventListener('click', () => respondToTripInvitation(invitation.id, false));
+    actions.append(accept, decline);
+    row.append(avatar, copy, actions);
+    friendRequestsList.appendChild(row);
+  });
+
+  visibleRequests.forEach((request) => {
+    const row = document.createElement('div');
+    row.className = 'friend-request-row';
+    row.setAttribute('role', 'listitem');
+    const avatar = document.createElement('img');
+    avatar.className = 'friend-request-avatar';
+    avatar.alt = '';
+    setTravelerAvatarImage(avatar, request.avatarId, request.name);
+    const copy = document.createElement('div');
+    copy.className = 'friend-request-copy';
+    const name = document.createElement('strong');
+    name.className = 'friend-request-name';
+    name.textContent = request.name;
+    const title = document.createElement('span');
+    title.className = 'friend-request-title';
+    title.textContent = friendText('Friend request', '交友邀請');
+    const message = document.createElement('p');
+    message.className = 'friend-request-message';
+    message.textContent = friendText('Would like to connect with you.', '想與你成為朋友。');
+    copy.append(name, title, message);
+    const actions = document.createElement('div');
+    actions.className = 'friend-request-actions';
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'btn-primary';
+    accept.textContent = friendText('Accept', '接受');
+    accept.setAttribute('aria-label', friendText(
+      `Accept friend request from ${request.name}`,
+      `接受 ${request.name} 的交友邀請`,
+    ));
+    const decline = document.createElement('button');
+    decline.type = 'button';
+    decline.className = 'btn-secondary';
+    decline.textContent = friendText('Decline', '拒絕');
+    decline.setAttribute('aria-label', friendText(
+      `Decline friend request from ${request.name}`,
+      `拒絕 ${request.name} 的交友邀請`,
+    ));
+    const dismiss = createNotificationDismissButton(
+      friendText(`Dismiss friend request from ${request.name}`, `關閉 ${request.name} 的交友邀請通知`),
+      (event) => dismissFriendRequestNotification(request.senderUid, event.currentTarget),
+    );
+    accept.addEventListener('click', () => respondToFriendRequest(request.senderUid, true));
+    decline.addEventListener('click', () => respondToFriendRequest(request.senderUid, false));
+    actions.append(accept, decline);
+    row.append(avatar, copy, actions, dismiss);
+    friendRequestsList.appendChild(row);
+  });
+}
+
+async function respondToFriendRequest(senderUid, accept) {
+  const requestedFriend = friendOverviewCache.incomingRequests.find(
+    (request) => request.senderUid === senderUid,
+  );
+  friendRequestsList.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+  setFriendRequestStatus(friendText('Updating friend request…', '正在更新交友邀請…'));
+  try {
+    const response = await getFriendCallable('respondToFriendRequest')({ senderUid, accept });
+    if (accept && response.data?.notification) {
+      showAmbientSystemNotificationToast(response.data.notification, true);
+    } else if (accept && requestedFriend) {
+      enqueueAmbientNotificationToast({
+        kind: 'system',
+        sender: 'Mytinerary',
+        title: friendText('Friend request accepted', '交友邀請已接受'),
+        message: friendText(
+          `You and ${requestedFriend.name} are now friends.`,
+          `你和 ${requestedFriend.name} 成為朋友了。`,
+        ),
+        avatarId: requestedFriend.avatarId,
+      });
+    }
+  } catch (error) {
+    console.error('Could not respond to friend request', error);
+    setFriendRequestStatus(friendText('Could not update this request. Try again.', '無法更新邀請，請再試一次。'));
+    renderFriendRequests(friendOverviewCache.incomingRequests, friendOverviewCache.notifications);
+    return;
+  }
+
+  friendOverviewCache.incomingRequests = friendOverviewCache.incomingRequests
+    .filter((request) => request.senderUid !== senderUid);
+  if (accept) updateFriendCount(friendCount + 1);
+  renderFriendRequests(friendOverviewCache.incomingRequests, friendOverviewCache.notifications);
+  if (tripMemberProfileTarget?.uid === senderUid && accept) {
+    await refreshTripMemberRelationship();
+  }
+  try {
+    const overview = await loadFriendOverview(true);
+    renderFriendRequests(overview.incomingRequests, overview.notifications);
+    setFriendRequestStatus('');
+  } catch (error) {
+    console.error('Friend request changed, but the inbox could not refresh', error);
+    setFriendRequestStatus(friendText(
+      'Request updated, but the inbox could not refresh. Reopen it to try again.',
+      '邀請已更新，但無法重新載入清單；請關閉後再試。',
+    ));
+  }
+}
+
+function openTripInvitationPinDialog(invitation) {
+  activeTripInvitationPin = invitation;
+  tripInvitationPinSubmitting = false;
+  tripInvitationPinKicker.textContent = friendText('Private trip', '私人行程');
+  tripInvitationPinTitle.textContent = friendText('Enter trip PIN', '輸入行程密碼');
+  tripInvitationPinDescription.textContent = friendText(
+    `Enter the 4-digit PIN to join ${invitation.tripName || 'this trip'}.`,
+    `輸入 4 位數密碼以加入「${invitation.tripName || '行程'}」。`,
+  );
+  tripInvitationPinLabel.textContent = friendText('4-digit PIN', '4 位數密碼');
+  tripInvitationPinInput.setAttribute('aria-label', friendText('4-digit PIN', '4 位數密碼'));
+  tripInvitationPinSubmitBtn.textContent = friendText('Continue', '繼續');
+  tripInvitationPinCancelBtn.textContent = friendText('Not now', '稍後再說');
+  tripInvitationPinInput.value = '';
+  tripInvitationPinInput.disabled = false;
+  updatePinDigits(tripInvitationPinInput, tripInvitationPinDigits);
+  tripInvitationPinSubmitBtn.disabled = true;
+  tripInvitationPinCancelBtn.disabled = false;
+  tripInvitationPinStatus.textContent = '';
+  if (!tripInvitationPinDialog.open) tripInvitationPinDialog.showModal();
+  requestAnimationFrame(() => tripInvitationPinInput.focus());
+}
+
+function getTripInvitationPinError(error) {
+  if (error?.details?.reason === 'trip-plan-limit') return t('freeTripPlanLimitReached');
+  const code = String(error?.code || '');
+  if (code.includes('resource-exhausted')) {
+    return friendText('Too many attempts. Try again in 15 minutes.', '嘗試次數過多，請在 15 分鐘後再試。');
+  }
+  if (code.includes('permission-denied')) {
+    return friendText('That PIN is incorrect. Try again.', '密碼不正確，請再試一次。');
+  }
+  if (code.includes('invalid-argument')) {
+    return friendText('Enter the 4-digit trip PIN.', '請輸入 4 位數行程密碼。');
+  }
+  if (code.includes('not-found') || code.includes('failed-precondition')) {
+    return friendText('This invitation is no longer available.', '此行程邀請已無法使用。');
+  }
+  return friendText('Could not join this trip. Try again.', '無法加入行程，請再試一次。');
+}
+
+tripInvitationPinInput.addEventListener('input', () => {
+  tripInvitationPinInput.value = tripInvitationPinInput.value.replace(/\D/g, '').slice(0, 4);
+  updatePinDigits(tripInvitationPinInput, tripInvitationPinDigits);
+  tripInvitationPinSubmitBtn.disabled = tripInvitationPinInput.value.length !== 4;
+  tripInvitationPinStatus.textContent = '';
+});
+
+tripInvitationPinForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!activeTripInvitationPin || !/^\d{4}$/.test(tripInvitationPinInput.value)) return;
+  void respondToTripInvitation(activeTripInvitationPin.id, true, tripInvitationPinInput.value);
+});
+
+tripInvitationPinCancelBtn.addEventListener('click', () => tripInvitationPinDialog.close());
+tripInvitationPinDialog.addEventListener('cancel', (event) => {
+  if (tripInvitationPinSubmitting) event.preventDefault();
+});
+tripInvitationPinDialog.addEventListener('close', () => {
+  activeTripInvitationPin = null;
+  tripInvitationPinSubmitting = false;
+  tripInvitationPinInput.value = '';
+  tripInvitationPinInput.disabled = false;
+  updatePinDigits(tripInvitationPinInput, tripInvitationPinDigits);
+  tripInvitationPinSubmitBtn.disabled = true;
+  tripInvitationPinCancelBtn.disabled = false;
+  tripInvitationPinStatus.textContent = '';
+});
+
+async function respondToTripInvitation(invitationId, accept, pin = '') {
+  const invitation = friendOverviewCache.incomingTripInvitations.find(
+    (item) => item.id === invitationId,
+  ) || (activeTripInvitationPin?.id === invitationId ? activeTripInvitationPin : null);
+  if (!invitation) return;
+  const notificationButtons = friendRequestsList.querySelectorAll('button');
+  notificationButtons.forEach((button) => { button.disabled = true; });
+  if (pin) {
+    tripInvitationPinSubmitting = true;
+    tripInvitationPinInput.disabled = true;
+    tripInvitationPinSubmitBtn.disabled = true;
+    tripInvitationPinCancelBtn.disabled = true;
+    tripInvitationPinStatus.textContent = friendText('Checking PIN…', '正在確認密碼…');
+  } else {
+    setFriendRequestStatus(friendText('Updating trip invitation…', '正在更新行程邀請…'));
+  }
+
+  let response;
+  try {
+    response = await window.itinerarySync.respondToTripInvitation(invitationId, accept, pin);
+  } catch (error) {
+    console.error('Could not respond to trip invitation', error);
+    if (pin) {
+      tripInvitationPinSubmitting = false;
+      tripInvitationPinInput.disabled = false;
+      tripInvitationPinCancelBtn.disabled = false;
+      tripInvitationPinStatus.textContent = getTripInvitationPinError(error);
+      tripInvitationPinSubmitBtn.disabled = tripInvitationPinInput.value.length !== 4;
+      tripInvitationPinInput.focus();
+    } else {
+      setFriendRequestStatus(friendText(
+        'Could not update this invitation. Try again.',
+        '無法更新行程邀請，請再試一次。',
+      ));
+      renderFriendRequests(
+        friendOverviewCache.incomingRequests,
+        friendOverviewCache.notifications,
+        friendOverviewCache.incomingTripInvitations,
+      );
+    }
+    friendRequestsList.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+    return;
+  }
+
+  if (accept && response?.requiresPin) {
+    notificationButtons.forEach((button) => { button.disabled = false; });
+    setFriendRequestStatus('');
+    openTripInvitationPinDialog(invitation);
+    return;
+  }
+
+  tripInvitationPinSubmitting = false;
+  if (accept && response?.accepted !== true) {
+    if (pin) {
+      tripInvitationPinInput.disabled = false;
+      tripInvitationPinCancelBtn.disabled = false;
+      tripInvitationPinStatus.textContent = getTripInvitationPinError(
+        new Error('Trip invitation was not accepted.'),
+      );
+      tripInvitationPinSubmitBtn.disabled = false;
+    } else {
+      setFriendRequestStatus(friendText(
+        'Could not join this trip. Try again.',
+        '無法加入行程，請再試一次。',
+      ));
+    }
+    notificationButtons.forEach((button) => { button.disabled = false; });
+    return;
+  }
+
+  if (tripInvitationPinDialog.open) tripInvitationPinDialog.close();
+  friendOverviewCache.incomingTripInvitations = friendOverviewCache.incomingTripInvitations
+    .filter((item) => item.id !== invitationId);
+  updateNotificationCache();
+  if (accept) {
+    closeFriendRequests();
+    newTripSuccessTitle.textContent = friendText('Trip joined', '已加入行程');
+    newTripSuccessMessage.textContent = friendText(
+      `You successfully joined ${invitation.tripName || 'the trip'}.`,
+      `你已成功加入「${invitation.tripName || '行程'}」。`,
+    );
+    openNewTripSuccessModal();
+    try {
+      await reconcileTripLibraryFromCloud(true);
+    } catch (error) {
+      console.error('Trip invitation was accepted, but the trip list could not refresh', error);
+    }
+  } else {
+    setFriendRequestStatus(friendText('Trip invitation declined.', '已拒絕行程邀請。'));
+  }
+  try {
+    const overview = await loadFriendOverview(true);
+    renderFriendRequests(overview.incomingRequests, overview.notifications, overview.incomingTripInvitations);
+  } catch (error) {
+    console.error('Trip invitation changed, but the inbox could not refresh', error);
+    setFriendRequestStatus(friendText(
+      'Invitation updated, but the inbox could not refresh. Reopen it to try again.',
+      '行程邀請已更新，但無法重新載入清單；請關閉後再試。',
+    ));
+  }
+}
+
+function openNotificationDestination(topic) {
+  if (topic === 'help-desk-guide') {
+    closeFriendRequests();
+    desktopHelpBtn.click();
+    return;
+  }
+  const viewName = topic === 'first-bill' ? 'wallet'
+    : topic === 'first-shopping-item' ? 'shopping' : 'itinerary';
+  closeFriendRequests();
+  setActiveAppView(viewName);
+  if (topic === 'packing-board') {
+    itineraryPackingBoard.hidden = false;
+    itineraryActivityList.classList.add('is-packing-board-open');
+    tripPackingShortcut.setAttribute('aria-pressed', 'true');
+    renderItineraryPackingBoard();
+    requestAnimationFrame(() => {
+      itineraryPackingBoard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return;
+  }
+  if (topic === 'trip-dates') {
+    tripSettings.classList.remove('hidden');
+    setTripSettingsExpanded(true);
+  }
+  requestAnimationFrame(() => {
+    if (topic === 'trip-dates') {
+      const picker = tripDateRangeInput?._flatpickr;
+      (picker?.altInput || tripDateRangeInput)?.focus();
+      picker?.open();
+    } else if (topic === 'first-bill') {
+      addExpenseBtn.focus();
+    } else {
+      [...appTabs].find((tab) => tab.dataset.appTab === viewName)?.focus();
+    }
+  });
+}
+
+function currentTripHasGettingStartedTopic(topic) {
+  if (topic === 'first-bill') {
+    return (Array.isArray(state.bills) && state.bills.length > 0)
+      || (Array.isArray(state.activities) && state.activities.some((activity) => Boolean(activity?.expense)));
+  }
+  if (topic === 'first-shopping-item') {
+    return Array.isArray(state.activities) && state.activities.some(
+      (activity) => activity?.category === 'shopping'
+        && Array.isArray(activity.shoppingItems)
+        && activity.shoppingItems.length > 0,
+    );
+  }
+  if (topic === 'trip-dates') {
+    const cityDates = Array.isArray(state.cities)
+      ? state.cities.flatMap((city) => [city?.startDate, city?.endDate])
+      : [];
+    const activityDates = Array.isArray(state.activities)
+      ? state.activities.map((activity) => activity?.date)
+      : [];
+    return [state.tripStartDate, state.tripEndDate, ...cityDates, ...activityDates]
+      .some((date) => typeof date === 'string' && date.trim());
+  }
+  if (topic === 'packing-board') {
+    return (Array.isArray(state.packingItems) && state.packingItems.length > 0)
+      || (Array.isArray(state.packingBoardItems) && state.packingBoardItems.length > 0);
+  }
+  return false;
+}
+
+async function openFriendRequests() {
+  friendRequestsReturnFocus = document.activeElement;
+  renderFriendRequestModalContent();
+  friendRequestsModal.classList.remove('hidden');
+  friendRequestsList.replaceChildren();
+  closeFriendRequestsBtn.focus();
+  const account = window.itinerarySync?.getCurrentUser?.();
+  if (!account?.uid) {
+    setFriendRequestStatus(friendText(
+      'Sign in with Google to view notifications and manage friend requests.',
+      '請使用 Google 登入以查看通知及管理交友邀請。',
+    ));
+    return;
+  }
+  setFriendRequestStatus(friendText('Loading notifications…', '正在載入通知…'));
+  try {
+    const overview = await loadFriendOverview(true);
+    renderFriendRequests(overview.incomingRequests, overview.notifications);
+    setFriendRequestStatus(account.anonymous
+      ? friendText('Sign in with Google to manage friend requests.', '請使用 Google 登入以管理交友邀請。')
+      : '');
+  } catch (error) {
+    console.error('Could not load friend requests', error);
+    friendRequestsList.replaceChildren();
+    setFriendRequestStatus(friendText('Could not load notifications. Try again.', '無法載入通知，請再試一次。'));
+  }
+}
+
+function closeFriendRequests() {
+  friendRequestsModal.classList.add('hidden');
+  if (friendRequestsReturnFocus?.isConnected) friendRequestsReturnFocus.focus();
+}
+
+async function openFriendList() {
+  friendListReturnFocus = document.activeElement;
+  document.getElementById('friendListTitle').textContent = friendText('Friends', '朋友');
+  closeFriendListBtn.setAttribute('aria-label', friendText('Close friends', '關閉朋友清單'));
+  friendListModal.classList.remove('hidden');
+  friendList.replaceChildren();
+  friendListStatus.textContent = '';
+  closeFriendListBtn.focus();
+
+  const account = window.itinerarySync?.getCurrentUser?.();
+  if (!account?.uid || account.anonymous) {
+    friendListStatus.textContent = friendText(
+      'Sign in with Google to view your friends.',
+      '請使用 Google 登入以查看朋友清單。',
+    );
+    return;
+  }
+
+  friendListStatus.textContent = friendText('Loading friends…', '正在載入朋友…');
+  try {
+    const overview = await loadFriendOverview(true, true);
+    renderFriendList(overview.friends);
+    friendListStatus.textContent = '';
+  } catch (error) {
+    console.error('Could not load friends', error);
+    friendList.replaceChildren();
+    friendListStatus.textContent = friendText(
+      'Could not load friends. Try again.',
+      '無法載入朋友清單，請再試一次。',
+    );
+  }
+}
+
+function renderFriendList(friends) {
+  friendList.replaceChildren();
+  if (!friends.length) {
+    const empty = document.createElement('p');
+    empty.className = 'friend-requests-empty';
+    empty.textContent = friendText('You have no friends yet.', '目前還沒有朋友。');
+    empty.setAttribute('role', 'listitem');
+    friendList.appendChild(empty);
+    return;
+  }
+
+  friends.forEach((friend) => {
+    const row = document.createElement('div');
+    row.className = 'friend-list-row';
+    row.setAttribute('role', 'listitem');
+    const avatar = document.createElement('img');
+    avatar.className = 'friend-request-avatar';
+    avatar.alt = '';
+    setTravelerAvatarImage(avatar, friend.avatarId, friend.name);
+    const name = document.createElement('strong');
+    name.className = 'friend-request-name';
+    name.textContent = friend.name;
+    const copy = document.createElement('div');
+    copy.className = 'friend-request-copy';
+    const title = document.createElement('span');
+    title.className = 'friend-request-title';
+    const sharedPlans = Number.isInteger(friend.sharedPlans) ? Math.max(0, friend.sharedPlans) : 0;
+    title.textContent = sharedPlans === 1
+      ? friendText('1 shared plan', '共同規劃 1 個行程')
+      : friendText(`${sharedPlans} shared plans`, `共同規劃 ${sharedPlans} 個行程`);
+    copy.append(name, title);
+    const removeButton = document.createElement('button');
+    removeButton.className = 'friend-list-remove';
+    removeButton.type = 'button';
+    removeButton.setAttribute('aria-label', friendText(
+      `Remove ${friend.name} from friends`,
+      `從朋友清單移除 ${friend.name}`,
+    ));
+    removeButton.title = removeButton.getAttribute('aria-label');
+    removeButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+    removeButton.addEventListener('click', () => openFriendRemoveConfirmation(friend, removeButton));
+    row.append(avatar, copy, removeButton);
+    friendList.appendChild(row);
+  });
+}
+
+function closeFriendList() {
+  friendListModal.classList.add('hidden');
+  if (friendListReturnFocus?.isConnected) friendListReturnFocus.focus();
+}
+
+let friendRemoveHoldTimer = null;
+let friendRemoveHoldCompleted = false;
+
+function openFriendRemoveConfirmation(friend, trigger) {
+  pendingFriendRemoval = friend;
+  friendRemoveReturnFocus = trigger;
+  friendRemoveTitle.textContent = friendText('Remove friend?', '要移除這位朋友嗎？');
+  friendRemoveMessage.textContent = friendText(
+    `Remove ${friend.name} from your friends? Your shared plans and trip access will stay unchanged.`,
+    `確定要從朋友清單移除 ${friend.name} 嗎？你們的共同行程和行程存取權不會改變。`,
+  );
+  resetFriendRemoveHold();
+  friendRemoveCancel.textContent = friendText('Cancel', '取消');
+  friendRemoveModal.classList.remove('hidden');
+  requestAnimationFrame(() => friendRemoveHoldButton.focus());
+}
+
+function closeFriendRemoveConfirmation() {
+  friendRemoveModal.classList.add('hidden');
+  resetFriendRemoveHold();
+  pendingFriendRemoval = null;
+  if (friendRemoveReturnFocus?.isConnected) friendRemoveReturnFocus.focus();
+  else closeFriendListBtn.focus();
+  friendRemoveReturnFocus = null;
+}
+
+function getFriendRemoveHoldDurationMs() {
+  const duration = Number.parseFloat(
+    getComputedStyle(friendRemoveHoldButton).getPropertyValue('--trip-remove-hold-duration'),
+  );
+  return Number.isFinite(duration) && duration > 0 ? duration : 1500;
+}
+
+function setFriendRemoveHoldLabel(text) {
+  friendRemoveHoldLabel.textContent = text;
+  friendRemoveHoldFillLabel.textContent = text;
+}
+
+function resetFriendRemoveHold(preserveStatus = false) {
+  if (friendRemoveHoldTimer !== null) {
+    clearTimeout(friendRemoveHoldTimer);
+    friendRemoveHoldTimer = null;
+  }
+  friendRemoveHoldCompleted = false;
+  friendRemoveHoldButton.classList.remove('is-holding', 'is-complete');
+  friendRemoveHoldButton.disabled = false;
+  friendRemoveHoldButton.removeAttribute('aria-busy');
+  setFriendRemoveHoldLabel(friendText('Hold to remove friend', '按住以移除朋友'));
+  friendRemoveHoldHint.textContent = friendText(
+    'Press and hold for {seconds} seconds to remove this friend.',
+    '請按住 {seconds} 秒以移除這位朋友。',
+  ).replace('{seconds}', String(getFriendRemoveHoldDurationMs() / 1000));
+  friendRemoveStatus.classList.remove('visually-hidden');
+  if (!preserveStatus) friendRemoveStatus.textContent = '';
+}
+
+function cancelFriendRemoveHold() {
+  if (friendRemoveHoldTimer === null) return;
+  clearTimeout(friendRemoveHoldTimer);
+  friendRemoveHoldTimer = null;
+  friendRemoveHoldButton.classList.remove('is-holding', 'is-complete');
+  setFriendRemoveHoldLabel(friendText('Hold to remove friend', '按住以移除朋友'));
+  friendRemoveStatus.textContent = '';
+  friendRemoveStatus.classList.remove('visually-hidden');
+}
+
+function startFriendRemoveHold(event) {
+  if (event.type === 'pointerdown' && event.button !== 0) return;
+  if (friendRemoveHoldTimer !== null || friendRemoveHoldCompleted || friendRemoveHoldButton.disabled) return;
+
+  event.preventDefault();
+  friendRemoveHoldButton.classList.add('is-holding');
+  setFriendRemoveHoldLabel(friendText('Keep holding…', '請持續按住…'));
+  friendRemoveStatus.textContent = friendText('Keep holding…', '請持續按住…');
+  friendRemoveStatus.classList.add('visually-hidden');
+  friendRemoveHoldTimer = window.setTimeout(() => {
+    friendRemoveHoldTimer = null;
+    friendRemoveHoldCompleted = true;
+    friendRemoveHoldButton.classList.remove('is-holding');
+    friendRemoveHoldButton.classList.add('is-complete');
+    friendRemoveHoldButton.disabled = true;
+    friendRemoveHoldButton.setAttribute('aria-busy', 'true');
+    setFriendRemoveHoldLabel(friendText('Removing friend…', '正在移除朋友…'));
+    friendRemoveStatus.textContent = friendText('Removing friend…', '正在移除朋友…');
+    friendRemoveStatus.classList.add('visually-hidden');
+    void confirmFriendRemoval();
+  }, getFriendRemoveHoldDurationMs());
+}
+
+async function confirmFriendRemoval() {
+  if (!pendingFriendRemoval) return;
+  const friend = pendingFriendRemoval;
+  friendRemoveStatus.textContent = friendText('Removing friend…', '正在移除朋友…');
+  try {
+    const result = await getFriendCallable('removeFriend')({ targetUid: friend.uid });
+    if (result.data?.removed !== true) throw new Error('Friend removal was not confirmed');
+    friendOverviewCache.friends = friendOverviewCache.friends
+      .filter((entry) => entry.uid !== friend.uid);
+    friendOverviewCache.friendCount = Math.max(0, friendOverviewCache.friendCount - 1);
+    friendOverviewCache.friendsLoaded = true;
+    friendOverviewFetchedAt = Date.now();
+    updateFriendCount(friendOverviewCache.friendCount);
+    renderFriendList(friendOverviewCache.friends);
+    friendListStatus.textContent = friendText(
+      `${friend.name} was removed from your friends.`,
+      `${friend.name} 已從朋友清單移除。`,
+    );
+    closeFriendRemoveConfirmation();
+  } catch (error) {
+    console.error('Could not remove friend', error);
+    resetFriendRemoveHold(true);
+    friendRemoveStatus.textContent = friendText(
+      'Could not remove this friend. Try again.',
+      '無法移除這位朋友，請再試一次。',
+    );
+  }
+}
+
+function setTripMemberFriendButton(relationship, enabled, message) {
+  const icons = {
+    add: '<path d="M12 5v14M5 12h14"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
+  };
+  const icon = relationship === 'friends' ? icons.check : icons.add;
+  const label = relationship === 'friends'
+    ? friendText('Friends', '已是朋友')
+    : relationship === 'unavailable'
+      ? friendText('Unavailable', '無法新增')
+    : relationship === 'outgoing-pending'
+      ? friendText('Friend request sent', '已送出交友邀請')
+      : relationship === 'declined'
+        ? friendText('Send request again', '再次送出邀請')
+      : relationship === 'incoming-pending'
+          ? friendText('Accept friend request', '接受交友邀請')
+          : friendText('Add friend', '新增朋友');
+  tripMemberProfileFriendBtn.disabled = !enabled;
+  tripMemberProfileFriendBtn.classList.toggle('is-friend', relationship === 'friends');
+  tripMemberProfileFriendBtn.setAttribute('aria-label', label);
+  tripMemberProfileFriendBtn.title = label;
+  tripMemberProfileFriendBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+  tripMemberProfileFriendStatus.textContent = message;
+}
+
+function findUniqueFriendUidByName(friends, name) {
+  const normalizedName = typeof name === 'string' ? name.trim().toLocaleLowerCase() : '';
+  if (!normalizedName || !Array.isArray(friends)) return '';
+  const matches = friends.filter((friend) => (
+    typeof friend?.uid === 'string'
+    && friend.uid
+    && typeof friend.name === 'string'
+    && friend.name.trim().toLocaleLowerCase() === normalizedName
+  ));
+  return matches.length === 1 ? matches[0].uid : '';
+}
+
+async function refreshTripMemberRelationship() {
+  const target = tripMemberProfileTarget;
+  const account = window.itinerarySync?.getCurrentUser?.();
+  if (!account?.uid || account.anonymous) {
+    tripMemberProfileRelationship = 'none';
+    setTripMemberFriendButton(
+      'none',
+      false,
+      friendText('Sign in with Google to add friends.', '請使用 Google 登入以新增朋友。'),
+    );
+    return;
+  }
+  if (!target || !state.activeTripId) {
+    tripMemberProfileRelationship = 'unavailable';
+    setTripMemberFriendButton(
+      'unavailable',
+      false,
+      friendText('This trip member cannot receive friend requests.', '此行程成員目前無法接收交友邀請。'),
+    );
+    return;
+  }
+  setTripMemberFriendButton(
+    'none',
+    false,
+    friendText('Checking friend status…', '正在確認朋友狀態…'),
+  );
+  if (!target.uid) {
+    try {
+      const overview = await loadFriendOverview(true, true);
+      if (tripMemberProfileTarget !== target
+        || tripMemberProfileModal.classList.contains('hidden')) return;
+      target.uid = findUniqueFriendUidByName(overview.friends, target.name);
+    } catch (error) {
+      console.error('Could not resolve the trip member to an existing friend', error);
+      if (tripMemberProfileTarget !== target
+        || tripMemberProfileModal.classList.contains('hidden')) return;
+      tripMemberProfileRelationship = 'unavailable';
+      setTripMemberFriendButton(
+        'unavailable',
+        false,
+        friendText('Friend status is unavailable right now.', '目前無法確認朋友狀態。'),
+      );
+      return;
+    }
+    if (!target.uid) {
+      tripMemberProfileRelationship = 'unavailable';
+      setTripMemberFriendButton(
+        'unavailable',
+        false,
+        friendText('This trip member cannot receive friend requests.', '此行程成員目前無法接收交友邀請。'),
+      );
+      return;
+    }
+  }
+  try {
+    const result = await getFriendCallable('getFriendOverview')({
+      targetUid: target.uid,
+      tripId: state.activeTripId,
+    });
+    if (tripMemberProfileTarget?.uid !== target.uid
+      || tripMemberProfileModal.classList.contains('hidden')) return;
+    const memberProfile = result.data?.memberProfile;
+    tripMemberProfilePassportPlacements = normalizeTravelerPassportPlacements(
+      memberProfile?.passportStampPlacements,
+    );
+    tripMemberProfileCountriesAction.disabled = !memberProfile;
+    renderTripMemberPassport();
+    if (typeof memberProfile?.avatarId === 'string' && memberProfile.avatarId) {
+      target.avatarId = memberProfile.avatarId;
+      setTravelerAvatarImage(tripMemberProfileAvatar, target.avatarId, target.name);
+    }
+    tripMemberProfilePersonality.textContent = getTravelerPersonalityLabel(memberProfile?.travelerPersonality);
+    tripMemberProfilePersonality.dataset.travelerPersonality = memberProfile?.travelerPersonality || '';
+    tripMemberProfilePersonality.hidden = !tripMemberProfilePersonality.textContent;
+    if (memberProfile?.coverPalette && PROFILE_COVER_PALETTES.has(memberProfile.coverPalette)) {
+      tripMemberProfileModal.querySelector('.trip-member-profile-card').dataset.coverPalette = memberProfile.coverPalette;
+    }
+    tripMemberProfileRelationship = result.data?.relationship || 'none';
+    renderTripMemberProfileStats(result.data?.profileStats);
+    const messages = {
+      none: '',
+      friends: '',
+      'outgoing-pending': friendText('Friend request sent.', '已送出交友邀請。'),
+      'incoming-pending': friendText('They sent you a request. Add them back?', '對方已送出邀請，要接受嗎？'),
+      declined: friendText('This request was declined. You can send another request.', '此邀請已被拒絕，你可以再次送出邀請。'),
+      unavailable: friendText(
+        'This member has no saved account profile for friend requests.',
+        '此成員尚未儲存帳戶個人檔案，無法接收交友邀請。',
+      ),
+    };
+    setTripMemberFriendButton(
+      tripMemberProfileRelationship,
+      ['none', 'declined', 'incoming-pending'].includes(tripMemberProfileRelationship),
+      messages[tripMemberProfileRelationship] || '',
+    );
+  } catch (error) {
+    console.error('Could not check trip member friend status', error);
+    setTripMemberFriendButton(
+      'none',
+      false,
+      friendText('Friend status is unavailable right now.', '目前無法確認朋友狀態。'),
+    );
+  }
+}
+
+function renderTripMemberProfileStats(stats) {
+  tripMemberProfileStats.likes.textContent = Number.isInteger(stats?.likes) ? String(stats.likes) : '—';
+  tripMemberProfileStats.countries.textContent = Number.isInteger(stats?.countries) ? String(stats.countries) : '—';
+  tripMemberProfileStats.friends.textContent = Number.isInteger(stats?.friends) ? String(stats.friends) : '—';
+  document.getElementById('tripMemberProfileLikesLabel').textContent = t('likes');
+  document.getElementById('tripMemberProfileCountriesLabel').textContent = t('countries');
+  document.getElementById('tripMemberProfileFriendsLabel').textContent = t('friends');
+}
+
+function renderTripMemberPassport() {
+  tripMemberPassportTitle.textContent = t('tripMemberPassportTitle')
+    .replace('{name}', () => tripMemberProfileTarget?.name || 'Traveler');
+  tripMemberPassportSpread.hidden = tripMemberProfilePassportPlacements.length === 0;
+  tripMemberPassportEmpty.hidden = tripMemberProfilePassportPlacements.length > 0;
+  tripMemberPassportPages.forEach((page, pageIndex) => {
+    const stampLayer = page.querySelector('.traveler-passport-page-stamps');
+    const placements = tripMemberProfilePassportPlacements.filter(
+      (placement) => placement.pageIndex === pageIndex,
+    );
+    stampLayer.replaceChildren();
+    page.classList.toggle('has-stamps', placements.length > 0);
+    placements.forEach((placement) => {
+      const achievement = PASSPORT_ACHIEVEMENTS.find(({ id }) => id === placement.code);
+      const stampName = achievement
+        ? t(achievement.titleKey)
+        : getCountryDisplayName(placement.code);
+      const stamp = document.createElement('span');
+      stamp.className = 'traveler-passport-placed-stamp trip-member-passport-stamp';
+      stamp.classList.toggle('is-achievement-placement', !!achievement);
+      stamp.setAttribute('role', 'img');
+      stamp.setAttribute('aria-label', achievement
+        ? t('travelerPassportAchievementStampAria')
+          .replace('{achievement}', stampName)
+          .replace('{description}', t(achievement.descriptionKey))
+        : stampName);
+      stamp.style.left = `${placement.x}%`;
+      stamp.style.top = `${placement.y}%`;
+
+      const art = achievement
+        ? createTravelerPassportAchievementStampArt(achievement)
+        : document.createElement('span');
+      if (!achievement) {
+        art.className = 'traveler-country-stamp-art';
+        art.setAttribute('aria-hidden', 'true');
+        setCountryStampSprite(art, placement.code);
+        const countryName = document.createElement('span');
+        countryName.className = 'traveler-country-stamp-name';
+        countryName.textContent = stampName;
+        art.appendChild(countryName);
+      }
+      stamp.appendChild(art);
+      stampLayer.appendChild(stamp);
+    });
+  });
+}
+
+async function openTripMemberProfile(member) {
+  tripMemberProfileReturnFocus = document.activeElement;
+  tripMemberProfileTarget = member;
+  tripMemberProfilePassportPlacements = [];
+  tripMemberProfileRelationship = 'none';
+  tripMemberProfileModal.querySelector('.trip-member-profile-card').dataset.coverPalette = 'lagoon';
+  tripMemberProfileName.textContent = member.name;
+  tripMemberProfileAvatar.alt = `${member.name} avatar`;
+  setTravelerAvatarImage(tripMemberProfileAvatar, member.avatarId, member.name);
+  tripMemberProfilePersonality.textContent = '';
+  tripMemberProfilePersonality.removeAttribute('data-traveler-personality');
+  tripMemberProfilePersonality.hidden = true;
+  renderTripMemberProfileStats(null);
+  tripMemberProfileCountriesAction.disabled = true;
+  setTripMemberFriendButton('none', false, '');
+  tripMemberProfileModal.classList.remove('hidden');
+  const focusTarget = window.matchMedia('(max-width: 959px)').matches
+    ? tripMemberProfileModal.querySelector(':scope > .mobile-sheet-grabber')
+    : tripMemberProfileFriendBtn;
+  focusTarget?.focus();
+  await refreshTripMemberRelationship();
+}
+
+function closeTripMemberProfile() {
+  if (tripMemberPassportDialog.open) tripMemberPassportDialog.close();
+  tripMemberProfileModal.classList.add('hidden');
+  tripMemberProfileTarget = null;
+  tripMemberProfilePassportPlacements = [];
+  tripMemberProfileCountriesAction.setAttribute('aria-expanded', 'false');
+  if (tripMemberProfileReturnFocus?.isConnected) tripMemberProfileReturnFocus.focus();
+}
+
+async function sendOrAcceptTripMemberFriendRequest() {
+  const target = tripMemberProfileTarget;
+  if (!target?.uid || !['none', 'declined', 'incoming-pending'].includes(tripMemberProfileRelationship)) return;
+  tripMemberProfileFriendBtn.disabled = true;
+  setTripMemberFriendButton(
+    tripMemberProfileRelationship,
+    false,
+    friendText('Updating friend request…', '正在更新交友邀請…'),
+  );
+  let result;
+  try {
+    if (tripMemberProfileRelationship === 'incoming-pending') {
+      result = await getFriendCallable('respondToFriendRequest')({ senderUid: target.uid, accept: true });
+    } else {
+      result = await getFriendCallable('sendFriendRequest')({
+        targetUid: target.uid,
+        tripId: state.activeTripId,
+      });
+    }
+  } catch (error) {
+    console.error('Could not add trip member as a friend', error);
+    setTripMemberFriendButton(
+      tripMemberProfileRelationship,
+      false,
+      friendText('Could not update friend request. Try again.', '無法更新交友邀請，請再試一次。'),
+    );
+    return;
+  }
+
+  tripMemberProfileRelationship = result.data?.relationship || 'outgoing-pending';
+  const messages = {
+    friends: '',
+    'outgoing-pending': friendText('Friend request sent.', '已送出交友邀請。'),
+    'incoming-pending': friendText('They sent you a request. Add them back?', '對方已送出邀請，要接受嗎？'),
+    declined: friendText('This request was declined. You can send another request.', '此邀請已被拒絕，你可以再次送出邀請。'),
+  };
+  setTripMemberFriendButton(
+    tripMemberProfileRelationship,
+    ['declined', 'incoming-pending'].includes(tripMemberProfileRelationship),
+    messages[tripMemberProfileRelationship] || '',
+  );
+  try {
+    await loadFriendOverview(true);
+  } catch (error) {
+    console.error('Friend request changed, but friend count could not refresh', error);
+    tripMemberProfileFriendStatus.textContent = friendText(
+      'Request updated, but the friend count could not refresh.',
+      '邀請已更新，但無法重新載入朋友數量。',
+    );
+  }
+}
+
+travelerProfileCountriesAction.addEventListener('click', () => {
+  setTravelerPassportOpened(false);
+  if (!travelerCountriesDialog.open) travelerCountriesDialog.showModal();
+  renderTravelerCountriesSheet();
+});
+travelerPassportOpenBtn.addEventListener('click', () => setTravelerPassportOpened(true));
+travelerPassportCloseBtn.addEventListener('click', () => setTravelerPassportOpened(false));
+travelerCountryStampCollection.addEventListener('click', (event) => {
+  if (ignoreTravelerPassportClick || !(event.target instanceof Element)) return;
+  const item = event.target.closest('.traveler-country-stamp-item');
+  if (item) openTravelerCountryStampPreview(item);
+});
+travelerCountryStampCollection.addEventListener('keydown', (event) => {
+  if (!['Enter', ' '].includes(event.key) || !(event.target instanceof Element)) return;
+  const item = event.target.closest('.traveler-country-stamp-item');
+  if (!item) return;
+  event.preventDefault();
+  if (item.getAttribute('aria-disabled') === 'true') return;
+  selectTravelerPassportStamp(item.dataset.stampId);
+  travelerPassportPages[0]?.focus();
+});
+travelerPassportPages.forEach((page) => {
+  page.addEventListener('click', (event) => {
+    if (ignoreTravelerPassportClick || !(event.target instanceof Element)) return;
+    const stamp = event.target.closest('.traveler-passport-placed-stamp');
+    if (stamp) {
+      openTravelerCountryStampPreview(stamp);
+      return;
+    }
+    if (!selectedTravelerPassportStamp) return;
+    const bounds = page.getBoundingClientRect();
+    const x = event.detail === 0 ? 50 : ((event.clientX - bounds.left) / bounds.width) * 100;
+    const y = event.detail === 0 ? 50 : ((event.clientY - bounds.top) / bounds.height) * 100;
+    placeTravelerPassportStamp(selectedTravelerPassportStamp, Number(page.dataset.passportPage), x, y);
+  });
+  page.addEventListener('keydown', (event) => {
+    if (!(event.target instanceof Element)) return;
+    const stamp = event.target.closest('.traveler-passport-placed-stamp');
+    if (stamp && ['Delete', 'Backspace'].includes(event.key)) {
+      event.preventDefault();
+      removeTravelerPassportStamp(stamp.dataset.stampId);
+      page.focus();
+    } else if (event.target === page && ['Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      if (selectedTravelerPassportStamp) {
+        placeTravelerPassportStamp(selectedTravelerPassportStamp, Number(page.dataset.passportPage), 50, 50);
+      }
+    }
+  });
+});
+travelerCountryStampPreviewCloseBtn.addEventListener('click', () => travelerCountryStampPreviewDialog.close());
+travelerCountryStampPreviewDialog.addEventListener('click', (event) => {
+  if (event.target === travelerCountryStampPreviewDialog) travelerCountryStampPreviewDialog.close();
+});
+travelerCountriesDialog.addEventListener('dragstart', (event) => {
+  if (event.target instanceof Element && event.target.closest('.traveler-country-stamp-art')) event.preventDefault();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (activeTravelerPassportStampDrag || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
+  const item = event.target.closest('.traveler-country-stamp-item, .traveler-passport-placed-stamp');
+  if (!item || item.getAttribute('aria-disabled') === 'true') return;
+  const art = item.querySelector('.traveler-country-stamp-art');
+  if (!art) return;
+  clearTravelerPassportStampSelection();
+  activeTravelerPassportStampDrag = {
+    code: item.dataset.stampId,
+    item,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    dragged: false,
+    art,
+    artParent: art.parentNode,
+    artNextSibling: art.nextSibling,
+    artStyle: art.getAttribute('style'),
+    artBounds: art.getBoundingClientRect(),
+  };
+  travelerCountriesDialog.classList.add('is-stamp-dragging');
+  item.setPointerCapture(event.pointerId);
+});
+document.addEventListener('pointermove', (event) => {
+  const drag = activeTravelerPassportStampDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  if (!drag.dragged && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+  event.preventDefault();
+  if (!drag.dragged) {
+    drag.dragged = true;
+    drag.item.classList.add('is-dragging');
+    drag.art.classList.add('traveler-passport-drag-preview');
+    drag.art.style.left = `${drag.artBounds.left}px`;
+    drag.art.style.top = `${drag.artBounds.top}px`;
+    drag.art.style.width = `${drag.artBounds.width}px`;
+    drag.art.style.height = `${drag.artBounds.height}px`;
+    travelerCountriesDialog.appendChild(drag.art);
+  }
+  drag.art.style.transform = `translate3d(${event.clientX - drag.startX}px, ${event.clientY - drag.startY}px, 0)`;
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const targetPage = target?.closest('.traveler-passport-page');
+  travelerPassportPages.forEach((page) => page.classList.toggle('is-drop-target', page === targetPage));
+  travelerCountryStampSection.classList.toggle('is-drop-target',
+    travelerPassportPlacements.has(drag.code) && !!target?.closest('#travelerCountryStampSection'));
+});
+function finishTravelerPassportStampDrag(event, cancelled = false) {
+  const drag = activeTravelerPassportStampDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  activeTravelerPassportStampDrag = null;
+  if (drag.item.hasPointerCapture(drag.pointerId)) drag.item.releasePointerCapture(drag.pointerId);
+  drag.item.classList.remove('is-dragging');
+  travelerCountriesDialog.classList.remove('is-stamp-dragging');
+  travelerPassportPages.forEach((page) => page.classList.remove('is-drop-target'));
+  travelerCountryStampSection.classList.remove('is-drop-target');
+  if (drag.dragged) {
+    drag.art.classList.remove('traveler-passport-drag-preview');
+    if (drag.artStyle === null) drag.art.removeAttribute('style');
+    else drag.art.setAttribute('style', drag.artStyle);
+    drag.artParent.insertBefore(drag.art, drag.artNextSibling);
+  }
+  if (!drag.dragged) return;
+
+  ignoreTravelerPassportClick = true;
+  window.setTimeout(() => { ignoreTravelerPassportClick = false; }, 0);
+  if (cancelled) return;
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  if (target?.closest('#travelerCountryStampSection')) {
+    removeTravelerPassportStamp(drag.code);
+    return;
+  }
+  const page = target?.closest('.traveler-passport-page');
+  if (!page) return;
+  const bounds = page.getBoundingClientRect();
+  const stampCenterX = drag.artBounds.left + drag.artBounds.width / 2 + event.clientX - drag.startX;
+  const stampCenterY = drag.artBounds.top + drag.artBounds.height / 2 + event.clientY - drag.startY;
+  placeTravelerPassportStamp(
+    drag.code,
+    Number(page.dataset.passportPage),
+    ((stampCenterX - bounds.left) / bounds.width) * 100,
+    ((stampCenterY - bounds.top) / bounds.height) * 100,
+  );
+}
+document.addEventListener('pointerup', finishTravelerPassportStampDrag);
+document.addEventListener('pointercancel', (event) => finishTravelerPassportStampDrag(event, true));
+document.addEventListener('lostpointercapture', (event) => finishTravelerPassportStampDrag(event, true));
+travelerCountriesDialog.addEventListener('close', () => {
+  if (activeTravelerPassportStampDrag) {
+    finishTravelerPassportStampDrag({ pointerId: activeTravelerPassportStampDrag.pointerId }, true);
+  }
+  clearTravelerPassportStampSelection();
+});
+travelerProfileFriendsAction.addEventListener('click', openFriendList);
+closeTravelerCountriesBtn.addEventListener('click', () => travelerCountriesDialog.close());
+notificationCenterBtn.addEventListener('click', () => {
+  ringNotificationBell();
+  openFriendRequests();
+});
+ambientNotificationAction.addEventListener('click', () => {
+  const notification = activeAmbientNotification;
+  if (!notification) return;
+  hideAmbientNotificationToast();
+  if (notification.kind === 'friend-request' || notification.kind === 'trip-invitation') {
+    void openFriendRequests();
+    return;
+  }
+  openNotificationDestination(notification.topic);
+});
+ambientNotificationDismiss.addEventListener('click', hideAmbientNotificationToast);
+closeFriendRequestsBtn.addEventListener('click', closeFriendRequests);
+closeFriendListBtn.addEventListener('click', closeFriendList);
+friendRemoveCancel.addEventListener('click', closeFriendRemoveConfirmation);
+friendRequestsModal.addEventListener('click', (event) => {
+  if (event.target === friendRequestsModal) closeFriendRequests();
+});
+friendListModal.addEventListener('click', (event) => {
+  if (event.target === friendListModal) closeFriendList();
+});
+travelerCountriesDialog.addEventListener('click', (event) => {
+  if (event.target === travelerCountriesDialog) travelerCountriesDialog.close();
+});
+friendRemoveModal.addEventListener('click', (event) => {
+  if (event.target === friendRemoveModal) closeFriendRemoveConfirmation();
+});
+friendRemoveHoldButton.addEventListener('pointerdown', startFriendRemoveHold);
+friendRemoveHoldButton.addEventListener('pointerup', cancelFriendRemoveHold);
+friendRemoveHoldButton.addEventListener('pointercancel', cancelFriendRemoveHold);
+friendRemoveHoldButton.addEventListener('pointerleave', cancelFriendRemoveHold);
+friendRemoveHoldButton.addEventListener('blur', cancelFriendRemoveHold);
+friendRemoveHoldButton.addEventListener('contextmenu', (event) => event.preventDefault());
+friendRemoveHoldButton.addEventListener('keydown', (event) => {
+  if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) startFriendRemoveHold(event);
+});
+friendRemoveHoldButton.addEventListener('keyup', (event) => {
+  if (event.key === ' ' || event.key === 'Enter') cancelFriendRemoveHold();
+});
+window.addEventListener('pointerup', cancelFriendRemoveHold);
+window.addEventListener('blur', cancelFriendRemoveHold);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') cancelFriendRemoveHold();
+});
+closeTripMemberProfileBtn.addEventListener('click', closeTripMemberProfile);
+tripMemberProfileModal.addEventListener('click', (event) => {
+  if (event.target === tripMemberProfileModal) closeTripMemberProfile();
+});
+tripMemberProfileCountriesAction.addEventListener('click', () => {
+  if (tripMemberProfileCountriesAction.disabled || !tripMemberProfileTarget) return;
+  renderTripMemberPassport();
+  tripMemberPassportDialog.showModal();
+  tripMemberProfileCountriesAction.setAttribute('aria-expanded', 'true');
+  tripMemberPassportCloseBtn.focus();
+});
+tripMemberPassportCloseBtn.addEventListener('click', () => tripMemberPassportDialog.close());
+tripMemberPassportDialog.addEventListener('click', (event) => {
+  if (event.target === tripMemberPassportDialog) tripMemberPassportDialog.close();
+});
+tripMemberPassportDialog.addEventListener('close', () => {
+  tripMemberProfileCountriesAction.setAttribute('aria-expanded', 'false');
+});
+tripMemberProfileFriendBtn.addEventListener('click', sendOrAcceptTripMemberFriendRequest);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    if (tripMemberPassportDialog.open) {
+      tripMemberPassportDialog.close();
+      return;
+    }
+    if (tripMemberAvatars?.classList.contains('is-expanded')) {
+      setTripMemberAvatarsExpanded(false);
+      return;
+    }
+    if (!friendRemoveModal.classList.contains('hidden')) {
+      closeFriendRemoveConfirmation();
+      return;
+    }
+    if (!friendRequestsModal.classList.contains('hidden')) closeFriendRequests();
+    if (!friendListModal.classList.contains('hidden')) closeFriendList();
+    if (!tripMemberProfileModal.classList.contains('hidden')) closeTripMemberProfile();
+  }
+});
+
+function renderFriendRequestModalContent() {
+  document.getElementById('friendRequestsTitle').textContent = friendText('Notifications', '通知');
+  closeFriendRequestsBtn.setAttribute('aria-label', friendText('Close notifications', '關閉通知'));
+  closeTripMemberProfileBtn.setAttribute('aria-label', friendText('Close member profile', '關閉成員檔案'));
+  notificationCenterBtn.title = friendText('Notifications', '通知');
+  travelerProfileFriendsAction.setAttribute(
+    'aria-label',
+    friendText('View friends', '查看朋友'),
+  );
+  document.getElementById('friendListTitle').textContent = friendText('Friends', '朋友');
+  friendRequestsStatus.textContent = '';
 }
 
 function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
@@ -2209,6 +5818,7 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     select.value = customDraft[key];
     label.append(labelContent, select);
     selectControls.appendChild(label);
+    enhanceAppSelect(select);
   });
   controls.append(starterSection, selectControls);
   const swatchGroups = document.createElement('div');
@@ -2259,13 +5869,7 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
   customizationToggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 5 4 4M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z"/><path d="M13.5 6.5 17.5 10.5"/></svg>';
   loreleiPreview.appendChild(customizationToggle);
   const avatarSetupStep = targetGrid.closest('#profileSetupPersonalityStep');
-  if (avatarSetupStep) {
-    const customizeCue = document.createElement('span');
-    customizeCue.className = 'avatar-customize-cue';
-    customizeCue.setAttribute('aria-hidden', 'true');
-    customizeCue.textContent = 'Click me!';
-    loreleiPreview.appendChild(customizeCue);
-  }
+  const isTravelerProfileEditor = targetGrid.id === 'travelerAvatarGrid' || Boolean(avatarSetupStep);
   const loreleiControls = document.createElement('div');
   loreleiControls.className = 'avatar-creator-controls';
 
@@ -2282,12 +5886,16 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     pill.className = 'avatar-personality-pill';
     pill.dataset.travelerPersonality = personality.id;
     pill.setAttribute('aria-pressed', String(personality.id === selectedTravelerPersonality));
-    pill.textContent = personality.name;
+      pill.textContent = getTravelerPersonalityLabel(personality.id);
     pill.addEventListener('click', () => {
       selectedTravelerPersonality = personality.id;
       personalityPills.querySelectorAll('.avatar-personality-pill').forEach((item) => {
         item.setAttribute('aria-pressed', String(item === pill));
       });
+      if (profileSetupPersonalityBadge) {
+        profileSetupPersonalityBadge.textContent = getTravelerPersonalityLabel(personality.id);
+        profileSetupPersonalityBadge.dataset.travelerPersonality = personality.id;
+      }
     });
     personalityPills.appendChild(pill);
   });
@@ -2298,7 +5906,7 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
   randomizeButton.className = 'avatar-randomize-all';
   randomizeButton.setAttribute('aria-label', 'Randomize all avatar features');
   randomizeButton.title = 'Randomize all';
-  randomizeButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17 3h4v4M3 7h2.5a5 5 0 0 1 4.2 2.3l4.6 7.4a5 5 0 0 0 4.2 2.3H21m0 0-4-4m4 4-4 4M3 17h2.5a5 5 0 0 0 3.7-1.7M14.3 8.7A5 5 0 0 1 18 7h3m0 0-4-4m4 4-4 4"/></svg>';
+  randomizeButton.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.0 -28.0 321.0 321.0" fill="currentColor" aria-hidden="true" focusable="false" data-morphicons-exclude="true"><g transform="translate(0.000000,265.000000) scale(0.100000,-0.100000)"><path d="M2393 2428c-29-14-33-33-33-185 0-120-2-133-17-133-10 0-70-5-134-9-203-16-374-84-513-203-26-22-227-241-336-367-30-34-66-75-80-90-14-15-56-62-95-105-38-44-89-100-112-125-24-25-69-76-100-112-70-80-142-131-208-148-28-7-135-16-240-20-202-8-226-13-273-63-59-64-52-198 14-251 51-40 81-45 279-46 219-1 288 8 379 48 144 65 218 130 476 420 80 90 156 175 170 190 14 15 61 67 105 116 240 267 270 295 349 333 68 32 172 52 276 52h59l3-146 3-145 27-16c26-16 28-16 80 24 30 23 68 54 84 69 16 16 58 54 94 84 116 97 234 201 293 257 59 56 71 88 43 115-49 48-120 111-171 154-103 85-107 89-124 105-34 35-219 187-239 198-24 13-30 13-59-1zM315 2051c-57-26-84-60-97-123-13-64-3-117 33-162 43-55 65-60 309-66 305-9 315-13 460-199 43-55 85-101 91-101 8 0 178 187 216 237l25 33-53 66c-109 138-204 219-320 276-104 51-153 58-399 58-197 0-230-3-265-19zM1660 1193c-12-16-38-46-58-68-20-22-63-69-95-103l-57-63 22-32c27-40 121-150 168-198 128-130 300-194 558-205l154-7-7-124c-9-144 1-183 44-183 24 0 102 61 266 208 22 20 76 67 120 105 143 123 185 167 185 193 0 25-42 72-131 146-24 20-60 51-80 70-19 18-73 67-119 108-46 41-102 92-125 114-57 55-81 69-108 62-38-9-47-46-47-187v-131l-152 4c-147 3-156 5-218 34-62 30-103 67-195 179-60 72-90 105-97 105-3 0-16-12-28-27z"/></g></svg>';
 
   const createFeatureSection = (title, feature, options, labelForOption = (value) => value) => {
     const section = document.createElement('div');
@@ -2308,6 +5916,7 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     sectionTitle.textContent = title;
     const tiles = document.createElement('div');
     tiles.className = 'avatar-feature-tiles';
+    tiles.dataset.avatarFeature = feature;
     options.forEach((value) => {
       const tile = document.createElement('button');
       tile.type = 'button';
@@ -2380,6 +5989,69 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     section.append(sectionTitle, swatches);
     return section;
   };
+  const createTravelerCoverColorsSection = (isSetup = false) => {
+    const section = document.createElement('section');
+    section.className = 'avatar-feature-section traveler-cover-color-section';
+    section.dataset.i18nLabel = 'profileCoverPalette';
+    section.setAttribute('aria-label', t('profileCoverPalette'));
+    const sectionTitle = document.createElement('span');
+    sectionTitle.className = 'avatar-swatch-title';
+    sectionTitle.dataset.i18n = 'profileCoverColors';
+    sectionTitle.textContent = t('profileCoverColors');
+    const options = document.createElement('div');
+    options.className = 'traveler-cover-palette-options avatar-swatch-list';
+    options.setAttribute('role', 'group');
+    options.dataset.i18nLabel = 'profileCoverChooseGradient';
+    options.setAttribute('aria-label', t('profileCoverChooseGradient'));
+    const status = document.createElement('span');
+    status.className = 'traveler-cover-palette-status';
+    status.setAttribute('aria-live', 'polite');
+    [
+      ['lagoon', 'profilePaletteLagoon'],
+      ['citrus', 'profilePaletteCitrus'],
+      ['coast', 'profilePaletteCoast'],
+      ['dusk', 'profilePaletteDusk'],
+      ['ember', 'profilePaletteEmber'],
+      ['orchid', 'profilePaletteOrchid'],
+      ['aurora', 'profilePaletteAurora'],
+      ['midnight', 'profilePaletteMidnight'],
+    ].forEach(([palette, labelKey]) => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'traveler-cover-palette-option';
+      option.dataset.coverPalette = palette;
+      option.dataset.i18nLabel = labelKey;
+      option.setAttribute('aria-label', t(labelKey));
+      const selected = userProfile.coverPalette === palette;
+      option.classList.toggle('selected', selected);
+      option.setAttribute('aria-pressed', String(selected));
+      option.innerHTML = '<span></span>';
+      option.addEventListener('click', () => {
+        if (!isSetup) {
+          saveTravelerProfileCoverPalette(palette, status);
+          return;
+        }
+        userProfile.coverPalette = palette;
+        profileSetupTravelerPreview.dataset.coverPalette = palette;
+        options.querySelectorAll('.traveler-cover-palette-option').forEach((item) => {
+          const isSelected = item === option;
+          item.classList.toggle('selected', isSelected);
+          item.setAttribute('aria-pressed', String(isSelected));
+        });
+        status.textContent = t(`profilePalette${palette[0].toUpperCase()}${palette.slice(1)}`);
+      });
+      options.appendChild(option);
+    });
+    section.append(sectionTitle, options, status);
+    return section;
+  };
+  if (isTravelerProfileEditor && !avatarSetupStep) controls.appendChild(createTravelerCoverColorsSection());
+  const hairColorSection = createColorSection('Hair color', 'hairColor', CUSTOM_AVATAR_PALETTES.hair);
+  const skinToneSection = createColorSection('Skin tone', 'skinColor', CUSTOM_AVATAR_PALETTES.skin);
+  const colorFeatureSections = [
+    createColorSection('Circle background', 'backgroundColor', CUSTOM_AVATAR_PALETTES.background),
+  ];
+  if (isTravelerProfileEditor) colorFeatureSections.push(createTravelerCoverColorsSection(Boolean(avatarSetupStep)));
 
   const featureBrowser = document.createElement('div');
   featureBrowser.className = 'avatar-feature-browser';
@@ -2395,26 +6067,27 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     {
       id: 'hair',
       label: 'Hair',
-      panel: combineFeatureSections(
-        hairFeatureSection,
-      ),
+      panel: combineFeatureSections(hairFeatureSection, hairColorSection),
     },
     {
       id: 'face',
       label: 'Face',
-      panel: facialHairSection,
+      panel: combineFeatureSections(facialHairSection, skinToneSection),
     },
     { id: 'expression', label: 'Mood', panel: moodSection },
     {
       id: 'colors',
       label: 'Colors',
-      panel: combineFeatureSections(
-        createColorSection('Hair color', 'hairColor', CUSTOM_AVATAR_PALETTES.hair),
-        createColorSection('Skin tone', 'skinColor', CUSTOM_AVATAR_PALETTES.skin),
-        createColorSection('Circle background', 'backgroundColor', CUSTOM_AVATAR_PALETTES.background),
-      ),
+      panel: combineFeatureSections(...colorFeatureSections),
     },
   ];
+  if (isTravelerProfileEditor) {
+    featureDefinitions.push({
+      id: 'personality',
+      label: t('travelerPersonality'),
+      panel: personalitySection,
+    });
+  }
   featureDefinitions.forEach((definition, index) => {
     const tab = document.createElement('button');
     tab.type = 'button';
@@ -2452,7 +6125,8 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
   customizationPanel.className = 'avatar-customization-panel';
   customizationPanel.id = `${targetGrid.id || 'travelerAvatarGrid'}CustomizationPanel`;
   customizationPanel.hidden = true;
-  customizationPanel.append(featureBrowser, personalitySection);
+  customizationPanel.appendChild(featureBrowser);
+  if (!isTravelerProfileEditor) customizationPanel.appendChild(personalitySection);
   const profileDetails = targetGrid.closest('form')?.querySelector('.traveler-profile-edit-fields');
   if (profileDetails) profileDetails.hidden = true;
   customizationToggle.setAttribute('aria-controls', customizationPanel.id);
@@ -2464,17 +6138,15 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     customizationPanel.hidden = isExpanded;
     if (profileDetails) profileDetails.hidden = isExpanded;
     if (avatarSetupStep) {
-      const subtitle = isOpening
-        ? 'Choose colors, features, and a traveler style to make it yours.'
-        : 'Choose an avatar, then tap the pencil to make it yours.';
+      profileSetupCustomizeBtn.setAttribute('aria-expanded', String(isOpening));
+      const subtitle = t(isOpening ? 'profileSetupCustomizeHint' : 'profileSetupStep2Description');
       avatarSetupStep.classList.toggle('is-customizing', isOpening);
       profileSetupAvatarSubtitle.textContent = subtitle;
       userProfileDescription.textContent = subtitle;
     }
     if (isOpening && window.gsap && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const target = avatarSetupStep ? loreleiEditor : customizationPanel;
       window.gsap.fromTo(
-        target,
+        customizationPanel,
         { autoAlpha: 0.85, y: 14 },
         { autoAlpha: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,visibility,transform' },
       );
@@ -2482,11 +6154,15 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
   });
   loreleiControls.append(customizationPanel);
   loreleiEditor.append(loreleiPreview, loreleiControls);
-  editor.insertAdjacentElement('afterend', loreleiEditor);
+  if (avatarSetupStep) profileSetupTravelerPreview.appendChild(loreleiEditor);
+  else editor.insertAdjacentElement('afterend', loreleiEditor);
 
   updateCustomPreview = () => {
     previewImage.src = getTravelerAvatarDataUri(createCustomAvatarId(customDraft));
     customImage.src = previewImage.src;
+    if (avatarSetupStep && getCustomAvatarConfig(selectedProfileAvatarId)) {
+      profileSetupAvatarPreview.querySelector('img').src = customImage.src;
+    }
     customOption.setAttribute('aria-checked', String(getCustomAvatarConfig(selectedProfileAvatarId) !== null));
     customOption.classList.toggle('selected', getCustomAvatarConfig(selectedProfileAvatarId) !== null);
     editor.querySelectorAll('.avatar-creator-select-label select').forEach((select) => {
@@ -2503,7 +6179,9 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
       swatch.classList.toggle('selected', selected);
       swatch.setAttribute('aria-pressed', String(selected));
     });
-    editor.hidden = Boolean(getDicebearAvatarConfig(selectedProfileAvatarId));
+    editor.hidden = avatarSetupStep
+      ? !getCustomAvatarConfig(selectedProfileAvatarId) || customizationToggle.getAttribute('aria-expanded') !== 'true'
+      : Boolean(getDicebearAvatarConfig(selectedProfileAvatarId));
   };
   updateLoreleiPreview = () => {
     loreleiEditor.querySelectorAll('[data-lorelei-part]').forEach((control) => {
@@ -2615,26 +6293,62 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
   });
   updateCustomPreview();
   updateLoreleiPreview();
+  if (targetGrid.id === 'travelerAvatarGrid' && !avatarSetupStep) {
+    const avatarHost = document.getElementById('travelerProfileAvatar');
+    const isCustomAvatar = Boolean(getCustomAvatarConfig(selectedProfileAvatarId));
+    const avatarPreview = isCustomAvatar ? preview : loreleiPreview;
+    if (isCustomAvatar) {
+      editor.classList.add('profile-avatar-controls');
+      editor.hidden = true;
+      controls.hidden = true;
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'avatar-preview-edit';
+      editButton.setAttribute('aria-label', 'Customize avatar');
+      editButton.setAttribute('aria-expanded', 'false');
+      editButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 5 4 4M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z"/><path d="M13.5 6.5 17.5 10.5"/></svg>';
+      avatarPreview.appendChild(editButton);
+      editButton.addEventListener('click', () => {
+        const isExpanded = editButton.getAttribute('aria-expanded') === 'true';
+        editButton.setAttribute('aria-expanded', String(!isExpanded));
+        editButton.setAttribute('aria-label', isExpanded ? 'Customize avatar' : 'Close avatar customization');
+        editor.hidden = isExpanded;
+        controls.hidden = isExpanded;
+        if (profileDetails) profileDetails.hidden = isExpanded;
+      });
+    }
+    avatarHost.replaceChildren(avatarPreview);
+  }
+  if (avatarSetupStep) profileSetupCustomizeBtn.setAttribute('aria-controls', customizationPanel.id);
 }
 
 function openUserProfileModal() {
   userProfileModal.dataset.firstRun = 'true';
   profileSetupStep = 1;
   profileSetupPersonalityStep.classList.remove('is-customizing');
-  profileSetupAvatarSubtitle.textContent = 'Choose an avatar, then tap the pencil to make it yours.';
+  profileSetupAvatarSubtitle.textContent = t('profileSetupStep2Description');
   userProfileModal.classList.add('is-onboarding');
   profileSetupWizard.classList.remove('hidden');
   profileSetupNameInput.value = userProfile.name;
+  if (!PROFILE_COVER_PALETTES.has(userProfile.coverPalette)
+    || (!userProfile.setupComplete && userProfile.coverPalette === 'lagoon')) {
+    userProfile.coverPalette = 'aurora';
+  }
+  profileSetupCustomizeBtn.setAttribute('aria-expanded', 'false');
   selectedProfileAvatarId = userProfile.avatarId;
   selectedTravelerPersonality = userProfile.travelerPersonality;
   renderTravelerAvatarGrid(profileSetupAvatarGrid);
+  const avatarRandomizeButtons = profileSetupPersonalityStep.querySelectorAll('.avatar-randomize-all');
+  avatarRandomizeButtons[avatarRandomizeButtons.length - 1]?.click();
   const existingHabit = profileSetupForm.querySelector(`input[name="planningHabit"][value="${userProfile.planningHabit}"]`);
   if (existingHabit) existingHabit.checked = true;
+  profileSetupInterestsStep.querySelectorAll('input[name="travelInterest"]').forEach((input) => {
+    input.checked = userProfile.travelInterests.includes(input.value);
+  });
   userProfileError.textContent = '';
   renderProfileSetupStep();
   userProfileModal.classList.remove('hidden');
   document.body.classList.add('user-profile-pending');
-  profileSetupWizard.classList.remove('is-name-input-focused');
   // Ensure account action buttons reflect current sign-in state
   try { renderAccountControls(window.itinerarySync?.getCurrentUser?.()); } catch (e) { /* ignore */ }
 }
@@ -2644,63 +6358,204 @@ function renderProfileSetupStep() {
   if (!isFirstRun) return;
   const steps = [
     { title: 'First, what is your name?', description: 'Your travel companions will see this name.' },
-    { title: 'Design your avatar', description: 'Choose an avatar, then tap the pencil to make it yours.' },
-    { title: 'How do you plan?', description: 'Tell us how you usually keep track of things.' },
-    { title: "You're all set!", description: 'Your traveler profile is ready. Let’s start planning your next trip.' },
+    { title: t('profileSetupStep2Title'), description: t('profileSetupStep2Description') },
+    { title: t('profileSetupInterestsTitle'), description: t('profileSetupInterestsDescription') },
+    { title: t('profileSetupStep3Title'), description: t('profileSetupStep3Description') },
+    { title: t('profileSetupStep4Title'), description: t('profileSetupStep4Description') },
   ];
   const step = steps[profileSetupStep - 1];
+  if (profileSetupStep !== 2 && profileSetupPersonalityStep.classList.contains('is-customizing')) {
+    profileSetupPersonalityStep.querySelector('.avatar-lorelei-creator .avatar-preview-edit')?.click();
+  }
+  profileSetupDisplayName.textContent = profileSetupNameInput.value.trim() || 'Traveler';
+  profileSetupPersonalityBadge.textContent = getTravelerPersonalityLabel(selectedTravelerPersonality);
+  profileSetupPersonalityBadge.dataset.travelerPersonality = selectedTravelerPersonality;
+  profileSetupTravelerPreview.dataset.coverPalette = userProfile.coverPalette;
+  profileSetupCustomizeBtn.setAttribute('aria-expanded', 'false');
   profileSetupWizard.classList.toggle('is-name-step', profileSetupStep === 1);
+  profileSetupWizard.classList.toggle('is-interests-step', profileSetupStep === 3);
   profileSetupNameStep.classList.toggle('hidden', profileSetupStep !== 1);
   profileSetupPersonalityStep.classList.toggle('hidden', profileSetupStep !== 2);
-  profileSetupHabitsStep.classList.toggle('hidden', profileSetupStep !== 3);
-  profileSetupCompleteStep.classList.toggle('hidden', profileSetupStep !== 4);
-  profileSetupStepLabel.textContent = `STEP ${profileSetupStep} OF 4`;
-  profileSetupProgressFill.style.width = `${(profileSetupStep / 4) * 100}%`;
+  profileSetupInterestsStep.classList.toggle('hidden', profileSetupStep !== 3);
+  profileSetupHabitsStep.classList.toggle('hidden', profileSetupStep !== 4);
+  profileSetupCompleteStep.classList.toggle('hidden', profileSetupStep !== 5);
+  profileSetupStepLabel.textContent = t('profileSetupStepLabel')
+    .replace('{step}', String(profileSetupStep)).replace('{total}', String(steps.length));
+  profileSetupProgressFill.style.width = `${(profileSetupStep / steps.length) * 100}%`;
   userProfileTitle.textContent = step.title;
   userProfileDescription.textContent = step.description;
   profileSetupBackBtn.disabled = false;
   profileSetupBackBtn.textContent = profileSetupStep === 1 ? 'Back to login' : 'Back';
-  profileSetupNextBtn.textContent = profileSetupStep === 4 ? "Let's start" : 'Next';
+  profileSetupNextBtn.textContent = profileSetupStep === 5 ? "Let's start" : 'Next';
   profileSetupNameInput.required = profileSetupStep === 1;
 }
 
+profileSetupCustomizeBtn.addEventListener('click', () => {
+  const avatarEditButton = profileSetupPersonalityStep.querySelector('.avatar-lorelei-creator .avatar-preview-edit');
+  if (!avatarEditButton) return;
+  const colorsTab = profileSetupPersonalityStep.querySelector('[data-avatar-tab="colors"]');
+  const isExpanded = avatarEditButton.getAttribute('aria-expanded') === 'true';
+  if (isExpanded) {
+    avatarEditButton.click();
+    return;
+  }
+  avatarEditButton.click();
+  colorsTab?.click();
+});
+
 function renderAccountControls(account = window.itinerarySync?.getCurrentUser?.()) {
   const isGoogleAccount = Boolean(account && !account.anonymous);
-  profileAccountStatus.textContent = isGoogleAccount ? 'Google account' : 'Guest';
+  profileAccountStatus.textContent = isGoogleAccount
+    ? (account.providerId === 'apple.com' ? 'Apple account' : 'Google account')
+    : 'Guest';
+  document.getElementById('profileGoogleAccountMark').style.display = account?.providerId === 'apple.com' ? 'none' : 'inline-block';
   profileAccountHint.textContent = isGoogleAccount
-    ? 'Your identity and shared-trip access are available across devices.'
+    ? 'Your profile customizations, identity, and shared-trip access are available across devices.'
     : 'Guest trips are available on this device only.';
   profileGoogleLoginBtn.classList.toggle('hidden', isGoogleAccount);
+  profileAppleLoginBtn.classList.toggle('hidden', isGoogleAccount || !window.itineraryNative?.isIOS);
   profileLogoutBtn.classList.toggle('hidden', !isGoogleAccount);
   desktopAccountLabel.textContent = isGoogleAccount ? 'Log out' : 'Log in';
   desktopAccountBtn.setAttribute('aria-label', isGoogleAccount ? 'Log out' : 'Log in');
   desktopAccountBtn.dataset.accountAction = isGoogleAccount ? 'logout' : 'login';
 }
 
-function finishAccountSignIn(account) {
-  if (!account) return false;
-  let accountProfile = null;
+async function returnToLoginChoices() {
+  desktopAccountBtn.disabled = true;
+  profileAccountError.textContent = '';
   try {
-    accountProfile = JSON.parse(localStorage.getItem(USER_PROFILES_KEY) || '{}')[account.uid] || null;
+    if (window.itinerarySync?.getCurrentUser?.()) await window.itinerarySync.signOut();
+    stopNotificationListeners();
+    clearRequestedTrip();
+    try {
+      sessionStorage.setItem(MANUAL_LOGOUT_KEY, 'true');
+    } catch (error) {
+      console.error('Could not keep the login choices open after refresh', error);
+    }
+    window.__IS_AUTHENTICATED__ = false;
+    userProfileModal.classList.add('hidden');
+    userProfileModal.classList.remove('is-onboarding');
+    document.body.classList.remove('user-profile-pending');
+    document.body.classList.add('login-pending');
+    loginGate.classList.remove('hidden');
+    loginError.textContent = '';
+    syncLoginConsentButtons();
+    googleSignInBtn.focus();
   } catch (error) {
-    console.error('Could not load account profile', error);
+    console.error('Could not return to sign in', error);
+    profileAccountError.textContent = 'Could not return to sign in. Please try again.';
+    setActiveAppView('profile');
+  } finally {
+    desktopAccountBtn.disabled = false;
   }
-  if (accountProfile) {
-    Object.assign(userProfile, accountProfile, { uid: account.uid });
-    localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(userProfile));
-  } else if (userProfile.uid === account.uid) {
-    persistUserProfile();
-  } else if (!userProfile.uid && userProfile.setupComplete && userProfile.name && !account.anonymous) {
-    userProfile.uid = account.uid;
-    persistUserProfile();
-  } else {
-    startCleanAccountProfile(account);
+}
+
+function resetAppScrollPosition() {
+  const appShell = document.querySelector('.app-shell');
+  if (appShell) appShell.scrollTop = 0;
+  window.scrollTo(0, 0);
+}
+
+function markReturningGoogleProfileComplete(account) {
+  const accountName = account.displayName || account.email?.split('@')[0] || 'Traveler';
+  const name = userProfile.name || accountName;
+  const changed = userProfile.name !== name || !userProfile.setupComplete || userProfile.uid !== account.uid;
+  userProfile.name = name;
+  userProfile.setupComplete = true;
+  userProfile.uid = account.uid;
+  return changed;
+}
+
+async function finishAccountSignIn(account) {
+  if (!account) return false;
+  const isReturningGoogleAccount = !account.anonymous && account.isNewUser !== true;
+  let guestTripMembershipMergeFailed = account.guestTripMembershipMergeError === true;
+  if (!account.anonymous && window.itinerarySync?.mergePendingGuestTripMemberships) {
+    const mergeResult = await window.itinerarySync.mergePendingGuestTripMemberships();
+    if (mergeResult) guestTripMembershipMergeFailed = Boolean(mergeResult.error);
+  }
+  let profileWasResetForAccount = prepareLocalStateForAccount(account);
+  profileAccountError.textContent = '';
+  loginError.textContent = '';
+  const profileRestoreStatus = await restoreAccountProfile(account);
+  if (profileRestoreStatus === 'unavailable') {
+    let cachedProfile = null;
+    try {
+      cachedProfile = JSON.parse(localStorage.getItem(USER_PROFILES_KEY) || '{}')[account.uid] || null;
+    } catch (error) {
+      console.error('Could not load cached account profile', error);
+    }
+    if (cachedProfile) {
+      Object.assign(userProfile, normalizeUserProfile(cachedProfile, account.uid));
+      try {
+        await persistUserProfile(false);
+      } catch (error) {
+        console.error('Could not cache the account profile locally', error);
+      }
+    } else if (!profileWasResetForAccount && userProfile.uid === account.uid && (userProfile.name || userProfile.setupComplete)) {
+      try {
+        await persistUserProfile(false);
+      } catch (error) {
+        console.error('Could not cache the account profile locally', error);
+      }
+    } else {
+      loginError.textContent = t('profileLoadError');
+      return false;
+    }
+  } else if (profileRestoreStatus === 'missing') {
+    let accountProfile = null;
+    try {
+      accountProfile = JSON.parse(localStorage.getItem(USER_PROFILES_KEY) || '{}')[account.uid] || null;
+    } catch (error) {
+      console.error('Could not load account profile', error);
+    }
+    let shouldSaveProfile = false;
+    if (accountProfile) {
+      Object.assign(userProfile, normalizeUserProfile(accountProfile, account.uid));
+      shouldSaveProfile = true;
+    } else if (!profileWasResetForAccount && userProfile.uid === account.uid) {
+      shouldSaveProfile = true;
+    } else if (!userProfile.uid && userProfile.setupComplete && userProfile.name && !account.anonymous) {
+      userProfile.uid = account.uid;
+      shouldSaveProfile = true;
+    } else {
+      profileWasResetForAccount = startCleanAccountProfile(account);
+    }
+    if (isReturningGoogleAccount) {
+      markReturningGoogleProfileComplete(account);
+      shouldSaveProfile = shouldSaveProfile || !profileWasResetForAccount;
+    }
+    if (shouldSaveProfile) {
+      try {
+        await persistUserProfile();
+        profileAccountError.textContent = '';
+      } catch (error) {
+        console.error('Could not sync account profile to Firebase', error);
+        profileAccountError.textContent = t('profileSyncError');
+      }
+    }
+  } else if (profileRestoreStatus === 'restored'
+    && isReturningGoogleAccount
+    && markReturningGoogleProfileComplete(account)) {
+    try {
+      await persistUserProfile();
+      profileAccountError.textContent = '';
+    } catch (error) {
+      console.error('Could not complete the returning account profile', error);
+      profileAccountError.textContent = t('profileSyncError');
+    }
   }
   loginGate.classList.add('hidden');
   document.body.classList.remove('login-pending');
+  resetAppScrollPosition();
   renderAccountControls(account);
   renderUserProfile();
-  if (!userProfile.setupComplete) openUserProfileModal();
+  if (guestTripMembershipMergeFailed) {
+    profileAccountError.textContent = state.language === 'zh'
+      ? '無法合併訪客行程成員資料。請重新整理以重試。'
+      : 'Could not merge guest trip members. Refresh to retry.';
+  }
+  if (!userProfile.setupComplete && (account.anonymous || account.isNewUser === true)) openUserProfileModal();
   else if (!collaborationStarted) initializeCollaboration();
   return true;
 }
@@ -2720,7 +6575,7 @@ async function initializeAccountGate() {
   const preCheckUser = window.itinerarySync?.getCurrentUser?.();
   if (preCheckUser) {
     window.__IS_AUTHENTICATED__ = true;
-    finishAccountSignIn(preCheckUser);
+    await finishAccountSignIn(preCheckUser);
     return;
   }
 
@@ -2738,7 +6593,7 @@ async function initializeAccountGate() {
         state.activeTripId = requestedTripId;
         document.body.classList.add('trip-access-pending');
       }
-      finishAccountSignIn(redirectAccount);
+      await finishAccountSignIn(redirectAccount);
       return;
     }
 
@@ -2746,17 +6601,20 @@ async function initializeAccountGate() {
     const currentRestoredUser = window.itinerarySync.getCurrentUser();
     if (currentRestoredUser) {
       window.__IS_AUTHENTICATED__ = true;
-      finishAccountSignIn(currentRestoredUser);
+      await finishAccountSignIn(currentRestoredUser);
       return;
     }
 
     const account = window.itinerarySync.getCurrentUser();
     if (account) {
       window.__IS_AUTHENTICATED__ = true;
-      finishAccountSignIn(account);
+      await finishAccountSignIn(account);
     }
   } catch (error) {
-    loginError.textContent = 'Could not connect to sign in. Check your connection and try again.';
+    console.error('Could not restore Google sign-in', error?.code || error);
+    loginError.textContent = error?.code === 'native/not-configured'
+      ? error.message
+      : 'Could not connect to sign in. Check your connection and try again.';
   } finally {
     if (googleSignInText.textContent === 'Signing you in automatically…') {
       googleSignInText.textContent = 'Continue with Google';
@@ -2766,6 +6624,14 @@ async function initializeAccountGate() {
 
 function closeLoginLegalPanel() {
   legalPanel.classList.add('hidden');
+}
+
+function clearManualLogoutState() {
+  try {
+    sessionStorage.removeItem(MANUAL_LOGOUT_KEY);
+  } catch (error) {
+    console.error('Could not clear manual logout state', error);
+  }
 }
 
 document.querySelectorAll('[data-legal-panel]').forEach((button) => {
@@ -2779,12 +6645,23 @@ document.querySelectorAll('[data-legal-panel]').forEach((button) => {
   });
 });
 
+let accountSignInPending = false;
+
 function syncLoginConsentButtons() {
-  const consentGiven = loginConsent.checked;
+  const consentGiven = loginConsent.checked && !accountSignInPending;
   googleSignInBtn.disabled = !consentGiven;
+  appleSignInBtn.disabled = !consentGiven;
   guestSignInBtn.disabled = !consentGiven;
+  profileGoogleLoginBtn.disabled = accountSignInPending;
+  profileAppleLoginBtn.disabled = accountSignInPending;
 }
 
+appleSignInBtn.classList.toggle('hidden', !window.itineraryNative?.isIOS);
+if (window.itineraryNative?.isIOS) {
+  const note = document.querySelector('.guest-sign-in-note');
+  note.dataset.i18n = 'nativeAccountNote';
+  note.textContent = t('nativeAccountNote');
+}
 syncLoginConsentButtons();
 loginConsent.addEventListener('change', () => {
   syncLoginConsentButtons();
@@ -2803,79 +6680,81 @@ legalPanel.addEventListener('click', (event) => {
   if (event.target === legalPanel) closeLoginLegalPanel();
 });
 
-googleSignInBtn.addEventListener('click', () => {
-  loginError.textContent = '';
-  
-  // Call signInWithGoogle IMMEDIATELY in the click thread.
-  // We do NOT disable the button or use "await" before calling it, to satisfy Apple's strict popup security rules.
-  const loginPromise = window.itinerarySync.signInWithGoogle();
-  
-  googleSignInBtn.disabled = true;
-  googleSignInText.textContent = 'Opening Google…';
-  
-  loginPromise.then((account) => {
-    if (account) finishAccountSignIn(account);
+function getAccountSignInError(error, provider) {
+  const name = provider === 'apple' ? 'Apple' : 'Google';
+  if (error?.code === 'native/not-configured') return error.message;
+  if (error?.code === 'auth/account-exists-with-different-credential') {
+    return 'This email already has an account. Sign in with the original provider.';
+  }
+  if (error?.code === 'auth/operation-not-allowed') {
+    return `${name} sign-in is not enabled in Firebase. Complete the provider setup first.`;
+  }
+  if (error?.code === 'auth/popup-blocked' || error?.code === 'auth/cancelled-popup-request') {
+    return 'Allow the Google sign-in window, then try again.';
+  }
+  if (error?.code === 'auth/popup-closed-by-user' || /\bcancel(?:led|ed)\b/i.test(error?.message || '')) {
+    return `${name} sign-in was closed. Please try again.`;
+  }
+  return `Could not complete ${name} sign-in. Please try again.`;
+}
+
+function beginAccountSignIn(provider, fromProfile = false) {
+  clearManualLogoutState();
+  if (fromProfile && window.itinerarySync?.getCurrentUser?.()?.anonymous) clearRequestedTrip();
+  const errorElement = fromProfile ? profileAccountError : loginError;
+  errorElement.textContent = '';
+  // Keep the web Google popup in the original user-click call stack.
+  const loginPromise = provider === 'apple'
+    ? window.itinerarySync.signInWithApple()
+    : window.itinerarySync.signInWithGoogle();
+  accountSignInPending = true;
+  syncLoginConsentButtons();
+  if (provider === 'apple') appleSignInText.textContent = 'Opening Apple…';
+  else googleSignInText.textContent = 'Opening Google…';
+  loginPromise.then(async (account) => {
+    if (account) await finishAccountSignIn(account);
   }).catch((error) => {
-    const popupIssue = error?.code === 'auth/popup-blocked'
-      || error?.code === 'auth/cancelled-popup-request';
-    loginError.textContent = popupIssue
-      ? 'Allow the Google sign-in window, then try again.'
-      : error?.code === 'auth/popup-closed-by-user'
-        ? 'Google sign-in was closed. Please try again.'
-        : 'Could not complete Google sign-in. Please try again.';
+    console.error(`${provider} sign-in failed`, error?.code || error);
+    errorElement.textContent = getAccountSignInError(error, provider);
   }).finally(() => {
-    googleSignInBtn.disabled = false;
+    accountSignInPending = false;
+    syncLoginConsentButtons();
     googleSignInText.textContent = 'Continue with Google';
+    appleSignInText.textContent = t('signInWithApple');
   });
-});
+}
+
+googleSignInBtn.addEventListener('click', () => beginAccountSignIn('google'));
+appleSignInBtn.addEventListener('click', () => beginAccountSignIn('apple'));
 
 guestSignInBtn.addEventListener('click', async () => {
-  guestSignInBtn.disabled = true;
+  clearManualLogoutState();
+  accountSignInPending = true;
+  syncLoginConsentButtons();
   loginError.textContent = '';
   try {
-    requestedTripId = '';
-    const guestUrl = new URL(window.location.href);
-    guestUrl.searchParams.delete('trip');
-    window.history.replaceState(null, '', guestUrl);
+    clearRequestedTrip();
     const account = await window.itinerarySync.startFreshGuestSession();
     if (!account?.anonymous) throw new Error('Could not start a fresh guest session');
-    startCleanAccountProfile(account);
-    finishAccountSignIn(account);
+    await finishAccountSignIn(account);
   } catch (error) {
     console.error('Guest sign-in failed', error?.code || error);
     loginError.textContent = 'Could not start a guest session. Please try again.';
   } finally {
-    guestSignInBtn.disabled = false;
+    accountSignInPending = false;
+    syncLoginConsentButtons();
   }
 });
 
-profileGoogleLoginBtn.addEventListener('click', () => {
-  profileAccountError.textContent = '';
-  
-  // Call signInWithGoogle IMMEDIATELY in the click thread.
-  // We do NOT disable the button or use "await" before calling it, to satisfy Apple's strict popup security rules.
-  const loginPromise = window.itinerarySync.signInWithGoogle();
-  
-  profileGoogleLoginBtn.disabled = true;
-  
-  loginPromise.then(async (account) => {
-    renderAccountControls(account);
-    const switchedTrip = await reconcileTripLibraryFromCloud();
-    if (switchedTrip) await connectActiveTrip();
-  }).catch((error) => {
-    profileAccountError.textContent = error?.code === 'auth/popup-closed-by-user'
-      ? 'Google sign-in was closed.'
-      : 'Could not complete Google sign-in. Please try again.';
-  }).finally(() => {
-    profileGoogleLoginBtn.disabled = false;
-  });
-});
+profileGoogleLoginBtn.addEventListener('click', () => beginAccountSignIn('google', true));
+profileAppleLoginBtn.addEventListener('click', () => beginAccountSignIn('apple', true));
 
 profileLogoutBtn.addEventListener('click', async () => {
   profileLogoutBtn.disabled = true;
   profileAccountError.textContent = '';
   try {
     await window.itinerarySync.signOut();
+    clearRequestedTrip();
     try {
       sessionStorage.setItem(MANUAL_LOGOUT_KEY, 'true');
     } catch (error) {
@@ -2894,6 +6773,12 @@ profileSetupBackBtn.addEventListener('click', async () => {
     userProfileError.textContent = '';
     try {
       await window.itinerarySync.signOut();
+      clearRequestedTrip();
+      try {
+        sessionStorage.setItem(MANUAL_LOGOUT_KEY, 'true');
+      } catch (error) {
+        console.error('Could not keep the login choices open after refresh', error);
+      }
       userProfileModal.classList.add('hidden');
       userProfileModal.classList.remove('is-onboarding');
       document.body.classList.remove('user-profile-pending');
@@ -2913,11 +6798,18 @@ profileSetupBackBtn.addEventListener('click', async () => {
   renderProfileSetupStep();
   if (profileSetupStep === 1) profileSetupNameInput.focus();
   else if (profileSetupStep === 2) profileSetupAvatarGrid.querySelector('.selected')?.focus();
-  else if (profileSetupStep === 3) profileSetupHabitsStep.querySelector('input:checked')?.focus();
+  else if (profileSetupStep === 3) profileSetupInterestsStep.querySelector('input')?.focus();
+  else if (profileSetupStep === 4) profileSetupHabitsStep.querySelector('input:checked')?.focus();
   else profileSetupNextBtn.focus();
 });
 
-profileSetupForm.addEventListener('submit', (event) => {
+function getProfileSetupTravelInterests() {
+  return [...profileSetupInterestsStep.querySelectorAll('input[name="travelInterest"]:checked')]
+    .map((input) => input.value)
+    .filter((id) => PROFILE_TRAVEL_INTERESTS.has(id));
+}
+
+profileSetupForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   userProfileError.textContent = '';
   if (profileSetupStep === 1) {
@@ -2934,17 +6826,28 @@ profileSetupForm.addEventListener('submit', (event) => {
   if (profileSetupStep === 2) {
     profileSetupStep = 3;
     renderProfileSetupStep();
-    profileSetupHabitsStep.querySelector('input:checked')?.focus();
+    profileSetupInterestsStep.querySelector('input')?.focus();
     return;
   }
   if (profileSetupStep === 3) {
+    if (!getProfileSetupTravelInterests().length) {
+      userProfileError.textContent = t('profileSetupInterestsRequired');
+      profileSetupInterestsStep.querySelector('input')?.focus();
+      return;
+    }
+    profileSetupStep = 4;
+    renderProfileSetupStep();
+    profileSetupHabitsStep.querySelector('input')?.focus();
+    return;
+  }
+  if (profileSetupStep === 4) {
     const planningHabit = profileSetupForm.querySelector('input[name="planningHabit"]:checked')?.value;
     if (!planningHabit) {
       userProfileError.textContent = 'Choose the planning style that fits you best.';
       profileSetupHabitsStep.querySelector('input')?.focus();
       return;
     }
-    profileSetupStep = 4;
+    profileSetupStep = 5;
     renderProfileSetupStep();
     profileSetupNextBtn.focus();
     return;
@@ -2956,12 +6859,13 @@ profileSetupForm.addEventListener('submit', (event) => {
   userProfile.avatarId = getTravelerAvatar(selectedProfileAvatarId, name).id;
   userProfile.travelerPersonality = selectedTravelerPersonality;
   userProfile.planningHabit = planningHabit;
+  userProfile.travelInterests = getProfileSetupTravelInterests();
   userProfile.setupComplete = true;
   userProfile.uid = window.itinerarySync?.getUid?.() || userProfile.uid;
   try {
-    persistUserProfile();
+    await persistUserProfile();
   } catch (error) {
-    userProfileError.textContent = 'Could not save your profile. Try again.';
+    userProfileError.textContent = t('profileSyncError');
     return;
   }
   if (!state.memberProfiles || typeof state.memberProfiles !== 'object') state.memberProfiles = {};
@@ -2973,7 +6877,7 @@ profileSetupForm.addEventListener('submit', (event) => {
   if (!collaborationStarted) initializeCollaboration();
 });
 
-userProfileForm.addEventListener('submit', (event) => {
+userProfileForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = userNameInput.value.trim().slice(0, 40);
   if (!name) {
@@ -2987,9 +6891,9 @@ userProfileForm.addEventListener('submit', (event) => {
   userProfile.setupComplete = true;
   userProfile.uid = window.itinerarySync?.getUid?.() || userProfile.uid;
   try {
-    persistUserProfile();
+    await persistUserProfile();
   } catch (error) {
-    document.getElementById('profileEditError').textContent = 'Could not save your profile. Try again.';
+    document.getElementById('profileEditError').textContent = t('profileSyncError');
     return;
   }
   if (!state.memberProfiles || typeof state.memberProfiles !== 'object') state.memberProfiles = {};
@@ -3015,18 +6919,9 @@ itineraryProfileBtn.addEventListener('click', () => {
 });
 
 function openProfileFromAvatar() {
-  userNameInput.value = userProfile.name;
-  selectedProfileAvatarId = userProfile.avatarId;
-  selectedTravelerPersonality = userProfile.travelerPersonality;
-  renderTravelerAvatarGrid();
-  document.getElementById('profileEditError').textContent = '';
+  prepareTravelerProfileEditor();
   setActiveAppView('profile', true);
-  requestAnimationFrame(() => {
-    const appShell = document.querySelector('.app-shell');
-    if (appShell) appShell.scrollTop = 0;
-    window.scrollTo(0, 0);
-    document.querySelector('.profile-traveler-settings')?.scrollIntoView({ block: 'start' });
-  });
+  requestAnimationFrame(resetAppScrollPosition);
 }
 
 conflictResolutionToggle.checked = state.conflictResolutionAssistance !== false;
@@ -3070,14 +6965,15 @@ function applyFontSettings() {
   const fallbackFamily = getComputedStyle(document.documentElement).getPropertyValue('--app-font-family').trim() || '';
   const preferredFamily = state.textFontFamily || state.fontFamily || state.headingFontFamily || fallbackFamily;
   const fontFamily = resolveFontSelection(fontWheel, preferredFamily, fallbackFamily);
+  const fontStack = `${fontFamily}, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', 'Noto Sans CJK TC', sans-serif`;
   state.headingFontFamily = fontFamily;
   state.textFontFamily = fontFamily;
   state.fontFamily = fontFamily;
   const size = (state.fontSize || state.fontSize === 0) ? state.fontSize : (state.fontSize = 15);
   if (fontFamily) {
-    document.documentElement.style.setProperty('--app-font-family', fontFamily);
-    document.documentElement.style.setProperty('--app-text-font-family', fontFamily);
-    document.documentElement.style.setProperty('--app-heading-font-family', fontFamily);
+    document.documentElement.style.setProperty('--app-font-family', fontStack);
+    document.documentElement.style.setProperty('--app-text-font-family', fontStack);
+    document.documentElement.style.setProperty('--app-heading-font-family', fontStack);
   }
   document.documentElement.style.setProperty('--app-font-size', `${size}px`);
 }
@@ -3183,12 +7079,77 @@ applyTitleStyling();
   }
 })();
 
-function saveState() {
+function setLocalBackupWarning(status) {
+  if (!localBackupWarning) return;
+  const messageKey = {
+    pending: 'localBackupPending',
+    saved: 'localBackupSaved',
+    unavailable: 'localBackupUnavailable',
+  }[status];
+  if (!messageKey) {
+    localBackupWarning.hidden = true;
+    return;
+  }
+  localBackupWarning.textContent = t(messageKey);
+  localBackupWarning.dataset.status = status;
+  localBackupWarning.hidden = false;
+}
+
+function isLocalStorageQuotaError(error) {
+  return error?.name === 'QuotaExceededError'
+    || error?.name === 'NS_ERROR_DOM_QUOTA_REACHED'
+    || error?.code === 22
+    || error?.code === 1014;
+}
+
+function persistStateLocally({ cloudSaved = false } = {}) {
+  try {
+    const backup = {
+      ...state,
+      tripLibrary: Array.isArray(state.tripLibrary)
+        ? state.tripLibrary.map((trip) => trip.id === state.activeTripId ? { ...trip, data: null } : trip)
+        : state.tripLibrary,
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
+    if (localStateOwnerUid) localStorage.setItem(STATE_ACCOUNT_UID_KEY, localStateOwnerUid);
+    setLocalBackupWarning('');
+    return true;
+  } catch (error) {
+    if (!isLocalStorageQuotaError(error)) throw error;
+    console.warn('Browser storage is full; keeping trip data in Firebase when available.', error);
+    setLocalBackupWarning(cloudSaved ? 'saved' : 'unavailable');
+    return false;
+  }
+}
+
+function saveState({ scheduleCloudSave = true } = {}) {
   if (creatingTripDraft) return;
   persistLastOpenedTripLanguage();
   syncCurrentTripToLibrary();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  if (!collaborationStarted || applyingRemoteState || !window.itinerarySync?.isConfigured()) return;
+  const previousNotificationTripId = notificationListenersTripId;
+  startNotificationListeners();
+  if (notificationListenersTripId
+    && notificationListenersTripId !== previousNotificationTripId
+    && window.itinerarySync?.getCurrentUser?.()) {
+    void loadFriendOverview(true).catch((error) => {
+      console.error('Could not load notifications for the current trip', error);
+    });
+  }
+  const localSaved = persistStateLocally();
+  if (legacyAttachmentConflictTrips.has(state.activeTripId)) {
+    clearTimeout(cloudSaveTimer);
+    showLegacyAttachmentConflict();
+    return;
+  }
+  if (!scheduleCloudSave) {
+    clearTimeout(cloudSaveTimer);
+    return;
+  }
+  if (!collaborationStarted || applyingRemoteState || !window.itinerarySync?.isConfigured()) {
+    if (!localSaved) setLocalBackupWarning('unavailable');
+    return;
+  }
+  if (!localSaved) setLocalBackupWarning('pending');
   clearTimeout(cloudSaveTimer);
   const tripId = state.activeTripId;
   if (saveRevisionTripId !== tripId) {
@@ -3198,11 +7159,36 @@ function saveState() {
   }
   const saveRevision = ++localSaveRevision;
   const snapshot = createTripSnapshot();
-  cloudSaveTimer = setTimeout(async () => {
-    if (state.activeTripId !== tripId) return;
-    const saved = await window.itinerarySync.save(tripId, snapshot);
-    if (saved) syncedSaveRevision = Math.max(syncedSaveRevision, saveRevision);
-  }, 350);
+  cloudSaveTimer = setTimeout(() => {
+    cloudSavePromise = cloudSavePromise.catch((error) => {
+      console.error('Previous Firebase save failed', error);
+      return false;
+    }).then(async () => {
+      if (state.activeTripId !== tripId || legacyAttachmentConflictTrips.has(tripId)) return false;
+      const saved = await window.itinerarySync.save(tripId, snapshot);
+      if (saved) {
+        if (!localSaved) setLocalBackupWarning('saved');
+        flushPendingStorageAttachmentDeletions(tripId, snapshot);
+        syncedSaveRevision = Math.max(syncedSaveRevision, saveRevision);
+        const hasResolvedReminder = friendOverviewCache.notifications.some(
+          (notification) => notification.type === 'getting-started'
+            && currentTripHasGettingStartedTopic(notification.topic || notification.id),
+        );
+        if (hasResolvedReminder) {
+          void loadFriendOverview(true).catch((error) => {
+            console.error('Could not update getting-started notifications after trip changes', error);
+          });
+        }
+      } else if (!localSaved) {
+        setLocalBackupWarning('unavailable');
+      }
+      return saved;
+    }).catch((error) => {
+      console.error('Could not save trip data to Firebase', error);
+      if (!localSaved) setLocalBackupWarning('unavailable');
+      return false;
+    });
+  }, localSaved ? 350 : 0);
 }
 
 function createTripId() {
@@ -3228,13 +7214,16 @@ function syncCurrentTripToLibrary() {
 function updateCollaborationStatus(status) {
   if (!collaborationStatus || !collaborationStatusText) return;
   const labels = state.language === 'zh'
-    ? { 'not-configured': '需要設定 Firebase', connecting: '連線中…', saving: '儲存中…', online: '已連線', locked: '需要密碼', error: '同步無法使用', update: '有更新版本可供檢視 (請重新整理頁面)' }
-    : { 'not-configured': 'Firebase setup required', connecting: 'Connecting…', saving: 'Saving…', online: 'Connected', locked: 'PIN required', error: 'Sync unavailable', update: 'Updates available (Refresh to view)' };
+    ? { 'not-configured': '需要設定 Firebase', connecting: '連線中…', saving: '儲存中…', online: '已連線', locked: '需要密碼', error: '同步無法使用', quota: '帳戶儲存空間已滿，未同步', update: '有更新' }
+    : { 'not-configured': 'Firebase setup required', connecting: 'Connecting…', saving: 'Saving…', online: 'Connected', locked: 'PIN required', error: 'Sync unavailable', quota: 'Account storage full; not synced', update: 'Update' };
   collaborationStatus.dataset.status = status;
   collaborationStatusText.textContent = labels[status] || labels.error;
+  collaborationStatus.title = status === 'update'
+    ? (state.language === 'zh' ? '有更新版本，請重新整理頁面。' : 'Updates available. Refresh to view.')
+    : '';
   if (shareTripBtn) {
     shareTripBtn.disabled = !ownedTripIds.has(state.activeTripId)
-      || status === 'not-configured' || status === 'locked' || status === 'error';
+      || status === 'not-configured' || status === 'locked' || status === 'error' || status === 'quota';
   }
 }
 
@@ -3243,23 +7232,322 @@ function updateTripPrivacyChoice(isOwner, isPrivate) {
   tripPinEnabledInput.checked = isPrivate;
   tripOwnerPinField.classList.toggle('hidden', !isPrivate);
   tripPrivacySettings.classList.toggle('hidden', !isOwner || !isPrivate);
+  updateTripOwnerPinDigits();
   tripPrivacyChoice.querySelectorAll('[data-trip-privacy]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.tripPrivacy === (isPrivate ? 'private' : 'public')));
   });
 }
 
-function applyRemoteTrip(remoteState) {
+function hasUnmatchedLegacyAttachments(localTrip, remoteTrip) {
+  const remoteActivities = Array.isArray(remoteTrip?.activities) ? remoteTrip.activities : [];
+  return (Array.isArray(localTrip?.activities) ? localTrip.activities : []).some((activity) => (
+    typeof activity.attachmentBase64 === 'string'
+    && activity.attachmentBase64.startsWith('data:')
+    && !activity.attachmentStoragePath
+    && !remoteActivities.some((remote) => remote.id === activity.id
+      && remote.attachmentBase64 === activity.attachmentBase64)
+  ));
+}
+
+function showLegacyAttachmentConflict() {
+  localBackupWarning.textContent = state.language === 'zh'
+    ? '本機附件與雲端行程不同，為避免遺失資料已暫停同步。請先匯出備份，再檢視差異。'
+    : 'A local attachment differs from the cloud trip. Sync is paused; export a backup, then review the differences.';
+  localBackupWarning.dataset.status = 'unavailable';
+  localBackupWarning.hidden = false;
+  const review = document.createElement('button');
+  review.type = 'button';
+  review.textContent = state.language === 'zh' ? '檢視及恢復行程' : 'Review and recover trip';
+  review.addEventListener('click', () => { void openTripRecovery(); });
+  localBackupWarning.appendChild(review);
+}
+
+const tripRecoveryDialog = document.getElementById('tripRecoveryDialog');
+const tripRecoverySelect = document.getElementById('tripRecoverySelect');
+const tripRecoveryStatus = document.getElementById('tripRecoveryStatus');
+const tripRecoveryConflicts = document.getElementById('tripRecoveryConflicts');
+const tripRecoverySave = document.getElementById('tripRecoverySave');
+const tripRecoveryBackup = document.getElementById('tripRecoveryBackup');
+let tripRecoveryContext = null;
+let tripRecoveryBusy = false;
+let tripRecoveryRequest = 0;
+
+function getLocalRecoveryTrip(tripId) {
+  const trip = tripId === state.activeTripId
+    ? state
+    : (state.tripLibrary || []).find((entry) => entry.id === tripId)?.data;
+  if (!trip) return null;
+  const snapshot = { ...trip };
+  delete snapshot.tripLibrary;
+  delete snapshot.activeTripId;
+  return JSON.parse(JSON.stringify(snapshot));
+}
+
+function recoveryText(english, chinese) {
+  return state.language === 'zh' ? chinese : english;
+}
+
+function recoveryAttachmentUrls(trip) {
+  return (Array.isArray(trip?.activities) ? trip.activities : []).flatMap((activity) => [
+    activity?.attachmentBase64,
+    ...(Array.isArray(activity?.recoveredAttachments) ? activity.recoveredAttachments.map((item) => item?.url) : []),
+  ]).filter((url) => typeof url === 'string' && url);
+}
+
+function updateTripRecoverySave() {
+  const context = tripRecoveryContext;
+  const conflicts = context ? window.tripRecovery.merge(context.local, context.cloud, context.choices).conflicts : [];
+  tripRecoverySave.disabled = tripRecoveryBusy || !context || !tripRecoveryBackup.checked
+    || conflicts.some((conflict) => !conflict.choice);
+}
+
+function renderTripRecoveryChoices() {
+  const context = tripRecoveryContext;
+  tripRecoveryConflicts.replaceChildren();
+  if (!context) {
+    updateTripRecoverySave();
+    return;
+  }
+  const { conflicts } = window.tripRecovery.merge(context.local, context.cloud, context.choices);
+  for (const conflict of conflicts) {
+    const fieldset = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    const path = [...conflict.path];
+    if (path[0] === 'activities' && path[1]) {
+      const activity = [...(context.cloud.activities || []), ...(context.local.activities || [])]
+        .find((item) => item?.id === path[1]);
+      if (activity?.title) path[1] = activity.title;
+    }
+    legend.textContent = path.join(' › ') || recoveryText('Trip', '行程');
+    fieldset.appendChild(legend);
+    for (const side of ['local', 'cloud']) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = `recovery-${conflicts.indexOf(conflict)}`;
+      input.value = side;
+      input.checked = context.choices[conflict.key] === side;
+      const title = document.createElement('strong');
+      title.textContent = side === 'local' ? recoveryText('Phone', '手機') : recoveryText('Cloud', '雲端');
+      const preview = document.createElement('pre');
+      preview.textContent = JSON.stringify(conflict[side], (key, value) => (
+        typeof value === 'string' && value.startsWith('data:')
+          ? recoveryText('[embedded attachment]', '［內嵌附件］')
+          : value
+      ), 2);
+      input.addEventListener('change', () => {
+        context.choices[conflict.key] = side;
+        updateTripRecoverySave();
+      });
+      label.append(input, title, preview);
+      fieldset.appendChild(label);
+    }
+    tripRecoveryConflicts.appendChild(fieldset);
+  }
+  tripRecoveryStatus.textContent = conflicts.length
+    ? recoveryText('Choose a version for each differing field. Other changes and both attachments are kept.',
+      '請為每個不同的欄位選擇版本。其他變更及兩份附件會保留。')
+    : recoveryText('No differing fields need a choice. Both attachments will be kept.',
+      '沒有需要選擇的不同欄位，兩份附件都會保留。');
+  updateTripRecoverySave();
+}
+
+async function loadTripRecovery() {
+  const request = ++tripRecoveryRequest;
+  tripRecoveryContext = null;
+  tripRecoveryConflicts.replaceChildren();
+  tripRecoveryBackup.checked = false;
+  updateTripRecoverySave();
+  tripRecoveryStatus.textContent = recoveryText('Loading the cloud trip…', '正在載入雲端行程…');
+  const tripId = tripRecoverySelect.value;
+  try {
+    const local = getLocalRecoveryTrip(tripId);
+    if (!local) throw new Error(recoveryText('The phone copy is no longer available.', '找不到手機上的行程。'));
+    const result = await window.itinerarySync.getAccessibleTrips();
+    if (request !== tripRecoveryRequest || !tripRecoveryDialog.open) return;
+    const remote = (result.trips || []).find((trip) => trip.id === tripId);
+    if (!remote?.state || !remote.revision) {
+      throw new Error(recoveryText('The cloud trip is unavailable or access was removed. Keep your backup.',
+        '無法存取雲端行程或權限已移除，請保留備份。'));
+    }
+    if (!window.tripRecovery.equal(local, getLocalRecoveryTrip(tripId))) {
+      throw new Error(recoveryText('The phone trip changed. Reopen this review.', '手機行程已變更，請重新開啟檢視。'));
+    }
+    tripRecoveryContext = {
+      tripId, uid: result.uid, local, cloud: remote.state,
+      revision: remote.revision, choices: Object.create(null),
+    };
+    renderTripRecoveryChoices();
+  } catch (error) {
+    console.error('Could not load trip recovery', error);
+    if (request === tripRecoveryRequest && tripRecoveryDialog.open) {
+      tripRecoveryStatus.textContent = error.message || recoveryText('Could not load the cloud trip.', '無法載入雲端行程。');
+    }
+  }
+}
+
+async function openTripRecovery() {
+  if (!window.tripRecovery || !window.itinerarySync?.getAccessibleTrips) {
+    showLegacyAttachmentConflict();
+    return;
+  }
+  document.getElementById('tripRecoveryTitle').textContent = recoveryText('Recover trip', '恢復行程');
+  document.getElementById('tripRecoveryIntro').textContent = recoveryText(
+    'Review changes on this device. Nothing is replaced until you save. Keep your downloaded backup.',
+    '請在此裝置檢視變更。儲存前不會取代任何資料，請保留已下載的備份。',
+  );
+  document.getElementById('tripRecoverySelectLabel').textContent = recoveryText('Trip', '行程');
+  document.getElementById('tripRecoveryBackupLabel').textContent = recoveryText('I have exported a backup.', '我已匯出備份。');
+  tripRecoverySave.textContent = recoveryText('Save recovered trip', '儲存恢復的行程');
+  tripRecoverySelect.replaceChildren();
+  for (const tripId of legacyAttachmentConflictTrips) {
+    const option = document.createElement('option');
+    option.value = tripId;
+    option.textContent = getLocalRecoveryTrip(tripId)?.tripName || tripId;
+    tripRecoverySelect.appendChild(option);
+  }
+  if (!tripRecoveryDialog.open) tripRecoveryDialog.showModal();
+  await loadTripRecovery();
+}
+
+async function saveTripRecovery() {
+  const context = tripRecoveryContext;
+  if (!context || tripRecoveryBusy || !tripRecoveryBackup.checked) return;
+  const plan = window.tripRecovery.merge(context.local, context.cloud, context.choices);
+  if (plan.conflicts.some((conflict) => !conflict.choice)) return;
+  const merged = JSON.parse(JSON.stringify(plan.state));
+  const mergedUrls = new Set(recoveryAttachmentUrls(merged));
+  if ([...recoveryAttachmentUrls(context.local), ...recoveryAttachmentUrls(context.cloud)]
+    .some((url) => !mergedUrls.has(url))) {
+    tripRecoveryStatus.textContent = recoveryText(
+      'This choice would omit an attachment. Keep your backup and select a version that retains it.',
+      '此選擇會遺漏附件。請保留備份並選擇保留附件的版本。',
+    );
+    return;
+  }
+  const isCurrent = () => tripRecoveryDialog.open && tripRecoveryContext === context
+    && window.itinerarySync?.getCurrentUser?.()?.uid === context.uid
+    && window.tripRecovery.equal(context.local, getLocalRecoveryTrip(context.tripId));
+  if (!isCurrent()) {
+    tripRecoveryStatus.textContent = recoveryText('The phone trip changed. Reopen this review.', '手機行程已變更，請重新開啟檢視。');
+    return;
+  }
+  tripRecoveryBusy = true;
+  tripRecoverySelect.disabled = true;
+  updateTripRecoverySave();
+  const uploads = [];
+  let saveStarted = false;
+  try {
+    const upload = async (url, name, type) => {
+      if (!url?.startsWith('data:')) return null;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(recoveryText('Could not read an older attachment.', '無法讀取舊附件。'));
+      const blob = await response.blob();
+      const file = new File([blob], name || 'attachment', { type: type || blob.type });
+      const result = await uploadAttachmentFile(file, () => {}, { tripId: context.tripId, isCurrent });
+      uploads.push(result.storagePath);
+      return result;
+    };
+    for (const activity of merged.activities || []) {
+      tripRecoveryStatus.textContent = recoveryText('Uploading older attachments…', '正在上傳舊附件…');
+      const primary = await upload(activity.attachmentBase64, activity.attachmentFileName, activity.attachmentFileType);
+      if (primary) {
+        activity.attachmentBase64 = primary.downloadUrl;
+        activity.attachmentStoragePath = primary.storagePath;
+      }
+      for (const item of activity.recoveredAttachments || []) {
+        const recovered = await upload(item.url, item.fileName, item.fileType);
+        if (recovered) {
+          item.url = recovered.downloadUrl;
+          item.storagePath = recovered.storagePath;
+        }
+      }
+    }
+    if (!isCurrent()) throw new Error(recoveryText('The phone trip changed. Reopen this review.', '手機行程已變更，請重新開啟檢視。'));
+    await cloudSavePromise;
+    if (!isCurrent()) throw new Error(recoveryText('The phone trip changed. Reopen this review.', '手機行程已變更，請重新開啟檢視。'));
+    tripRecoveryStatus.textContent = recoveryText('Saving the recovered trip…', '正在儲存恢復的行程…');
+    saveStarted = true;
+    const saved = await window.itinerarySync.saveRecoveredTrip(context.tripId, merged, context.revision);
+    if (saved?.success !== true) {
+      throw new Error(recoveryText('The cloud did not confirm the save.', '雲端未確認儲存。'));
+    }
+    if (!isCurrent()) {
+      throw new Error(recoveryText('The cloud was saved, but the phone trip changed. Review it again before syncing.',
+        '雲端已儲存，但手機行程已變更。同步前請再次檢視。'));
+    }
+    if (context.tripId === state.activeTripId) {
+      const tripLibrary = state.tripLibrary;
+      const activeTripId = state.activeTripId;
+      Object.keys(state).forEach((key) => delete state[key]);
+      Object.assign(state, merged, { tripLibrary, activeTripId });
+      syncCurrentTripToLibrary();
+    } else {
+      const entry = (state.tripLibrary || []).find((trip) => trip.id === context.tripId);
+      if (entry) entry.data = merged;
+    }
+    legacyAttachmentConflictTrips.delete(context.tripId);
+    persistStateLocally({ cloudSaved: true });
+    tripRecoveryDialog.close();
+    if (legacyAttachmentConflictTrips.size) {
+      showLegacyAttachmentConflict();
+    } else {
+      initializeCollaboration();
+    }
+    render();
+  } catch (error) {
+    console.error('Could not recover trip', error);
+    if (!saveStarted || error?.code === 'functions/aborted') {
+      for (const path of uploads) await deleteStoredAttachment(path);
+    }
+    tripRecoveryStatus.textContent = error?.code === 'functions/aborted'
+      ? recoveryText('The cloud trip changed. Reopen the review and check the new changes.',
+        '雲端行程已變更，請重新開啟檢視並確認新變更。')
+      : (error?.message || recoveryText('Recovery failed. Your phone copy remains unchanged.', '恢復失敗，手機資料未變更。'));
+    if (saveStarted && error?.code !== 'functions/aborted' && uploads.length) {
+      tripRecoveryStatus.textContent += recoveryText(
+        ' Some uploaded files may remain in cloud storage; check them before retrying.',
+        ' 部分已上傳檔案可能仍在雲端儲存空間，請重試前先檢查。',
+      );
+    }
+  } finally {
+    tripRecoveryBusy = false;
+    tripRecoverySelect.disabled = false;
+    updateTripRecoverySave();
+  }
+}
+
+tripRecoverySelect.addEventListener('change', () => { void loadTripRecovery(); });
+tripRecoveryBackup.addEventListener('change', updateTripRecoverySave);
+tripRecoverySave.addEventListener('click', () => { void saveTripRecovery(); });
+document.getElementById('tripRecoveryClose').addEventListener('click', () => {
+  if (!tripRecoveryBusy) tripRecoveryDialog.close();
+});
+tripRecoveryDialog.addEventListener('cancel', (event) => {
+  if (tripRecoveryBusy) event.preventDefault();
+});
+tripRecoveryDialog.addEventListener('close', () => {
+  tripRecoveryRequest += 1;
+  tripRecoveryContext = null;
+});
+
+function applyRemoteTrip(remoteState, isInitialSync = false) {
   if (!remoteState || typeof remoteState !== 'object') return;
-  if (saveRevisionTripId === state.activeTripId && localSaveRevision > syncedSaveRevision) return;
-  
+  if (!isInitialSync && saveRevisionTripId === state.activeTripId && localSaveRevision > syncedSaveRevision) return;
+  if (hasUnmatchedLegacyAttachments(state, remoteState)) {
+    legacyAttachmentConflictTrips.add(state.activeTripId);
+    showLegacyAttachmentConflict();
+    return;
+  }
+
   // To avoid interrupting the current user's active session, disrupting inputs or jumping pages,
   // we do not force-merge the remote state automatically if other members are online/modifying.
   // Instead, block immediate sync override and notify the user with a non-intrusive indicator/status update.
   const activeOnlineUids = Object.keys(activeOnlineMembers || {});
   const currentUid = window.itinerarySync?.getUid?.() || '';
   const otherMembersActive = activeOnlineUids.filter(uid => uid !== currentUid).length > 0;
-  
-  if (otherMembersActive) {
+
+  if (!isInitialSync && otherMembersActive) {
     updateCollaborationStatus('update');
     return;
   }
@@ -3267,23 +7555,29 @@ function applyRemoteTrip(remoteState) {
   applyingRemoteState = true;
   const tripLibrary = state.tripLibrary || [];
   const activeTripId = state.activeTripId;
+  const remotePackingBoardItemCount = Array.isArray(remoteState.packingBoardItems) ? remoteState.packingBoardItems.length : 0;
   Object.keys(state).forEach((key) => delete state[key]);
   Object.assign(state, remoteState, { tripLibrary, activeTripId });
   if (!creatingTripDraft) syncCurrentTripToLibrary();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  persistStateLocally({ cloudSaved: true });
   init();
   applyingRemoteState = false;
+  if (state.packingBoardItems.length > remotePackingBoardItemCount) saveState();
 }
 
 async function connectActiveTrip() {
   if (!collaborationStarted || !window.itinerarySync) return false;
+  const tripId = state.activeTripId;
+  activeAccessMembers = {};
+  activeTripOwnerUid = '';
   const shareUrl = new URL(window.location.href);
-  shareUrl.searchParams.set('trip', state.activeTripId);
+  shareUrl.searchParams.set('trip', tripId);
   window.history.replaceState(null, '', shareUrl);
   const connected = await window.itinerarySync.connect({
-    tripId: state.activeTripId,
+    tripId,
     initialState: createTripSnapshot(),
-    memberName: userProfile.name,
+    memberName: userProfile.name || (state.language === 'zh' ? '旅人' : 'Traveler'),
+    memberAvatarId: userProfile.avatarId,
     onRemoteState: applyRemoteTrip,
     onStatus: updateCollaborationStatus,
     onPresence: (presenceUsers) => {
@@ -3298,38 +7592,73 @@ async function connectActiveTrip() {
       }
     },
     onAccessRequired: (access) => {
+      if (state.activeTripId !== tripId || creatingTripDraft) return;
       activeTripPinEnabled = access.pinEnabled === true;
       updateTripPrivacyChoice(false, activeTripPinEnabled);
       openTripAccessModal('join');
     },
     onAccessResolved: (access) => {
-      setTripOwnership(state.activeTripId, access.owner === true, access.uid);
+      if (state.activeTripId !== tripId) return;
+      setTripLikeSummary(tripId, { isMember: access.access === true });
+      setTripOwnership(tripId, access.owner === true, access.uid);
       activeTripPinEnabled = access.pinEnabled === true;
-      resetTripOwnerPin();
-      updateTripPrivacyChoice(access.owner === true, activeTripPinEnabled);
-      activeAccessMembers = access.owner && access.accessMembers ? access.accessMembers : {};
+      if (!creatingTripDraft && (activeTripAccessId !== tripId || tripSettings.classList.contains('hidden'))) {
+        resetTripOwnerPin();
+        updateTripPrivacyChoice(access.owner === true, activeTripPinEnabled);
+      }
+      activeTripAccessId = tripId;
+      activeAccessMembers = access.accessMembers || {};
+      activeTripOwnerUid = access.ownerUid || '';
       renderMembers();
     },
     onAccessRevoked: () => {
-      setTripOwnership(state.activeTripId, false, window.itinerarySync.getUid());
-      updateTripPrivacyChoice(false, activeTripPinEnabled);
-      openTripAccessModal('join');
+      setTripLikeSummary(tripId, { isMember: false });
+      setTripOwnership(tripId, false, window.itinerarySync.getUid());
+      exitCurrentSharedTrip(tripId);
     },
     onConnectionError: (error) => {
       if (String(error?.code || '').includes('not-found')) {
         tripAccessError.textContent = getTripAccessError(error);
       }
+      if (error?.details?.reason === 'trip-plan-limit') {
+        renderFreeTripPlanLimitNotice(FREE_TRIP_PLAN_LIMIT);
+        tripAccessError.textContent = getTripAccessError(error);
+        document.body.classList.remove('trip-access-pending');
+        setActiveAppView('profile');
+      }
+    },
+    onTripMetadata: (metadata) => {
+      if (state.activeTripId !== tripId) return;
+      setTripLikeSummary(tripId, { likesCount: metadata.likesCount });
+      if (Array.isArray(metadata.memberUids)) {
+        const members = metadata.accessMembers && typeof metadata.accessMembers === 'object'
+          ? metadata.accessMembers : {};
+        const nextAccessMembers = Object.fromEntries(metadata.memberUids.map((uid) => [
+          uid, members[uid] || { name: `${state.language === 'zh' ? '成員' : 'Member'} ${uid.slice(-6)}` },
+        ]));
+        if (JSON.stringify(activeAccessMembers) !== JSON.stringify(nextAccessMembers)
+          || activeTripOwnerUid !== metadata.ownerUid) {
+          activeAccessMembers = nextAccessMembers;
+          activeTripOwnerUid = metadata.ownerUid || '';
+          renderMembers();
+          renderTripMemberAvatars();
+        }
+      }
+      queueMicrotask(() => { void migrateLegacyAttachments(tripId); });
     },
   });
   if (connected) {
     document.body.classList.remove('trip-access-pending');
     tripAccessModal.classList.add('hidden');
+    void loadFriendOverview(true).catch((error) => {
+      console.error('Could not load notifications after connecting the active trip', error);
+    });
   }
   return connected;
 }
 
 function getActiveTripShareUrl() {
-  const shareUrl = new URL(`/share/${encodeURIComponent(state.activeTripId)}`, window.location.origin);
+  const shareUrl = new URL(`/share/${encodeURIComponent(state.activeTripId)}`, getPublicTripOrigin());
   const flight = [...(state.activities || [])]
     .filter((activity) => activity.category === 'flight' && activity.flightDeparture?.trim() && activity.flightArrival?.trim())
     .sort((left, right) => `${left.date || ''}T${left.time || ''}`.localeCompare(`${right.date || ''}T${right.time || ''}`))[0];
@@ -3348,6 +7677,16 @@ function getActiveTripShareUrl() {
   shareUrl.searchParams.set('n', state.tripName || 'My Trip');
   shareUrl.searchParams.set('v', String(Date.now()));
   return shareUrl;
+}
+
+function getActiveTripJoinUrl() {
+  const joinUrl = new URL('/', getPublicTripOrigin());
+  joinUrl.searchParams.set('trip', state.activeTripId);
+  return joinUrl;
+}
+
+function getPublicTripOrigin() {
+  return window.itineraryNative?.isIOS ? window.itineraryNative.publicOrigin : window.location.origin;
 }
 
 async function copyActiveTripLink() {
@@ -3371,6 +7710,10 @@ async function shareActiveTripLink() {
     url: shareUrl.toString(),
   };
   try {
+    if (window.itineraryNative?.isIOS) {
+      await window.itineraryNative.share(shareData);
+      return;
+    }
     if (navigator.share) {
       await navigator.share(shareData);
       return;
@@ -3388,11 +7731,33 @@ async function shareActiveTripLink() {
 
 function updatePinDigits(input, digits) {
   const pinLength = input.value.length;
+  const activeIndex = document.activeElement === input ? input.selectionStart : pinLength;
   digits.forEach((digit, index) => {
     digit.textContent = index < pinLength ? (input.type === 'text' ? input.value[index] : '•') : '';
     digit.classList.toggle('is-filled', index < pinLength);
-    digit.classList.toggle('is-active', index === Math.min(pinLength, 3));
+    digit.classList.toggle('is-active', index === Math.min(activeIndex, 3));
   });
+}
+
+function updateTripOwnerPinDigits() {
+  const savedPin = !creatingTripDraft
+    && activeTripPinEnabled
+    && tripPinEnabledInput.checked
+    && !tripOwnerPinInput.value
+    && document.activeElement !== tripOwnerPinInput;
+  if (savedPin) {
+    tripOwnerPinDigits.forEach((digit) => {
+      digit.textContent = '*';
+      digit.classList.add('is-filled');
+      digit.classList.remove('is-active');
+    });
+    tripOwnerPinInput.setAttribute('aria-label', state.language === 'zh'
+      ? '已設定密碼。輸入新密碼以更改'
+      : 'PIN is set. Enter a new 4-digit PIN to replace it.');
+    return;
+  }
+  updatePinDigits(tripOwnerPinInput, tripOwnerPinDigits);
+  tripOwnerPinInput.setAttribute('aria-label', state.language === 'zh' ? '4 位數密碼' : '4-digit PIN');
 }
 
 function resetTripOwnerPin() {
@@ -3402,7 +7767,7 @@ function resetTripOwnerPin() {
   tripOwnerPinVisibility.setAttribute('aria-pressed', 'false');
   tripOwnerPinVisibility.setAttribute('aria-label', 'Show PIN');
   tripOwnerPinVisibility.title = 'Show PIN';
-  updatePinDigits(tripOwnerPinInput, tripOwnerPinDigits);
+  updateTripOwnerPinDigits();
 }
 
 tripPinInput.addEventListener('input', () => {
@@ -3451,7 +7816,7 @@ function openTripAccessModal(mode, targetTripId = state.activeTripId) {
   if (joining && userProfile.name && !tripMemberNameInput.value.trim()) tripMemberNameInput.value = userProfile.name;
   closeTripAccessBtn.classList.toggle('hidden', creating || joining);
   tripPinInput.value = '';
-  updateTripPinDigits();
+  updatePinDigits(tripPinInput, tripPinDigits);
   tripAccessError.classList.remove('is-success');
   tripAccessError.textContent = '';
   tripAccessModal.classList.remove('hidden');
@@ -3461,6 +7826,9 @@ function openTripAccessModal(mode, targetTripId = state.activeTripId) {
 
 function getTripAccessError(error) {
   const code = String(error?.code || '');
+  if (error?.details?.reason === 'trip-plan-limit') {
+    return t('freeTripPlanLimitReached');
+  }
   if (code.includes('resource-exhausted')) return state.language === 'zh' ? '嘗試次數過多，請在 15 分鐘後再試。' : 'Too many attempts. Try again in 15 minutes.';
   if (code.includes('already-exists')) return state.language === 'zh' ? '此名稱已被使用，請選擇其他名稱。' : 'That traveler name is already in use. Choose another.';
   if (code.includes('permission-denied')) {
@@ -3506,6 +7874,7 @@ tripAccessForm.addEventListener('submit', async (event) => {
   } catch (error) {
     tripAccessError.classList.remove('is-success');
     tripAccessError.textContent = getTripAccessError(error);
+    if (error?.details?.reason === 'trip-plan-limit') renderFreeTripPlanLimitNotice(FREE_TRIP_PLAN_LIMIT);
   } finally {
     tripAccessSubmitBtn.disabled = false;
   }
@@ -3517,8 +7886,8 @@ closeTripAccessBtn.addEventListener('click', () => {
   document.body.classList.remove('trip-access-pending');
 });
 
-exitSharedTripBtn.addEventListener('click', () => {
-  const exitedTripId = state.activeTripId;
+function exitCurrentSharedTrip(exitedTripId = state.activeTripId) {
+  if (!exitedTripId || state.activeTripId !== exitedTripId) return;
   window.itinerarySync?.disconnect?.();
   ownedTripIds.delete(exitedTripId);
   saveTripOwnership();
@@ -3538,25 +7907,37 @@ exitSharedTripBtn.addEventListener('click', () => {
     });
   }
   activeAccessMembers = {};
+  activeTripOwnerUid = '';
   tripAccessModal.classList.add('hidden');
   document.body.classList.remove('trip-access-pending');
-  const cleanUrl = new URL(window.location.href);
-  cleanUrl.searchParams.delete('trip');
-  window.history.replaceState(null, '', cleanUrl);
+  clearRequestedTrip();
   saveState();
   init(true);
   setActiveAppView('itinerary');
-});
+}
+
+exitSharedTripBtn.addEventListener('click', () => exitCurrentSharedTrip());
 
 function initializeCollaboration() {
   collaborationStarted = true;
   if (requestedTripId) document.body.classList.add('trip-access-pending');
   (async () => {
-    if (!requestedTripId) await reconcileTripLibraryFromCloud();
+    if (!requestedTripId) {
+      await reconcileTripLibraryFromCloud();
+      const account = window.itinerarySync?.getCurrentUser?.();
+      if (account && !account.anonymous && !tripLibraryCloudResolved) {
+        collaborationStarted = false;
+        updateCollaborationStatus('error');
+        return;
+      }
+    }
     await connectActiveTrip();
     await reconcileTripLibraryFromCloud();
     await refreshTripLibraryOwnership();
-  })();
+  })().catch((error) => {
+    collaborationStarted = false;
+    console.error('Could not initialize trip collaboration', error);
+  });
 }
 
 function init(skipCollaboration = false) {
@@ -3606,9 +7987,12 @@ function init(skipCollaboration = false) {
 
 languageSelect.addEventListener('change', () => {
   state.language = languageSelect.value === 'zh' ? 'zh' : 'en';
+  packingTranslationFailures.clear();
   const refreshTransitRoute = mapViewMode === 'route' && routeModeSelect.value === 'TRANSIT';
   saveState();
   render();
+  renderBillMemberPicker();
+  if (splittingBillId) updateSplitBillLanguage();
   if (refreshTransitRoute && mapsApiLoaded) requestSuggestedRoute();
 });
 
@@ -3627,7 +8011,6 @@ function applyTheme() {
     button.classList.toggle('is-selected', isSelected);
     button.setAttribute('aria-pressed', String(isSelected));
   });
-  if (map && activeMapProvider === 'google') map.setOptions({ styles: getTravelMapStyles(state.theme) });
 }
 
 function cancelNewTripDraft() {
@@ -3647,12 +8030,18 @@ function cancelNewTripDraft() {
 }
 
 function openNewTripSuccessModal() {
+  newTripSuccessCard.classList.remove('is-celebrating');
   newTripSuccessModal.classList.remove('hidden');
+  void newTripSuccessCard.offsetWidth;
+  newTripSuccessCard.classList.add('is-celebrating');
   requestAnimationFrame(() => newTripSuccessDoneBtn.focus());
 }
 
 function closeNewTripSuccessModal() {
   newTripSuccessModal.classList.add('hidden');
+  newTripSuccessCard.classList.remove('is-celebrating');
+  newTripSuccessTitle.textContent = t('newTripSuccessTitle');
+  newTripSuccessMessage.textContent = t('newTripSuccessMessage');
   newTripBtn.focus();
 }
 
@@ -3699,17 +8088,23 @@ closeSettingsBtn.addEventListener('click', async () => {
       }
       closeSettingsBtn.disabled = true;
       tripPrivacyStatus.textContent = 'Saving privacy settings…';
+      const targetTripId = state.activeTripId;
       try {
-        await window.itinerarySync.setTripPin(state.activeTripId, pin, enabled);
+        await window.itinerarySync.setTripPin(targetTripId, pin, enabled);
+        if (state.activeTripId !== targetTripId || creatingTripDraft) return;
         activeTripPinEnabled = enabled;
         resetTripOwnerPin();
         tripPrivacyStatus.textContent = enabled ? 'PIN protection enabled.' : 'PIN protection disabled.';
       } catch (error) {
+        if (state.activeTripId !== targetTripId || creatingTripDraft) {
+          console.error('Could not save the trip PIN', error);
+          return;
+        }
         tripPrivacyStatus.textContent = getTripAccessError(error);
-        closeSettingsBtn.disabled = false;
         return;
+      } finally {
+        closeSettingsBtn.disabled = false;
       }
-      closeSettingsBtn.disabled = false;
     }
   }
   tripSettings.classList.add('hidden');
@@ -3731,17 +8126,22 @@ closeSettingsBtn.addEventListener('click', async () => {
   if (draftPrivacyEnabled) {
     try {
       if (!connected || !window.itinerarySync?.setTripPin) throw new Error('Trip sharing is not connected.');
-      await window.itinerarySync.setTripPin(state.activeTripId, draftPrivacyPin, true);
+      await window.itinerarySync.setTripPin(committedTrip.activeTripId, draftPrivacyPin, true);
+      if (state.activeTripId !== committedTrip.activeTripId || creatingTripDraft) return;
       activeTripPinEnabled = true;
       resetTripOwnerPin();
       updateTripPrivacyChoice(true, true);
     } catch (error) {
+      if (state.activeTripId !== committedTrip.activeTripId || creatingTripDraft) {
+        console.error('Could not save the new trip PIN', error);
+        return;
+      }
       tripSettings.classList.remove('hidden');
       setTripSettingsExpanded(true);
       updateTripPrivacyChoice(true, true);
       tripOwnerPinInput.value = draftPrivacyPin;
       tripOwnerPinInput.type = 'password';
-      updatePinDigits(tripOwnerPinInput, tripOwnerPinDigits);
+      updateTripOwnerPinDigits();
       tripOwnerPinVisibility.hidden = !draftPrivacyPin;
       tripPrivacyStatus.textContent = getTripAccessError(error);
       return;
@@ -3764,19 +8164,47 @@ tripPrivacyChoice.addEventListener('click', (event) => {
 tripPinEnabledInput.addEventListener('change', () => {
   updateTripPrivacyChoice(!tripPrivacyChoice.classList.contains('hidden'), tripPinEnabledInput.checked);
   tripPrivacyStatus.textContent = tripPinEnabledInput.checked
-    ? (!creatingTripDraft && activeTripPinEnabled ? 'The saved PIN cannot be viewed. Leave blank to keep it, or enter 4 digits to replace it.' : 'Enter a 4-digit PIN, then save the trip.')
-    : 'New members will be able to join without a PIN after you save.';
+    ? (!creatingTripDraft && activeTripPinEnabled
+      ? friendText(
+        'PIN is set. Tap the masked digits to enter a new 4-digit PIN, or leave them unchanged to keep it.',
+        '已設定密碼。點選遮蔽的數字可輸入新的 4 位數密碼，保持不變則會沿用目前密碼。',
+      )
+      : friendText('Enter a 4-digit PIN, then save the trip.', '輸入 4 位數密碼，然後儲存行程。'))
+    : friendText(
+      'New members will be able to join without a PIN after you save.',
+      '儲存後，新成員將可免密碼加入。',
+    );
   if (tripPinEnabledInput.checked) tripOwnerPinInput.focus();
 });
 
 tripOwnerPinInput.addEventListener('input', () => {
-  tripOwnerPinInput.value = tripOwnerPinInput.value.replace(/\D/g, '').slice(0, 4);
+  const sanitized = tripOwnerPinInput.value.replace(/\D/g, '').slice(0, 4);
+  if (tripOwnerPinInput.value !== sanitized) tripOwnerPinInput.value = sanitized;
   if (!tripOwnerPinInput.value) {
     resetTripOwnerPin();
     return;
   }
-  updatePinDigits(tripOwnerPinInput, tripOwnerPinDigits);
+  updateTripOwnerPinDigits();
   tripOwnerPinVisibility.hidden = false;
+  if (!creatingTripDraft && activeTripPinEnabled) {
+    tripPrivacyStatus.textContent = friendText(
+      'The new 4-digit PIN will replace the saved PIN when you save.',
+      '儲存後，新的 4 位數密碼將取代目前密碼。',
+    );
+  }
+});
+
+tripOwnerPinInput.addEventListener('click', (event) => {
+  const index = tripOwnerPinDigits.findIndex((digit) => {
+    const bounds = digit.getBoundingClientRect();
+    return event.clientX <= bounds.right;
+  });
+  const position = Math.min(index < 0 ? 3 : index, tripOwnerPinInput.value.length);
+  tripOwnerPinInput.setSelectionRange(position, Math.min(position + 1, tripOwnerPinInput.value.length));
+  updateTripOwnerPinDigits();
+});
+['focus', 'blur', 'select', 'keyup'].forEach((eventName) => {
+  tripOwnerPinInput.addEventListener(eventName, updateTripOwnerPinDigits);
 });
 
 tripOwnerPinVisibility.addEventListener('click', () => {
@@ -3785,7 +8213,7 @@ tripOwnerPinVisibility.addEventListener('click', () => {
   tripOwnerPinVisibility.setAttribute('aria-pressed', String(reveal));
   tripOwnerPinVisibility.setAttribute('aria-label', reveal ? 'Hide PIN' : 'Show PIN');
   tripOwnerPinVisibility.title = reveal ? 'Hide PIN' : 'Show PIN';
-  updatePinDigits(tripOwnerPinInput, tripOwnerPinDigits);
+  updateTripOwnerPinDigits();
   tripOwnerPinInput.focus();
 });
 
@@ -3794,8 +8222,8 @@ appTabs.forEach((tab) => {
     closeMobileSettingsMenu();
     closeMobileTabSearch();
     if (tab.dataset.appTab === 'aitinerary') openAIPlanner();
+    else if (tab.dataset.appTab === 'profile') openProfileFromAvatar();
     else {
-      if (tab.dataset.appTab === 'profile') prepareTravelerProfileEditor();
       setActiveAppView(tab.dataset.appTab);
     }
   });
@@ -3803,6 +8231,9 @@ appTabs.forEach((tab) => {
 
 function closeMobileSettingsMenu(restoreFocus = false) {
   mobileSettingsMenu.hidden = true;
+  if (mobileSettingsMenu.parentElement === document.body && mobileSettingsMenuHome) {
+    mobileSettingsMenuHome.insertBefore(mobileSettingsMenu, mobileSettingsMenuNextSibling);
+  }
   mobileSettingsTab.setAttribute('aria-expanded', 'false');
   mobileSettingsTab.classList.remove('is-open');
   appTabBar.classList.remove('settings-menu-open');
@@ -3826,6 +8257,9 @@ mobileSettingsTab.addEventListener('click', () => {
   if (mobileSettingsMenu.hidden) {
     closeMobileTabSearch();
     updateMobileSettingsMenuLabels();
+    if (window.matchMedia('(max-width: 959px)').matches) {
+      document.body.appendChild(mobileSettingsMenu);
+    }
     mobileSettingsMenu.hidden = false;
     mobileSettingsTab.setAttribute('aria-expanded', 'true');
     mobileSettingsTab.classList.add('is-open');
@@ -3841,19 +8275,9 @@ mobileSettingsMenu.addEventListener('click', (event) => {
   if (!action) return;
   closeMobileSettingsMenu();
   if (action === 'search') openMobileTabSearch();
-  else if (action === 'settings') desktopSettingsBtn.click();
+  else if (action === 'settings') focusProfileSettings();
   else if (action === 'profile') openProfileFromAvatar();
-  else if (action === 'subscription') {
-    if (!subscriptionDialog?.showModal) return;
-    subscriptionOverview.hidden = false;
-    subscriptionUpgrade.hidden = true;
-    if (window.matchMedia('(max-width: 959px)').matches) {
-      subscriptionDialogScrollY = window.scrollY;
-      document.body.style.top = `-${subscriptionDialogScrollY}px`;
-      document.body.classList.add('subscription-sheet-open');
-    }
-    subscriptionDialog.showModal();
-  }
+  else if (action === 'subscription') openSubscriptionDialog();
   else if (action === 'help') desktopHelpBtn.click();
   else if (action === 'account') desktopAccountBtn.click();
 });
@@ -3881,10 +8305,12 @@ function closeMobileTabSearch(restoreFocus = false, clearQuery = false) {
     && window.matchMedia('(max-width: 959px)').matches
     && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   mobileSettingsTab.classList.remove('search-open');
+  appTabBar.classList.remove('search-open');
   updateAppTabIndicator();
   mobileSettingsSearchBtn.setAttribute('aria-expanded', 'false');
   mobileTabSearchInput.setAttribute('aria-expanded', 'false');
   mobileTabSearchResults.replaceChildren();
+  mobileTabSearchAIResponse.hidden = true;
   if (clearQuery) mobileTabSearchInput.value = '';
   if (shouldAnimateClose) {
     mobileTabSearchPanel.classList.add('is-closing');
@@ -3915,6 +8341,7 @@ function openMobileTabSearch() {
   mobileTabSearchPanel.inert = false;
   mobileTabSearchPanel.hidden = false;
   mobileSettingsTab.classList.add('search-open');
+  appTabBar.classList.add('search-open');
   mobileSettingsSearchBtn.setAttribute('aria-expanded', 'true');
   updateAppTabIndicator();
   mobileTabSearchInput.focus();
@@ -3930,6 +8357,10 @@ mobileTabSearchInput.addEventListener('keydown', (event) => {
     closeMobileTabSearch(true);
   } else if (event.key === 'Enter') {
     event.preventDefault();
+    if (tabSearchAIMode) {
+      void submitTabSearchAI(mobileTabSearchInput, mobileTabSearchAIResponse);
+      return;
+    }
     mobileTabSearchResults.querySelector('.desktop-tab-search-result')?.click();
   }
 });
@@ -3981,6 +8412,13 @@ function closeTabSearchResults(input = desktopTabSearchInput, results = desktopT
 }
 
 function renderTabSearchResults(input = desktopTabSearchInput, results = desktopTabSearchResults, includeHidden = false, idPrefix = 'desktop') {
+  const aiResponse = input === mobileTabSearchInput ? mobileTabSearchAIResponse : desktopTabSearchAIResponse;
+  if (tabSearchAIMode) {
+    closeTabSearchResults(input, results);
+    renderTabSearchAIMessage(aiResponse, 'ready');
+    return [];
+  }
+  aiResponse.hidden = true;
   const matches = getTabSearchMatches(input.value, includeHidden);
   results.replaceChildren();
   if (!matches.length) {
@@ -4025,51 +8463,211 @@ function renderTabSearchResults(input = desktopTabSearchInput, results = desktop
   return matches;
 }
 
+function renderTabSearchAIMessage(container, stateName, answer = '', question = '') {
+  const isChinese = state.language === 'zh';
+  const input = container === mobileTabSearchAIResponse ? mobileTabSearchInput : desktopTabSearchInput;
+  const heading = document.createElement('strong');
+  const copy = document.createElement('p');
+  container.replaceChildren();
+  container.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  container.setAttribute('aria-busy', String(stateName === 'loading'));
+  if (stateName === 'ready') {
+    heading.textContent = isChinese ? '向 Aitinerary 提問' : 'Ask Aitinerary anything';
+    const remaining = Number.isInteger(aiPlansRemaining)
+      ? (isChinese ? `本月剩餘 ${aiPlansRemaining} 點。` : `${aiPlansRemaining} credits left this month.`)
+      : '';
+    copy.textContent = isChinese
+      ? `按 Enter 提問。${remaining}`
+      : `Press Enter to ask. ${remaining}`;
+  } else if (stateName === 'loading') {
+    heading.textContent = isChinese ? 'Aitinerary 正在思考…' : 'Aitinerary is thinking…';
+    copy.textContent = isChinese ? '正在整理答案…' : 'Preparing your answer…';
+  } else if (stateName === 'answer') {
+    heading.textContent = aiPlansUnlimited
+      ? (isChinese ? 'Aitinerary · 無限測試額度' : 'Aitinerary · unlimited tester access')
+      : (isChinese
+        ? `Aitinerary · 剩餘 ${aiPlansRemaining ?? 0}/${aiPlansLimit} 點`
+        : `Aitinerary · ${aiPlansRemaining ?? 0}/${aiPlansLimit} credits left`);
+    copy.textContent = answer;
+    copy.classList.add('tab-search-ai-answer');
+  } else {
+    heading.textContent = isChinese ? '無法取得回答' : 'Could not get an answer';
+    copy.textContent = answer || (isChinese ? '請稍後再試。' : 'Please try again.');
+  }
+  container.append(heading);
+  if (stateName === 'answer' && question) {
+    const prompt = document.createElement('p');
+    prompt.className = 'tab-search-ai-question';
+    prompt.textContent = `${isChinese ? '你的問題：' : 'Your question: '}${question}`;
+    container.append(prompt);
+  }
+  container.append(copy);
+}
+
+function updateTabSearchAIModeUI() {
+  const isChinese = state.language === 'zh';
+  document.querySelector('.desktop-tab-search')?.classList.toggle('is-ask-mode', tabSearchAIMode);
+  mobileTabSearchInput.closest('.mobile-tab-search-field')?.classList.toggle('is-ask-mode', tabSearchAIMode);
+  tabSearchAIToggles.forEach((button) => {
+    button.classList.toggle('is-active', tabSearchAIMode);
+    button.setAttribute('aria-pressed', String(tabSearchAIMode));
+    button.setAttribute('aria-label', tabSearchAIMode
+      ? (isChinese ? '返回分頁搜尋' : 'Switch back to tab search')
+      : (isChinese ? '切換至 Aitinerary AI' : 'Switch to Ask Aitinerary'));
+    button.title = tabSearchAIMode
+      ? (isChinese ? '返回分頁搜尋' : 'Switch back to tab search')
+      : (isChinese ? '向 Aitinerary 提問' : 'Ask Aitinerary');
+  });
+  [desktopTabSearchInput, mobileTabSearchInput].forEach((input) => {
+    const isMobile = input === mobileTabSearchInput;
+    const tabPlaceholder = isChinese
+      ? (isMobile ? '搜尋分頁與功能' : '搜尋分頁')
+      : (isMobile ? 'Search tabs and features' : 'Search tabs');
+    input.placeholder = tabSearchAIMode
+      ? (isChinese ? '詢問 Aitinerary 任何問題' : 'Ask Aitinerary anything')
+      : tabPlaceholder;
+    input.setAttribute('aria-label', tabSearchAIMode
+      ? (isChinese ? '詢問 Aitinerary' : 'Ask Aitinerary')
+      : tabPlaceholder);
+    input.setAttribute('aria-controls', tabSearchAIMode
+      ? (isMobile ? mobileTabSearchAIResponse.id : desktopTabSearchAIResponse.id)
+      : (isMobile ? mobileTabSearchResults.id : desktopTabSearchResults.id));
+    input.setAttribute('aria-autocomplete', tabSearchAIMode ? 'none' : 'list');
+  });
+}
+
+function setTabSearchAIMode(enabled, input, results, response) {
+  if (tabSearchAIRequestPending) return;
+  tabSearchAIMode = enabled;
+  [desktopTabSearchAIResponse, mobileTabSearchAIResponse].forEach((element) => {
+    element.hidden = true;
+    element.replaceChildren();
+  });
+  closeTabSearchResults(desktopTabSearchInput, desktopTabSearchResults);
+  closeTabSearchResults(mobileTabSearchInput, mobileTabSearchResults);
+  updateTabSearchAIModeUI();
+  if (enabled) renderTabSearchAIMessage(response, 'ready');
+  else renderTabSearchResults(input, results, input === mobileTabSearchInput, input === mobileTabSearchInput ? 'mobile' : 'desktop');
+  input.focus();
+}
+
+async function submitTabSearchAI(input, response) {
+  const question = input.value.trim();
+  if (tabSearchAIRequestPending) return;
+  if (!question) {
+    renderTabSearchAIMessage(response, 'error', state.language === 'zh' ? '請先輸入問題。' : 'Type a question first.');
+    return;
+  }
+  if (question.length > 1200) {
+    renderTabSearchAIMessage(response, 'error', state.language === 'zh'
+      ? '問題不可超過 1,200 個字元。'
+      : 'Questions must be 1,200 characters or fewer.');
+    return;
+  }
+
+  tabSearchAIRequestPending = true;
+  tabSearchAIToggles.forEach((button) => { button.disabled = true; });
+  renderTabSearchAIMessage(response, 'loading');
+  try {
+    if (!window.itinerarySync?.isConfigured()) throw new Error('Firebase is not configured.');
+    await window.itinerarySync.authenticate();
+    const validTripDates = /^\d{4}-\d{2}-\d{2}$/.test(state.tripStartDate || '')
+      && /^\d{4}-\d{2}-\d{2}$/.test(state.tripEndDate || '')
+      && state.tripEndDate >= state.tripStartDate;
+    const generateItinerary = firebase.app().functions('asia-east2').httpsCallable('generateItinerary');
+    const result = await generateItinerary({
+      mode: 'ask',
+      question,
+      language: state.language || 'en',
+      tripContext: {
+        destination: state.tripDestination || '',
+        startDate: validTripDates ? state.tripStartDate : '',
+        endDate: validTripDates ? state.tripEndDate : '',
+      },
+    });
+    setAIUsage(result.data?.usage || {});
+    if (typeof result.data?.answer !== 'string' || !result.data.answer.trim()) {
+      throw new Error('Aitinerary returned an empty answer.');
+    }
+    renderTabSearchAIMessage(response, 'answer', result.data.answer.trim(), question);
+  } catch (error) {
+    console.error('Ask Aitinerary request failed', error);
+    const isLimitReached = error?.code === 'functions/resource-exhausted' || error?.details?.limit;
+    const message = isLimitReached
+      ? (state.language === 'zh'
+        ? `本月的 ${error.details?.limit || aiPlansLimit} 點 Aitinerary 額度已用完。${getAIUsageRenewalText()}`
+        : `You’ve used this month’s ${error.details?.limit || aiPlansLimit} Aitinerary credits. ${getAIUsageRenewalText()}`)
+      : error?.code === 'functions/unauthenticated'
+        ? (state.language === 'zh' ? '請登入後再向 Aitinerary 提問。' : 'Sign in to ask Aitinerary.')
+        : (error?.message || (state.language === 'zh' ? '請檢查連線後重試。' : 'Check your connection and try again.'));
+    renderTabSearchAIMessage(response, 'error', message);
+  } finally {
+    tabSearchAIRequestPending = false;
+    tabSearchAIToggles.forEach((button) => { button.disabled = false; });
+  }
+}
+
+tabSearchAIToggles.forEach((button) => {
+  button.addEventListener('click', () => {
+    const isMobile = button.closest('#mobileTabSearchPanel');
+    setTabSearchAIMode(
+      !tabSearchAIMode,
+      isMobile ? mobileTabSearchInput : desktopTabSearchInput,
+      isMobile ? mobileTabSearchResults : desktopTabSearchResults,
+      isMobile ? mobileTabSearchAIResponse : desktopTabSearchAIResponse,
+    );
+  });
+});
+
 desktopTabSearchInput.addEventListener('input', () => renderTabSearchResults());
 desktopTabSearchInput.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     closeTabSearchResults();
+    desktopTabSearchAIResponse.hidden = true;
     desktopTabSearchInput.blur();
     return;
   }
   if (event.key === 'Enter') {
     event.preventDefault();
+    if (tabSearchAIMode) {
+      void submitTabSearchAI(desktopTabSearchInput, desktopTabSearchAIResponse);
+      return;
+    }
     const firstResult = desktopTabSearchResults.querySelector('.desktop-tab-search-result');
     firstResult?.click();
   }
 });
-document.addEventListener('keydown', (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k' && window.matchMedia('(min-width: 960px)').matches) {
-    event.preventDefault();
-    desktopTabSearchInput.focus();
-    desktopTabSearchInput.select();
+document.addEventListener('pointerdown', (event) => {
+  if (!event.target.closest('.desktop-tab-search')) {
+    closeTabSearchResults();
+    desktopTabSearchAIResponse.hidden = true;
   }
 });
-document.addEventListener('pointerdown', (event) => {
-  if (!event.target.closest('.desktop-tab-search')) closeTabSearchResults();
-});
 
-desktopSettingsBtn.addEventListener('click', () => {
-  setActiveAppView('profile');
-  requestAnimationFrame(() => {
+function focusProfileSettings() {
+  const transition = setActiveAppView('profile');
+  const scrollToSettings = () => requestAnimationFrame(() => {
     document.getElementById('profileSettingsTitle')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
-});
+  if (transition?.updateCallbackDone) {
+    void transition.updateCallbackDone.then(scrollToSettings);
+  } else {
+    scrollToSettings();
+  }
+}
+
+desktopSettingsBtn.addEventListener('click', focusProfileSettings);
 desktopAccountBtn.addEventListener('click', () => {
   const isGoogleAccount = desktopAccountBtn.dataset.accountAction === 'logout';
   if (isGoogleAccount) profileLogoutBtn.click();
-  else {
-    setActiveAppView('profile');
-    requestAnimationFrame(() => profileGoogleLoginBtn.click());
-  }
+  else void returnToLoginChoices();
 });
 desktopUpgradeBtn.addEventListener('click', () => {
-  desktopUpgradeStatus.textContent = 'Mytinerary Pro is coming soon.';
+  openSubscriptionDialog(true);
 });
 desktopUpgradeLearnMoreBtn.addEventListener('click', () => {
-  const isExpanded = desktopUpgradeLearnMoreBtn.getAttribute('aria-expanded') === 'true';
-  desktopUpgradeLearnMoreBtn.setAttribute('aria-expanded', String(!isExpanded));
-  desktopUpgradeDetails.hidden = isExpanded;
+  openSubscriptionDialog(true);
 });
 function closeDesktopHelpModal(restoreFocus = false) {
   desktopHelpModal.classList.add('hidden');
@@ -4088,16 +8686,641 @@ closeDesktopHelpBtn.addEventListener('click', () => closeDesktopHelpModal(true))
 desktopHelpModal.addEventListener('click', (event) => {
   if (event.target === desktopHelpModal) closeDesktopHelpModal(true);
 });
+function navigateToHelpDestination(view) {
+  const destinationTab = [...appTabs].find((tab) => tab.dataset.appTab === view);
+  if (destinationTab) {
+    destinationTab.click();
+    destinationTab.focus();
+  } else {
+    setActiveAppView(view);
+  }
+  closeDesktopHelpModal();
+}
+function getCartTutorialActivityAddButton() {
+  return [emptyAddActivityBtn, addActivityBtn].find((button) => (
+    !button.hidden && button.getClientRects().length > 0
+  )) || null;
+}
+
+function getAppSelectTrigger(select) {
+  return select.nextElementSibling?.querySelector('.app-suggestion-select-trigger') || select;
+}
+
+function getCartTutorialTarget(step) {
+  if (step === 'trip-dates') return emptySetTripDatesBtn;
+  if (step === 'trip-date-picker') return tripDateRangeInput._flatpickr?.altInput || tripDateRangeInput;
+  if (step === 'trip-date-save') return document.getElementById('closeSettingsBtn');
+  if (step === 'activity-add') return getCartTutorialActivityAddButton();
+  if (step === 'activity-category') return getAppSelectTrigger(activityCategoryInput);
+  if (step === 'activity-date') return activityDatePicker?.altInput || document.getElementById('activityDate');
+  if (step === 'activity-save') return document.getElementById('activitySubmitBtn');
+  if (step === 'cart-add') return openShoppingHaulFormBtn;
+  if (step === 'cart-stop') return getAppSelectTrigger(shoppingHaulActivity);
+  if (step === 'cart-url') return shoppingHaulUrl;
+  if (step === 'cart-name') return shoppingHaulName;
+  if (step === 'cart-save') return shoppingHaulSubmitBtn;
+  if (step === 'wallet-add') return addExpenseBtn;
+  if (step === 'wallet-name') return document.getElementById('billTitle');
+  if (step === 'wallet-amount') return document.getElementById('billAmount');
+  if (step === 'wallet-category') return getAppSelectTrigger(document.getElementById('billCategory'));
+  if (step === 'wallet-save') return document.getElementById('expenseSubmitBtn');
+  if (step === 'map-overview') return tripMapEl;
+  if (step === 'map-origin') return spotAChoice;
+  if (step === 'map-destination') return spotBChoice;
+  if (step === 'map-driving') return document.querySelector('[data-route-mode="DRIVING"]');
+  if (step === 'map-transit') return document.querySelector('[data-route-mode="TRANSIT"]');
+  if (step === 'map-date-pills') return mapLegend;
+  if (step === 'map-route-details') return document.getElementById('routeSheetHandle');
+  if (step === 'map-save') return saveSuggestedRouteBtn;
+  if (step === 'itinerary-overview') return getTripDays().length ? dayStrip : document.getElementById('itineraryBannerDestination');
+  if (step === 'itinerary-schedule') {
+    return emptyState.getClientRects().length
+      ? emptyState
+      : itineraryDays.querySelector('.item-card') || itineraryDays;
+  }
+  if (step === 'itinerary-add') return getCartTutorialActivityAddButton();
+  if (step === 'itinerary-date') return activityDatePicker?.altInput || document.getElementById('activityDate');
+  if (step === 'itinerary-name') return document.getElementById('activityTitle');
+  if (step === 'itinerary-location') return activityLocationInput;
+  if (step === 'itinerary-location-suggestions') return activityLocationInput.closest('.activity-location-field');
+  if (step === 'itinerary-category') return getAppSelectTrigger(activityCategoryInput);
+  if (step === 'itinerary-save') return document.getElementById('activitySubmitBtn');
+  if (step === 'profile-overview') return document.getElementById('travelerProfileCover');
+  if (step === 'profile-edit') {
+    return document.querySelector('#travelerProfileAvatar .avatar-preview-edit')
+      || document.getElementById('travelerProfileAvatar');
+  }
+  if (step === 'profile-trip') return profileTripName;
+  if (step === 'profile-trips') return document.getElementById('profileTripLibraryTitle');
+  if (step === 'profile-settings') return getAppSelectTrigger(document.getElementById('languageSelect'));
+  return null;
+}
+
+function positionCartTutorialCoachmark() {
+  if (!cartTutorialCurrentTarget?.isConnected) {
+    cartTutorialCurrentTarget = getCartTutorialTarget(cartTutorialCurrentStep);
+  }
+  const targetRect = cartTutorialCurrentTarget?.getBoundingClientRect();
+  const visualViewport = window.visualViewport;
+  const viewportLeft = visualViewport?.offsetLeft || 0;
+  const viewportTop = visualViewport?.offsetTop || 0;
+  const viewportWidth = visualViewport?.width || window.innerWidth;
+  const viewportHeight = visualViewport?.height || window.innerHeight;
+  const viewportRight = viewportLeft + viewportWidth;
+  const viewportBottom = viewportTop + viewportHeight;
+  const targetVisible = Boolean(
+    cartTutorialCurrentTarget?.getClientRects().length
+    && targetRect?.width
+    && targetRect?.height,
+  );
+  cartTutorialSpotlight.classList.toggle('hidden', !targetVisible);
+  if (targetVisible) {
+    const padding = 0;
+    const left = Math.max(0, targetRect.left - padding);
+    const top = Math.max(0, targetRect.top - padding);
+    const right = Math.min(window.innerWidth, targetRect.right + padding);
+    const bottom = Math.min(window.innerHeight, targetRect.bottom + padding);
+    const [radiusX, radiusY = radiusX] = getComputedStyle(cartTutorialCurrentTarget)
+      .borderTopLeftRadius.split(/\s+/)
+      .map((value, index) => {
+        const radius = Number.parseFloat(value) || 0;
+        return value.endsWith('%') ? radius * (index ? targetRect.height : targetRect.width) / 100 : radius;
+      });
+    const radius = Math.min(radiusX, radiusY, targetRect.width / 2, targetRect.height / 2) + padding;
+    cartTutorialSpotlight.setAttribute('viewBox', `0 0 ${window.innerWidth} ${window.innerHeight}`);
+    cartTutorialSpotlightCutout.setAttribute('x', left);
+    cartTutorialSpotlightCutout.setAttribute('y', top);
+    cartTutorialSpotlightCutout.setAttribute('width', right - left);
+    cartTutorialSpotlightCutout.setAttribute('height', bottom - top);
+    cartTutorialSpotlightCutout.setAttribute('rx', Math.min((right - left) / 2, radius));
+    cartTutorialSpotlightCutout.setAttribute('ry', Math.min((bottom - top) / 2, radius));
+  }
+  const margin = 12;
+  const minTop = viewportTop + margin;
+  const minLeft = viewportLeft + margin;
+  const mobileWalletInputStep = window.matchMedia('(max-width: 959px) and (pointer: coarse)').matches
+    && ['wallet-name', 'wallet-amount'].includes(cartTutorialCurrentStep)
+    && targetVisible;
+  const availableAbove = mobileWalletInputStep
+    ? Math.max(0, targetRect.top - viewportTop - margin * 2)
+    : 0;
+  const availableBelow = mobileWalletInputStep
+    ? Math.max(0, viewportBottom - targetRect.bottom - margin * 2)
+    : 0;
+  const maxCoachmarkHeight = mobileWalletInputStep
+    ? Math.min(viewportHeight - margin * 2, Math.max(availableAbove, availableBelow))
+    : viewportHeight - margin * 2;
+  cartTutorialCoachmark.style.maxHeight = `${Math.max(80, maxCoachmarkHeight)}px`;
+  const coachmarkRect = cartTutorialCoachmark.getBoundingClientRect();
+  const maxTop = Math.max(minTop, viewportBottom - coachmarkRect.height - margin);
+  const maxLeft = Math.max(minLeft, viewportRight - coachmarkRect.width - margin);
+  const canPlaceRight = targetRect?.width
+    && targetRect.right + margin + coachmarkRect.width <= viewportRight - margin;
+  const canPlaceLeft = targetRect?.width
+    && targetRect.left - margin - coachmarkRect.width >= minLeft;
+  let top;
+  let left;
+  if (mobileWalletInputStep) {
+    top = availableAbove >= availableBelow
+      ? targetRect.top - coachmarkRect.height - margin
+      : targetRect.bottom + margin;
+    top = Math.max(minTop, Math.min(top, maxTop));
+    left = targetRect?.width
+      ? Math.max(minLeft, Math.min(targetRect.left, maxLeft))
+      : minLeft;
+  } else if (window.innerWidth >= 768 && (canPlaceRight || canPlaceLeft)) {
+    left = canPlaceRight ? targetRect.right + margin : targetRect.left - coachmarkRect.width - margin;
+    top = Math.max(minTop, Math.min(
+      targetRect.top + targetRect.height / 2 - coachmarkRect.height / 2,
+      maxTop,
+    ));
+  } else {
+    const below = targetRect?.height ? targetRect.bottom + margin : minTop;
+    const above = targetRect?.height ? targetRect.top - coachmarkRect.height - margin : minTop;
+    top = below + coachmarkRect.height <= viewportBottom - margin
+      ? below
+      : above >= minTop ? above : Math.max(minTop, Math.min(below, maxTop));
+    left = targetRect?.width
+      ? Math.max(minLeft, Math.min(targetRect.left, maxLeft))
+      : minLeft;
+  }
+  cartTutorialCoachmark.style.top = `${top}px`;
+  cartTutorialCoachmark.style.left = `${left}px`;
+}
+
+function scheduleCartTutorialPosition() {
+  if (cartTutorialPositionFrame) window.cancelAnimationFrame(cartTutorialPositionFrame);
+  cartTutorialPositionFrame = window.requestAnimationFrame(() => {
+    cartTutorialPositionFrame = 0;
+    positionCartTutorialCoachmark();
+  });
+}
+
+function handleCartTutorialTargetClick(step) {
+  window.setTimeout(() => {
+    if (!cartTutorialActive || cartTutorialCurrentStep !== step) return;
+    if (step === 'trip-dates') {
+      showCartTutorialStep('trip-date-picker');
+    } else if (step === 'trip-date-save') {
+      showCartTutorialStep('activity-add');
+    } else if (step === 'activity-add') {
+      showCartTutorialStep('activity-category');
+    } else if (step === 'cart-add') {
+      showCartTutorialStep('cart-stop');
+    } else if (step === 'map-driving') {
+      showCartTutorialStep('map-transit');
+    } else if (step === 'map-transit') {
+      showCartTutorialStep('map-date-pills');
+    } else if (step === 'itinerary-add') {
+      showCartTutorialStep('itinerary-date');
+    }
+  }, 0);
+}
+
+function scrollCartTutorialTargetDown(target) {
+  const margin = 12;
+  const viewportTop = window.visualViewport?.offsetTop || 0;
+  const viewportBottom = viewportTop + (window.visualViewport?.height || window.innerHeight);
+  const targetBottom = target.getBoundingClientRect().bottom;
+
+  let scrollContainer = target.closest('.modal-card');
+  for (let ancestor = target.parentElement; !scrollContainer && ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+    const overflowY = getComputedStyle(ancestor).overflowY;
+    if (['auto', 'scroll'].includes(overflowY) && ancestor.scrollHeight > ancestor.clientHeight) {
+      scrollContainer = ancestor;
+    }
+  }
+  if (!scrollContainer) {
+    const appShell = target.closest('.app-shell');
+    if (appShell && appShell.scrollHeight > appShell.clientHeight) scrollContainer = appShell;
+  }
+
+  const containerBottom = scrollContainer
+    ? Math.min(scrollContainer.getBoundingClientRect().bottom, viewportBottom)
+    : viewportBottom;
+  if (targetBottom <= containerBottom - margin) return;
+  const scrollAmount = targetBottom - containerBottom + margin;
+  if (scrollAmount <= 0) return;
+  if (scrollContainer) scrollContainer.scrollTop += scrollAmount;
+  else window.scrollBy({ top: scrollAmount, behavior: 'auto' });
+}
+
+function showCartTutorialStep(step, messageOverride = '') {
+  const requestId = ++cartTutorialStepRequestId;
+  if (cartTutorialCurrentTarget) {
+    cartTutorialCurrentTarget.classList.remove('cart-tutorial-highlight');
+    if (cartTutorialTargetClickHandler) {
+      cartTutorialCurrentTarget.removeEventListener('click', cartTutorialTargetClickHandler);
+    }
+  }
+  cartTutorialTargetClickHandler = null;
+  cartTutorialCurrentTarget = null;
+  cartTutorialCurrentStep = step;
+  if (step === 'cart-add') renderShoppingHaul();
+  if (step === 'map-date-pills') {
+    const dayPillToggle = document.getElementById('dayPillToggle');
+    if (dayPillToggle?.getAttribute('aria-expanded') === 'false') dayPillToggle.click();
+  }
+  cartTutorialCoachmark.classList.remove('hidden', 'is-visible');
+  const tutorialTitle = step.startsWith('wallet-')
+    ? 'walletTutorialTitle'
+    : step.startsWith('map-') ? 'mapTutorialTitle'
+      : step.startsWith('itinerary-') ? 'itineraryTutorialTitle'
+        : step.startsWith('profile-') ? 'profileTutorialTitle' : 'cartTutorialTitle';
+  cartTutorialCoachmark.querySelector('#cartTutorialTitle').textContent = t(tutorialTitle);
+  cartTutorialMessage.textContent = t(messageOverride || ({
+    'trip-dates': 'cartTutorialTripDates',
+    'trip-date-picker': 'cartTutorialTripDatePicker',
+    'trip-date-save': 'cartTutorialTripDateSave',
+    'activity-add': 'cartTutorialActivityAdd',
+    'activity-category': 'cartTutorialCategory',
+    'activity-date': 'cartTutorialDate',
+    'activity-save': 'cartTutorialActivitySave',
+    'cart-add': 'cartTutorialCartAdd',
+    'cart-stop': 'cartTutorialCartStop',
+    'cart-url': 'cartTutorialUrl',
+    'cart-name': 'cartTutorialName',
+    'cart-save': 'cartTutorialCartSave',
+    'wallet-add': 'walletTutorialAdd',
+    'wallet-name': 'walletTutorialName',
+    'wallet-amount': 'walletTutorialAmount',
+    'wallet-category': 'walletTutorialCategory',
+    'wallet-save': 'walletTutorialSave',
+    'map-overview': 'mapTutorialOverview',
+    'map-origin': 'mapTutorialOrigin',
+    'map-destination': 'mapTutorialDestination',
+    'map-driving': 'mapTutorialDriving',
+    'map-transit': 'mapTutorialTransit',
+    'map-date-pills': 'mapTutorialDatePills',
+    'map-route-details': 'mapTutorialRouteDetails',
+    'map-save': 'mapTutorialSave',
+    'itinerary-overview': 'itineraryTutorialOverview',
+    'itinerary-schedule': getTripDays().length ? 'itineraryTutorialSchedule' : 'itineraryTutorialScheduleNoDates',
+    'itinerary-add': 'itineraryTutorialAdd',
+    'itinerary-date': 'itineraryTutorialDate',
+    'itinerary-name': 'itineraryTutorialName',
+    'itinerary-location': 'itineraryTutorialLocation',
+    'itinerary-location-suggestions': 'itineraryTutorialPlaceSuggestions',
+    'itinerary-category': 'itineraryTutorialCategory',
+    'itinerary-save': 'itineraryTutorialSave',
+    'profile-overview': 'profileTutorialOverview',
+    'profile-edit': 'profileTutorialEdit',
+    'profile-trip': 'profileTutorialTrip',
+    'profile-trips': 'profileTutorialTrips',
+    'profile-settings': 'profileTutorialSettings',
+  })[step]);
+  const canContinue = ['trip-dates', 'trip-date-picker', 'trip-date-save', 'activity-add', 'activity-date', 'activity-category', 'activity-save', 'cart-add', 'cart-stop', 'cart-url', 'cart-name', 'cart-save', 'wallet-name', 'wallet-amount', 'wallet-category', 'map-overview', 'map-origin', 'map-destination', 'map-driving', 'map-transit', 'map-date-pills', 'map-route-details', 'map-save', 'itinerary-overview', 'itinerary-schedule', 'itinerary-add', 'itinerary-date', 'itinerary-name', 'itinerary-location', 'itinerary-location-suggestions', 'itinerary-category', 'itinerary-save', 'profile-overview', 'profile-edit', 'profile-trip', 'profile-trips', 'profile-settings'].includes(step);
+  cartTutorialContinueBtn.classList.toggle('hidden', !canContinue);
+  cartTutorialContinueBtn.textContent = t('cartTutorialContinue');
+  cartTutorialExitBtn.textContent = t('cartTutorialExit');
+  cartTutorialExitBtn.classList.remove('hidden');
+
+  const positionTarget = (attempt = 0) => {
+    if (requestId !== cartTutorialStepRequestId || !cartTutorialActive) return;
+    const target = getCartTutorialTarget(step);
+    if (!target?.getClientRects().length) {
+      if (attempt < 40) {
+        window.setTimeout(() => positionTarget(attempt + 1), 100);
+        return;
+      }
+      console.error('Tutorial target is unavailable', step);
+      const unavailableMessage = step.startsWith('wallet-')
+        ? 'walletTutorialTargetUnavailable'
+        : step.startsWith('map-') ? 'mapTutorialTargetUnavailable'
+          : step.startsWith('itinerary-') ? 'itineraryTutorialTargetUnavailable'
+            : step.startsWith('profile-') ? 'profileTutorialTargetUnavailable' : 'cartTutorialTargetUnavailable';
+      cartTutorialMessage.textContent = t(unavailableMessage);
+      scheduleCartTutorialPosition();
+      return;
+    }
+
+    cartTutorialCurrentTarget = target;
+    scrollCartTutorialTargetDown(target);
+    target.classList.add('cart-tutorial-highlight');
+    if (!target.matches('input, textarea, select, [contenteditable="true"]')) {
+      target.focus?.({ preventScroll: true });
+    }
+    if (['trip-dates', 'trip-date-save', 'activity-add', 'cart-add', 'map-driving', 'map-transit'].includes(step)
+      || (step === 'itinerary-add' && getCartTutorialActivityAddButton())) {
+      cartTutorialTargetClickHandler = () => handleCartTutorialTargetClick(step);
+      target.addEventListener('click', cartTutorialTargetClickHandler);
+    }
+    scheduleCartTutorialPosition();
+    window.setTimeout(scheduleCartTutorialPosition, 260);
+  };
+  positionTarget();
+  window.requestAnimationFrame(() => cartTutorialCoachmark.classList.add('is-visible'));
+}
+
+function clearCartTutorial(hideCoachmark = true) {
+  const restoreItineraryScroll = cartTutorialCurrentStep.startsWith('itinerary-')
+    ? itineraryTutorialScrollPosition
+    : null;
+  cartTutorialStepRequestId += 1;
+  if (cartTutorialCurrentTarget) {
+    cartTutorialCurrentTarget.classList.remove('cart-tutorial-highlight');
+    if (cartTutorialTargetClickHandler) {
+      cartTutorialCurrentTarget.removeEventListener('click', cartTutorialTargetClickHandler);
+    }
+  }
+  cartTutorialTargetClickHandler = null;
+  cartTutorialCurrentTarget = null;
+  cartTutorialCurrentStep = '';
+  cartTutorialActive = false;
+  itineraryTutorialScrollPosition = null;
+  if ([...shoppingHaulActivity.options].some((option) => option.value === '__cart_tutorial_preview__')) {
+    renderShoppingHaul();
+  }
+  cartTutorialSpotlight.classList.add('hidden');
+  window.removeEventListener('resize', scheduleCartTutorialPosition);
+  window.removeEventListener('scroll', scheduleCartTutorialPosition, true);
+  window.visualViewport?.removeEventListener('resize', scheduleCartTutorialPosition);
+  window.visualViewport?.removeEventListener('scroll', scheduleCartTutorialPosition);
+  if (cartTutorialPositionFrame) window.cancelAnimationFrame(cartTutorialPositionFrame);
+  cartTutorialPositionFrame = 0;
+  if (hideCoachmark) {
+    cartTutorialCoachmark.classList.add('hidden');
+    cartTutorialCoachmark.classList.remove('is-visible');
+  }
+  if (restoreItineraryScroll) {
+    window.requestAnimationFrame(() => {
+      if (cartTutorialActive || document.body.dataset.activeView !== 'itinerary') return;
+      const appShell = document.querySelector('.app-shell');
+      if (appShell) appShell.scrollTop = restoreItineraryScroll.appShellTop;
+      window.scrollTo(0, restoreItineraryScroll.windowY);
+    });
+  }
+}
+
+function finishCartTutorial() {
+  clearCartTutorial();
+}
+
+function completeCartTutorial() {
+  clearCartTutorial(false);
+  cartTutorialMessage.textContent = t('cartTutorialComplete');
+  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.classList.remove('hidden');
+  cartTutorialExitBtn.classList.add('hidden');
+  cartTutorialCoachmark.classList.remove('hidden');
+  cartTutorialCoachmark.classList.add('is-visible');
+  positionCartTutorialCoachmark();
+}
+
+function completeWalletTutorial() {
+  clearCartTutorial(false);
+  cartTutorialMessage.textContent = t('walletTutorialComplete');
+  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.classList.remove('hidden');
+  cartTutorialExitBtn.classList.add('hidden');
+  cartTutorialCoachmark.classList.remove('hidden');
+  cartTutorialCoachmark.classList.add('is-visible');
+  positionCartTutorialCoachmark();
+}
+
+function completeMapTutorial() {
+  clearCartTutorial(false);
+  cartTutorialMessage.textContent = t('mapTutorialComplete');
+  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.classList.remove('hidden');
+  cartTutorialExitBtn.classList.add('hidden');
+  cartTutorialCoachmark.classList.remove('hidden');
+  cartTutorialCoachmark.classList.add('is-visible');
+  positionCartTutorialCoachmark();
+}
+
+function completeItineraryTutorial() {
+  clearCartTutorial(false);
+  cartTutorialMessage.textContent = t('itineraryTutorialComplete');
+  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.classList.remove('hidden');
+  cartTutorialExitBtn.classList.add('hidden');
+  cartTutorialCoachmark.classList.remove('hidden');
+  cartTutorialCoachmark.classList.add('is-visible');
+  positionCartTutorialCoachmark();
+}
+
+function completeProfileTutorial() {
+  clearCartTutorial(false);
+  cartTutorialMessage.textContent = t('profileTutorialComplete');
+  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.classList.remove('hidden');
+  cartTutorialExitBtn.classList.add('hidden');
+  cartTutorialCoachmark.classList.remove('hidden');
+  cartTutorialCoachmark.classList.add('is-visible');
+  positionCartTutorialCoachmark();
+}
+
+function startCartTutorial() {
+  clearCartTutorial();
+  cartTutorialActive = true;
+  window.addEventListener('resize', scheduleCartTutorialPosition);
+  window.addEventListener('scroll', scheduleCartTutorialPosition, true);
+  window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
+  window.visualViewport?.addEventListener('scroll', scheduleCartTutorialPosition);
+  if (!itineraryPackingBoard.hidden) tripPackingShortcut.click();
+  if (state.activities.some((activity) => activity.category === 'shopping')) {
+    setActiveAppView('shopping', true, true);
+    showCartTutorialStep('cart-add');
+    return;
+  }
+  setActiveAppView('itinerary', true);
+  showCartTutorialStep(getTripDays().length ? 'activity-add' : 'trip-dates');
+}
+
+function startWalletTutorial() {
+  clearCartTutorial();
+  cartTutorialActive = true;
+  window.addEventListener('resize', scheduleCartTutorialPosition);
+  window.addEventListener('scroll', scheduleCartTutorialPosition, true);
+  window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
+  window.visualViewport?.addEventListener('scroll', scheduleCartTutorialPosition);
+  setActiveAppView('wallet', true, true);
+  showCartTutorialStep('wallet-add');
+}
+
+function startMapTutorial() {
+  clearCartTutorial();
+  cartTutorialActive = true;
+  window.addEventListener('resize', scheduleCartTutorialPosition);
+  window.addEventListener('scroll', scheduleCartTutorialPosition, true);
+  window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
+  window.visualViewport?.addEventListener('scroll', scheduleCartTutorialPosition);
+  setActiveAppView('map', true, true);
+  const dayPillToggle = document.getElementById('dayPillToggle');
+  if (dayPillToggle?.getAttribute('aria-expanded') === 'true') dayPillToggle.click();
+  showCartTutorialStep('map-overview');
+}
+
+function startItineraryTutorial() {
+  clearCartTutorial();
+  cartTutorialActive = true;
+  window.addEventListener('resize', scheduleCartTutorialPosition);
+  window.addEventListener('scroll', scheduleCartTutorialPosition, true);
+  window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
+  window.visualViewport?.addEventListener('scroll', scheduleCartTutorialPosition);
+  if (!itineraryPackingBoard.hidden) tripPackingShortcut.click();
+  setActiveAppView('itinerary', true);
+  resetAppScrollPosition();
+  itineraryTutorialScrollPosition = {
+    appShellTop: document.querySelector('.app-shell')?.scrollTop || 0,
+    windowY: window.scrollY,
+  };
+  showCartTutorialStep('itinerary-overview');
+}
+
+function startProfileTutorial() {
+  clearCartTutorial();
+  cartTutorialActive = true;
+  window.addEventListener('resize', scheduleCartTutorialPosition);
+  window.addEventListener('scroll', scheduleCartTutorialPosition, true);
+  window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
+  window.visualViewport?.addEventListener('scroll', scheduleCartTutorialPosition);
+  if (document.body.dataset.activeView !== 'profile') openProfileFromAvatar();
+  else resetAppScrollPosition();
+  showCartTutorialStep('profile-overview');
+}
+
+function continueCartTutorialToShopping() {
+  if (!activityModalOverlay.classList.contains('hidden')) closeActivityModal();
+  setActiveAppView('shopping', true);
+  showCartTutorialStep('cart-add');
+}
+
+cartTutorialContinueBtn.addEventListener('click', () => {
+  if (!cartTutorialActive) {
+    finishCartTutorial();
+    return;
+  }
+  if (cartTutorialCurrentStep === 'trip-dates') {
+    emptySetTripDatesBtn.click();
+  } else if (cartTutorialCurrentStep === 'trip-date-picker') {
+    showCartTutorialStep('trip-date-save');
+  } else if (cartTutorialCurrentStep === 'trip-date-save') {
+    if (!tripSettings.classList.contains('hidden')) settingsBtn.click();
+    showCartTutorialStep('activity-add');
+  } else if (cartTutorialCurrentStep === 'activity-add') {
+    getCartTutorialActivityAddButton()?.click();
+  } else if (['activity-date', 'activity-category', 'activity-save'].includes(cartTutorialCurrentStep)) {
+    continueCartTutorialToShopping();
+  } else if (cartTutorialCurrentStep === 'cart-add') {
+    openShoppingHaulFormBtn.click();
+  } else if (cartTutorialCurrentStep === 'cart-stop') {
+    showCartTutorialStep('cart-url');
+  } else if (cartTutorialCurrentStep === 'cart-url') {
+    showCartTutorialStep('cart-name');
+  } else if (cartTutorialCurrentStep === 'cart-name') {
+    showCartTutorialStep('cart-save');
+  } else if (cartTutorialCurrentStep === 'cart-save') {
+    shoppingHaulModal.classList.add('hidden');
+    completeCartTutorial();
+  } else if (cartTutorialCurrentStep === 'map-overview') {
+    showCartTutorialStep('map-origin');
+  } else if (cartTutorialCurrentStep === 'map-origin') {
+    showCartTutorialStep('map-destination');
+  } else if (cartTutorialCurrentStep === 'map-destination') {
+    showCartTutorialStep('map-driving');
+  } else if (cartTutorialCurrentStep === 'map-driving') {
+    showCartTutorialStep('map-transit');
+  } else if (cartTutorialCurrentStep === 'map-transit') {
+    showCartTutorialStep('map-date-pills');
+  } else if (cartTutorialCurrentStep === 'map-date-pills') {
+    showCartTutorialStep('map-route-details');
+  } else if (cartTutorialCurrentStep === 'map-route-details') {
+    showCartTutorialStep('map-save');
+  } else if (cartTutorialCurrentStep === 'map-save') {
+    completeMapTutorial();
+  } else if (cartTutorialCurrentStep === 'itinerary-overview') {
+    showCartTutorialStep('itinerary-schedule');
+  } else if (cartTutorialCurrentStep === 'itinerary-schedule') {
+    if (getTripDays().length) showCartTutorialStep('itinerary-add');
+    else completeItineraryTutorial();
+  } else if (cartTutorialCurrentStep === 'itinerary-add') {
+    getCartTutorialActivityAddButton()?.click();
+  } else if (cartTutorialCurrentStep === 'itinerary-date') {
+    showCartTutorialStep('itinerary-name');
+  } else if (cartTutorialCurrentStep === 'itinerary-name') {
+    showCartTutorialStep('itinerary-location');
+  } else if (cartTutorialCurrentStep === 'itinerary-location') {
+    showCartTutorialStep('itinerary-location-suggestions');
+  } else if (cartTutorialCurrentStep === 'itinerary-location-suggestions') {
+    showCartTutorialStep('itinerary-category');
+  } else if (cartTutorialCurrentStep === 'itinerary-category') {
+    showCartTutorialStep('itinerary-save');
+  } else if (cartTutorialCurrentStep === 'itinerary-save') {
+    closeActivityModal();
+    completeItineraryTutorial();
+  } else if (cartTutorialCurrentStep === 'profile-overview') {
+    showCartTutorialStep('profile-edit');
+  } else if (cartTutorialCurrentStep === 'profile-edit') {
+    showCartTutorialStep('profile-trip');
+  } else if (cartTutorialCurrentStep === 'profile-trip') {
+    showCartTutorialStep('profile-trips');
+  } else if (cartTutorialCurrentStep === 'profile-trips') {
+    showCartTutorialStep('profile-settings');
+  } else if (cartTutorialCurrentStep === 'profile-settings') {
+    completeProfileTutorial();
+  } else if (cartTutorialCurrentStep === 'wallet-name') {
+    showCartTutorialStep('wallet-amount');
+  } else if (cartTutorialCurrentStep === 'wallet-amount') {
+    showCartTutorialStep('wallet-category');
+  } else if (cartTutorialCurrentStep === 'wallet-category') {
+    showCartTutorialStep('wallet-save');
+  }
+});
+cartTutorialExitBtn.addEventListener('click', finishCartTutorial);
+closeActivityModalBtn.addEventListener('click', () => {
+  if (cartTutorialActive && (cartTutorialCurrentStep.startsWith('activity-')
+    || cartTutorialCurrentStep.startsWith('itinerary-'))) finishCartTutorial();
+});
+closeShoppingHaulFormBtn.addEventListener('click', () => {
+  if (cartTutorialActive && cartTutorialCurrentStep.startsWith('cart-')) finishCartTutorial();
+});
+closeExpenseModalBtn.addEventListener('click', () => {
+  if (cartTutorialActive && cartTutorialCurrentStep.startsWith('wallet-')) finishCartTutorial();
+});
 desktopHelpModal.querySelectorAll('[data-help-view]').forEach((button) => {
   button.addEventListener('click', () => {
-    const destinationTab = [...appTabs].find((tab) => tab.dataset.appTab === button.dataset.helpView);
-    if (destinationTab) {
-      destinationTab.click();
-      destinationTab.focus();
-    } else {
-      setActiveAppView(button.dataset.helpView);
+    if (button.dataset.helpView === 'shopping') {
+      closeDesktopHelpModal();
+      startCartTutorial();
+      return;
     }
-    closeDesktopHelpModal();
+    if (button.dataset.helpView === 'wallet') {
+      closeDesktopHelpModal();
+      startWalletTutorial();
+      return;
+    }
+    if (button.dataset.helpView === 'map') {
+      closeDesktopHelpModal();
+      startMapTutorial();
+      return;
+    }
+    if (button.dataset.helpView === 'itinerary') {
+      closeDesktopHelpModal();
+      startItineraryTutorial();
+      return;
+    }
+    if (button.dataset.helpView === 'profile') {
+      closeDesktopHelpModal();
+      startProfileTutorial();
+      return;
+    }
+    navigateToHelpDestination(button.dataset.helpView);
+  });
+});
+appTabs.forEach((tab) => {
+  tab.addEventListener('click', () => {
+    if (!cartTutorialActive) return;
+  const expectedView = cartTutorialCurrentStep.startsWith('activity-')
+    || cartTutorialCurrentStep.startsWith('itinerary-')
+    || cartTutorialCurrentStep === 'trip-dates'
+    || cartTutorialCurrentStep.startsWith('trip-date-')
+    ? 'itinerary'
+    : cartTutorialCurrentStep.startsWith('wallet-') ? 'wallet'
+      : cartTutorialCurrentStep.startsWith('map-') ? 'map'
+        : cartTutorialCurrentStep.startsWith('profile-') ? 'profile' : 'shopping';
+    if (tab.dataset.appTab !== expectedView) finishCartTutorial();
   });
 });
 desktopHelpAI.addEventListener('click', () => {
@@ -4105,6 +9328,7 @@ desktopHelpAI.addEventListener('click', () => {
   openAIPlanner();
 });
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && cartTutorialActive) finishCartTutorial();
   if (event.key === 'Escape' && !desktopHelpModal.classList.contains('hidden')) {
     closeDesktopHelpModal(true);
   }
@@ -4135,9 +9359,12 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !profileQrModal.classList.contains('hidden')) closeProfileQr();
 });
 
-function setActiveAppView(viewName, skipTransition = false) {
+function setActiveAppView(viewName, skipTransition = false, preserveScroll = false) {
   const previousView = document.body.dataset.activeView;
-  if (viewName !== previousView) resetAppTabCompactState();
+  const preservedScroll = preserveScroll ? {
+    windowY: window.scrollY,
+    appShellTop: document.querySelector('.app-shell')?.scrollTop || 0,
+  } : null;
 
   if (viewName === 'aitinerary'
     && (aiPlannerPanel.parentElement !== aiPlannerWorkspace
@@ -4151,6 +9378,22 @@ function setActiveAppView(viewName, skipTransition = false) {
     appViews.forEach((view) => {
       view.classList.toggle('app-view-hidden', view.dataset.appView !== viewName);
     });
+    if (previousView && previousView !== viewName) {
+      if (preservedScroll) {
+        requestAnimationFrame(() => {
+          const appShell = document.querySelector('.app-shell');
+          if (appShell) appShell.scrollTop = preservedScroll.appShellTop;
+          window.scrollTo(0, preservedScroll.windowY);
+        });
+      } else {
+        resetAppScrollPosition();
+      }
+    }
+    if (viewName === 'wallet') {
+      requestAnimationFrame(() => {
+        billDateTabs.scrollLeft = 0;
+      });
+    }
     appTabs.forEach((tab) => {
       const isActive = tab.dataset.appTab === viewName;
       tab.classList.toggle('is-active', isActive);
@@ -4172,6 +9415,7 @@ function setActiveAppView(viewName, skipTransition = false) {
       }
     } catch (e) { /* ignore when elements not present */ }
     if (viewName === 'map' && mapsApiLoaded) {
+      if (mapViewMode === 'day') resetMapMarkerViewport();
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (isLeafletMapProvider()) map.invalidateSize({ animate: false });
@@ -4186,11 +9430,23 @@ function setActiveAppView(viewName, skipTransition = false) {
     const nextTabIndex = [...appTabs].findIndex((tab) => tab.dataset.appTab === viewName);
     document.documentElement.dataset.viewDirection =
       previousTabIndex < 0 || nextTabIndex < 0 || nextTabIndex > previousTabIndex ? 'forward' : 'back';
-    document.startViewTransition(updateView);
-  } else {
-    updateView();
+    return document.startViewTransition(updateView);
   }
+  updateView();
+  return null;
 }
+
+tripPackingShortcut.addEventListener('click', () => {
+  const isOpening = itineraryPackingBoard.hidden;
+  itineraryPackingBoard.hidden = !isOpening;
+  itineraryActivityList.classList.toggle('is-packing-board-open', isOpening);
+  tripPackingShortcut.setAttribute('aria-pressed', String(isOpening));
+  if (isOpening) {
+    renderItineraryPackingBoard();
+  } else {
+    tripPackingShortcut.focus();
+  }
+});
 
 function updateAppTabIndicator() {
   const isMobileProfileView = window.matchMedia('(max-width: 640px)').matches
@@ -4217,95 +9473,66 @@ mobileSettingsTab.addEventListener('blur', () => {
   if (!mobileSettingsTab.matches('.is-open, .search-open')) updateAppTabIndicator();
 });
 
-const appTabCompactThreshold = 12;
-let lastAppTabScrollY = window.scrollY;
-let appTabScrollDirection = 0;
-let appTabScrollDistance = 0;
-
-function updateAppTabBarScrollState() {
-  if (!appTabBar) return;
-  const scrollY = Math.max(0, window.scrollY);
-  if (!window.matchMedia('(max-width: 959px)').matches || scrollY <= 8) {
-    resetAppTabCompactState();
-    return;
-  }
-
-  const delta = scrollY - lastAppTabScrollY;
-  lastAppTabScrollY = scrollY;
-  if (!delta) return;
-
-  const direction = Math.sign(delta);
-  if (direction !== appTabScrollDirection) {
-    appTabScrollDirection = direction;
-    appTabScrollDistance = delta;
-  } else {
-    appTabScrollDistance += delta;
-  }
-
-  if (appTabScrollDistance >= appTabCompactThreshold) {
-    setAppTabCompactState(true);
-    appTabScrollDistance = 0;
-  } else if (appTabScrollDistance <= -appTabCompactThreshold) {
-    setAppTabCompactState(false);
-    appTabScrollDistance = 0;
-  }
-}
-
-function setAppTabCompactState(isCompact) {
-  appTabBar?.classList.toggle('is-scroll-compact', isCompact);
-  aitineraryAssistantDock?.classList.toggle('is-scroll-compact', isCompact);
-}
-
-function resetAppTabCompactState() {
-  setAppTabCompactState(false);
-  lastAppTabScrollY = window.scrollY;
-  appTabScrollDirection = 0;
-  appTabScrollDistance = 0;
-}
-
-window.addEventListener('scroll', updateAppTabBarScrollState, { passive: true });
-
 window.addEventListener('resize', () => {
-  resetAppTabCompactState();
   updateAppTabIndicator();
   updateKeyboardViewportHeight();
   if (window.innerWidth > 959) closeMobileTabSearch();
 });
 
-let nameInputViewportBaseline = window.visualViewport?.height || window.innerHeight;
+let activityKeyboardBaseline = null;
+
+function updateActivityKeyboardLayout() {
+  const field = document.activeElement;
+  const isEditing = window.matchMedia('(max-width: 959px)').matches
+    && !activityModalOverlay.classList.contains('hidden')
+    && field instanceof Element
+    && field.matches('input, textarea, select')
+    && activityModalOverlay.contains(field);
+  if (!isEditing || !activityKeyboardBaseline) {
+    activityModalOverlay.classList.remove('is-keyboard-open');
+    return;
+  }
+  const viewport = window.visualViewport;
+  const visibleBottom = (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight);
+  const inset = Math.max(0, activityKeyboardBaseline.viewportHeight - visibleBottom);
+  const keyboardOpen = inset > 60 && activityKeyboardBaseline.sheetHeight > 0;
+  activityModalOverlay.classList.toggle('is-keyboard-open', keyboardOpen);
+  if (!keyboardOpen) return;
+  activityModalOverlay.style.setProperty('--activity-keyboard-viewport-height', `${activityKeyboardBaseline.viewportHeight}px`);
+  activityModalOverlay.style.setProperty('--activity-keyboard-sheet-height', `${activityKeyboardBaseline.sheetHeight}px`);
+  activityModalOverlay.style.setProperty('--activity-keyboard-inset', `${inset}px`);
+}
 
 function updateKeyboardViewportHeight() {
   const visualViewport = window.visualViewport;
   const viewportHeight = visualViewport?.height || window.innerHeight;
-  const nameFieldFocused = document.activeElement?.id === 'profileSetupNameInput';
+  const mobileSearchFocused = document.activeElement?.id === 'mobileTabSearchInput';
+  const pinEntryFocused = document.activeElement?.id === 'tripInvitationPinInput';
   const viewportBottomInset = visualViewport
     && window.matchMedia('(max-width: 959px)').matches
+    && (mobileSearchFocused || pinEntryFocused)
     ? Math.max(0, window.innerHeight - viewportHeight - visualViewport.offsetTop)
     : 0;
-
-  if (nameFieldFocused) {
-    profileSetupWizard.classList.toggle('is-name-input-focused', viewportHeight < nameInputViewportBaseline - 80);
-  } else {
-    nameInputViewportBaseline = viewportHeight;
-    profileSetupWizard.classList.remove('is-name-input-focused');
-  }
+  const mobileSheetMaxHeight = Math.max(0, Math.round((viewportHeight - 12) * 0.85));
 
   document.documentElement.style.setProperty('--app-visual-height', `${Math.round(viewportHeight)}px`);
+  document.documentElement.style.setProperty('--app-mobile-sheet-max-height', `${mobileSheetMaxHeight}px`);
   document.documentElement.style.setProperty('--app-visual-offset-top', `${Math.round(visualViewport?.offsetTop || 0)}px`);
   document.documentElement.style.setProperty('--mobile-viewport-bottom-inset', `${Math.round(viewportBottomInset)}px`);
+  updateActivityKeyboardLayout();
 }
 
 function keepPopupFieldVisible(target) {
   if (!(target instanceof Element)) return;
-  const activityField = target.closest('#activityModalOverlay input, #activityModalOverlay select, #activityModalOverlay textarea');
-  const field = activityField || target.closest('#tripSettings input, #tripSettings select, #tripAccessModal input');
+  const modalField = target.closest('#activityModalOverlay input, #activityModalOverlay select, #activityModalOverlay textarea, #expenseModalOverlay input, #expenseModalOverlay select, #expenseModalOverlay textarea, #tripInvitationPinDialog input, #userProfileModal #profileSetupNameInput');
+  const field = modalField || target.closest('#tripSettings input, #tripSettings select, #tripAccessModal input');
   if (!field) return;
   requestAnimationFrame(() => {
-    if (activityField) {
-      if (!activityField.isConnected || document.activeElement !== activityField) return;
-      const modalCard = activityField.closest('.modal-card');
+    if (modalField) {
+      if (!modalField.isConnected || document.activeElement !== modalField) return;
+      const modalCard = modalField.closest('.modal-card, .trip-invitation-pin-sheet');
       if (!modalCard) return;
-      const fieldBounds = activityField.getBoundingClientRect();
+      const fieldBounds = modalField.getBoundingClientRect();
       const cardBounds = modalCard.getBoundingClientRect();
       const viewportTop = window.visualViewport?.offsetTop || 0;
       const viewportBottom = viewportTop + (window.visualViewport?.height || window.innerHeight);
@@ -4331,30 +9558,75 @@ window.visualViewport?.addEventListener('resize', () => {
 });
 window.visualViewport?.addEventListener('scroll', () => {
   updateKeyboardViewportHeight();
+  keepPopupFieldVisible(document.activeElement);
   positionPlaceSuggestions();
   positionLegacyPlaceSuggestions();
 });
-document.getElementById('profileSetupNameInput')?.addEventListener('focus', () => {
-  nameInputViewportBaseline = window.visualViewport?.height || window.innerHeight;
-  profileSetupWizard.classList.add('is-name-input-focused');
-});
-document.getElementById('profileSetupNameInput')?.addEventListener('blur', () => {
-  profileSetupWizard.classList.remove('is-name-input-focused');
-  requestAnimationFrame(updateKeyboardViewportHeight);
-});
 mobileTabSearchInput.addEventListener('focus', () => requestAnimationFrame(updateKeyboardViewportHeight));
 mobileTabSearchInput.addEventListener('blur', () => requestAnimationFrame(updateKeyboardViewportHeight));
-document.addEventListener('focusin', (event) => keepPopupFieldVisible(event.target));
+document.addEventListener('focusin', (event) => {
+  if (activityKeyboardBaseline && event.target instanceof Element
+    && event.target.matches('input, textarea, select') && activityModalOverlay.contains(event.target)
+    && !activityModalOverlay.classList.contains('is-keyboard-open')) {
+    const sheet = activityModalOverlay.querySelector(':scope > .modal-card');
+    activityKeyboardBaseline.sheetHeight = sheet?.getBoundingClientRect().height || 0;
+  }
+  keepPopupFieldVisible(event.target);
+});
+document.addEventListener('focusout', () => requestAnimationFrame(updateActivityKeyboardLayout));
 
 setActiveAppView('itinerary');
 
-addMemberBtn.addEventListener('click', addMember);
+addMemberBtn.addEventListener('click', handleTripMemberAction);
 memberNameInput.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') {
     event.preventDefault();
     addMember();
   }
 });
+memberNameInput.addEventListener('input', () => {
+  if (tripMemberEntryMode === 'custom') setTripMemberEntryMode('custom');
+});
+tripFriendInviteSelect.addEventListener('change', () => {
+  if (tripFriendInviteSelect.value === CUSTOM_TRIP_MEMBER_OPTION) {
+    tripFriendInviteSelect.value = '';
+    tripFriendInviteStatus.textContent = '';
+    setTripMemberEntryMode('custom', true);
+    return;
+  }
+  tripFriendInviteStatus.textContent = '';
+  setTripMemberEntryMode('friend');
+});
+
+function canInviteTripFriends() {
+  const account = window.itinerarySync?.getCurrentUser?.();
+  return !creatingTripDraft
+    && Boolean(state.activeTripId)
+    && Boolean(account?.uid && !account.anonymous)
+    && (ownedTripIds.has(state.activeTripId)
+      || activeTripOwnerUid === account.uid
+      || Object.prototype.hasOwnProperty.call(activeAccessMembers, account.uid));
+}
+
+function setTripMemberEntryMode(mode, focusInput = false) {
+  tripMemberEntryMode = mode;
+  const showFriendSelect = mode === 'friend' && canInviteTripFriends();
+  tripFriendInviteSelect.hidden = !showFriendSelect;
+  memberNameInput.hidden = showFriendSelect;
+  addMemberBtn.textContent = t(showFriendSelect ? 'tripInviteSend' : 'addMember');
+  addMemberBtn.disabled = showFriendSelect
+    ? !tripFriendInviteSelect.value
+    : !memberNameInput.value.trim();
+  if (focusInput) requestAnimationFrame(() => memberNameInput.focus());
+}
+
+function handleTripMemberAction() {
+  if (tripMemberEntryMode === 'friend') {
+    void sendTripInvitation();
+    return;
+  }
+  addMember();
+}
 
 function addMember() {
   const name = memberNameInput.value.trim();
@@ -4370,23 +9642,144 @@ function addMember() {
     saveState();
     render();
   }
-  memberNameInput.focus();
+  tripFriendInviteStatus.textContent = '';
+  if (canInviteTripFriends()) {
+    tripFriendInviteSelect.value = '';
+    setTripMemberEntryMode('friend');
+    requestAnimationFrame(() => tripFriendInviteSelect.focus());
+  } else {
+    setTripMemberEntryMode('custom');
+    memberNameInput.focus();
+  }
 }
 
 function getTripSettingsState() {
   return creatingTripDraft && newTripDraft ? newTripDraft : state;
 }
 
+function updateTripFriendInvitePicker() {
+  const canInvite = canInviteTripFriends();
+  if (!canInvite) {
+    tripFriendInvitePickerKey = '';
+    tripFriendInviteStatus.textContent = '';
+    setTripMemberEntryMode('custom');
+    return;
+  }
+  const account = window.itinerarySync?.getCurrentUser?.();
+  const tripId = state.activeTripId;
+  const memberUids = Object.keys(activeAccessMembers).sort();
+  const key = `${account.uid}:${tripId}:${JSON.stringify(memberUids)}`;
+  if (tripFriendInvitePickerKey === key) {
+    setTripMemberEntryMode(tripMemberEntryMode);
+    return;
+  }
+  tripFriendInvitePickerKey = key;
+  tripMemberEntryMode = 'friend';
+  tripFriendInviteSelect.replaceChildren();
+  tripFriendInviteSelect.disabled = true;
+  tripFriendInviteStatus.textContent = t('tripInviteLoading');
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = t('tripInviteSelectFriend');
+  placeholder.disabled = true;
+  const customOption = document.createElement('option');
+  customOption.value = CUSTOM_TRIP_MEMBER_OPTION;
+  customOption.textContent = friendText('Add custom trip member', '新增自訂成員');
+  tripFriendInviteSelect.replaceChildren(placeholder, customOption);
+  tripFriendInviteSelect.value = '';
+  setTripMemberEntryMode('friend');
+
+  void loadFriendOverview(false, true).then((overview) => {
+    if (tripFriendInvitePickerKey !== key
+      || window.itinerarySync?.getCurrentUser?.()?.uid !== account.uid
+      || state.activeTripId !== tripId) return;
+    const currentMemberUids = new Set(Object.keys(activeAccessMembers));
+    const normalizeMemberName = (name) => String(name || '').trim().toLowerCase();
+    const accessMemberNames = new Set(Object.values(activeAccessMembers)
+      .map((member) => normalizeMemberName(member?.name))
+      .filter(Boolean));
+    const legacyMemberNames = new Set((state.members || [])
+      .map(normalizeMemberName)
+      .filter((name) => name && !accessMemberNames.has(name)));
+    const friendNameCounts = new Map();
+    overview.friends.forEach((friend) => {
+      const name = normalizeMemberName(friend.name);
+      if (name) friendNameCounts.set(name, (friendNameCounts.get(name) || 0) + 1);
+    });
+    const eligibleFriends = overview.friends.filter((friend) => (
+      friend.uid
+      && !currentMemberUids.has(friend.uid)
+      && !(friendNameCounts.get(normalizeMemberName(friend.name)) === 1
+        && legacyMemberNames.has(normalizeMemberName(friend.name)))
+    ));
+    const options = [placeholder];
+    eligibleFriends.forEach((friend) => {
+      const option = document.createElement('option');
+      option.value = friend.uid;
+      option.textContent = friend.name;
+      option.dataset.memberName = friend.name;
+      option.dataset.avatarId = friend.avatarId || '';
+      options.push(option);
+    });
+    options.push(customOption);
+    tripFriendInviteSelect.replaceChildren(...options);
+    tripFriendInviteSelect.disabled = false;
+    tripFriendInviteSelect.value = '';
+    setTripMemberEntryMode('friend');
+    tripFriendInviteStatus.textContent = eligibleFriends.length ? '' : t('tripInviteNoFriends');
+  }).catch((error) => {
+    console.error('Could not load friends for trip invitation', error);
+    if (tripFriendInvitePickerKey !== key) return;
+    tripFriendInvitePickerKey = '';
+    tripFriendInviteSelect.replaceChildren(placeholder, customOption);
+    tripFriendInviteSelect.disabled = false;
+    tripFriendInviteSelect.value = '';
+    setTripMemberEntryMode('friend');
+    tripFriendInviteStatus.textContent = t('tripInviteLoadError');
+  });
+}
+
+async function sendTripInvitation() {
+  const selectedOption = tripFriendInviteSelect.selectedOptions[0];
+  const recipientUid = selectedOption?.value || '';
+  const friendName = selectedOption?.dataset.memberName || selectedOption?.textContent.trim() || '';
+  if (!recipientUid || recipientUid === CUSTOM_TRIP_MEMBER_OPTION || !friendName || !state.activeTripId) return;
+  const tripId = state.activeTripId;
+  addMemberBtn.disabled = true;
+  tripFriendInviteStatus.textContent = friendText('Sending invitation…', '正在發出行程邀請…');
+  try {
+    await window.itinerarySync.sendTripInvitation(tripId, recipientUid);
+    tripFriendInviteStatus.textContent = t('tripInviteSent').replace('{name}', friendName);
+    [...tripFriendInviteSelect.options].find((option) => option.value === recipientUid)?.remove();
+    tripFriendInviteSelect.value = '';
+    setTripMemberEntryMode('friend');
+  } catch (error) {
+    console.error('Could not send trip invitation', error);
+    const errorMessage = typeof error?.message === 'string' ? error.message.trim() : '';
+    tripFriendInviteStatus.textContent = errorMessage || t('tripInviteSendError');
+    setTripMemberEntryMode('friend');
+  }
+}
+
 function renderMembers() {
   if (!memberList) return;
   memberList.innerHTML = '';
   const trip = getTripSettingsState();
-  (trip.members || []).forEach((name, index) => {
+  const accessEntries = creatingTripDraft ? [] : Object.entries(activeAccessMembers)
+    .filter(([, member]) => typeof member?.name === 'string' && member.name.trim());
+  const accessNames = new Set(accessEntries.map(([, member]) => member.name.trim().toLowerCase()));
+  const members = [
+    ...accessEntries.map(([uid, member]) => ({ name: member.name.trim(), uid })),
+    ...(trip.members || []).filter((name) => typeof name === 'string'
+      && !accessNames.has(name.trim().toLowerCase())).map((name) => ({ name, uid: '' })),
+  ];
+  members.forEach(({ name, uid }, index) => {
     const chip = document.createElement('span');
     chip.className = 'member-chip';
     chip.textContent = name;
-    const accessMember = Object.entries(activeAccessMembers).find(([, member]) => member?.name === name);
-    const isTripOwner = accessMember?.[0] === ownershipUid;
+    const isTripOwner = creatingTripDraft
+      ? index === 0
+      : Boolean(uid && uid === activeTripOwnerUid);
     if ((creatingTripDraft || ownedTripIds.has(state.activeTripId)) && !isTripOwner) {
       const removeButton = document.createElement('button');
       removeButton.type = 'button';
@@ -4399,11 +9792,28 @@ function renderMembers() {
         if (!confirmed) return;
         removeButton.disabled = true;
         try {
-          if (!creatingTripDraft && accessMember) {
-            await window.itinerarySync.removeTripMember(state.activeTripId, accessMember[0]);
-            delete activeAccessMembers[accessMember[0]];
+          if (!creatingTripDraft && uid) {
+            const result = await window.itinerarySync.removeTripMember(state.activeTripId, uid);
+            delete activeAccessMembers[uid];
+            const removedName = result?.memberName || name;
+            const nameStillUsed = Object.values(activeAccessMembers)
+              .some((member) => member?.name === removedName);
+            if (!nameStillUsed) {
+              trip.members = (trip.members || []).filter((memberName) => memberName !== removedName);
+              if (trip.memberProfiles) delete trip.memberProfiles[removedName];
+            }
+            syncCurrentTripToLibrary();
+            try {
+              persistStateLocally({ cloudSaved: true });
+            } catch (error) {
+              console.error('Could not save removed trip member locally', error);
+              setLocalBackupWarning('unavailable');
+            }
+            renderMembers();
+            render();
           } else {
-            trip.members.splice(index, 1);
+            const memberIndex = (trip.members || []).indexOf(name);
+            if (memberIndex >= 0) trip.members.splice(memberIndex, 1);
             if (trip.memberProfiles) delete trip.memberProfiles[name];
             if (creatingTripDraft) renderMembers();
             else {
@@ -4413,6 +9823,10 @@ function renderMembers() {
           }
         } catch (error) {
           console.error('Could not remove trip member', error);
+          tripFriendInviteStatus.textContent = friendText(
+            'Could not remove this member. Please try again.',
+            '無法移除此成員，請再試一次。',
+          );
           removeButton.disabled = false;
         }
       });
@@ -4420,6 +9834,7 @@ function renderMembers() {
     }
     memberList.appendChild(chip);
   });
+  updateTripFriendInvitePicker();
 }
 
 tripNameInput.addEventListener('input', () => {
@@ -4427,7 +9842,10 @@ tripNameInput.addEventListener('input', () => {
   trip.tripName = tripNameInput.value;
   if (creatingTripDraft) return;
   saveState();
-  render();
+});
+
+tripNameInput.addEventListener('change', () => {
+  if (!creatingTripDraft) render();
 });
 
 tripDestinationInput.addEventListener('input', () => {
@@ -4435,13 +9853,15 @@ tripDestinationInput.addEventListener('input', () => {
   trip.tripDestination = tripDestinationInput.value;
   syncPrimaryCity(trip);
   if (creatingTripDraft) return;
-  setDefaultWalletCurrencies(trip.tripDestination);
   saveState();
-  render();
 });
 
 tripDestinationInput.addEventListener('change', () => {
-  if (!creatingTripDraft) loadTripMapProvider();
+  if (creatingTripDraft) return;
+  setDefaultWalletCurrencies(state.tripDestination);
+  render();
+  loadTripMapProvider();
+  if (mapsApiLoaded && mapViewMode === 'day') updateMapMarkers({ force: true });
 });
 
 tripStartDateInput.addEventListener('input', () => {
@@ -4451,7 +9871,6 @@ tripStartDateInput.addEventListener('input', () => {
   if (creatingTripDraft) return;
   saveState();
   selectedDayIndex = 0;
-  render();
 });
 
 tripEndDateInput.addEventListener('input', () => {
@@ -4460,7 +9879,6 @@ tripEndDateInput.addEventListener('input', () => {
   syncPrimaryCity(trip);
   if (creatingTripDraft) return;
   saveState();
-  render();
 });
 
 addCityBtn.addEventListener('click', () => {
@@ -4582,6 +10000,7 @@ if (itineraryTripActions && itineraryTripActionsToggle) {
 }
 
 newTripBtn.addEventListener('click', () => {
+  if (!canAddFreeTripPlan()) return;
   saveState();
   const language = state.language || 'en';
   const theme = state.theme || 'joy';
@@ -4589,9 +10008,13 @@ newTripBtn.addEventListener('click', () => {
   resetTripOwnerPin();
   updateTripPrivacyChoice(true, false);
   tripPrivacyStatus.textContent = '';
+  const creatorName = userProfile.name || (language === 'zh' ? '旅人' : 'Traveler');
   newTripDraft = {
     tripName: '', tripDestination: '', tripStartDate: '', tripEndDate: '', multipleCities: false,
-    cities: [], members: [], memberProfiles: {}, language, departureFlight: '', returnFlight: '', geocodeCache: {},
+    cities: [],
+    members: [creatorName],
+    memberProfiles: { [creatorName]: userProfile.avatarId },
+    language, departureFlight: '', returnFlight: '', geocodeCache: {},
     activities: [], bills: [], routeFees: {}, walletBudget: 0, theme, savedRoutes: [],
     aiSearchHistory: [],
     activeTripId: createTripId(),
@@ -4614,6 +10037,7 @@ async function loadItineraryFile(input) {
   const file = input.files[0];
   input.value = '';
   if (!file) return;
+  if (!canAddFreeTripPlan()) return;
   try {
     const imported = JSON.parse(await file.text());
     if (!imported || typeof imported !== 'object' || !Array.isArray(imported.activities)) {
@@ -4653,6 +10077,13 @@ function syncPrimaryCity(trip = state) {
   };
 }
 
+function identifyFlatpickrControls(picker, idPrefix) {
+  picker.monthElements?.forEach((element, index) => {
+    element.id = `${idPrefix}-month-${index + 1}`;
+  });
+  if (picker.currentYearElement) picker.currentYearElement.id = `${idPrefix}-year`;
+}
+
 function renderCityPeriods() {
   const trip = getTripSettingsState();
   const enabled = Boolean(trip.multipleCities && trip.cities.length > 1);
@@ -4674,7 +10105,7 @@ function renderCityPeriods() {
         <input type="text" data-city-field="destination" value="${escapeAttribute(city.destination || '')}" placeholder="e.g. Kyoto">
       </label>
       <div class="city-period-dates">
-        <label>${t('tripDates')}<input type="text" data-city-range-picker data-i18n-placeholder="tripDateRangePlaceholder" placeholder="${t('tripDateRangePlaceholder')}" readonly autocomplete="off"></label>
+        <label>${t('tripDates')}<input id="cityDateRangePicker-${index + 1}" type="text" data-city-range-picker data-i18n-placeholder="tripDateRangePlaceholder" placeholder="${t('tripDateRangePlaceholder')}" readonly autocomplete="off"></label>
       </div>
     </div>
   `).join('');
@@ -4685,6 +10116,7 @@ function renderCityPeriods() {
     const city = trip.cities[Number(period.dataset.cityIndex)];
     const picker = flatpickr(input, {
       mode: 'range',
+      position: 'below',
       locale: getActivityDateLocale(),
       dateFormat: 'Y-m-d',
       altInput: true,
@@ -4706,6 +10138,8 @@ function renderCityPeriods() {
         }
       },
     });
+    if (picker.altInput) picker.altInput.id = `cityDateRangePickerDisplay-${period.dataset.cityIndex}`;
+    identifyFlatpickrControls(picker, `cityDateRangePicker-${period.dataset.cityIndex}`);
     picker.altInput?.setAttribute('data-i18n-placeholder', 'tripDateRangePlaceholder');
     picker.altInput?.setAttribute('placeholder', t('tripDateRangePlaceholder'));
     if (picker.altInput) picker.altInput.lang = state.language === 'zh' ? 'zh-TW' : 'en';
@@ -4722,6 +10156,7 @@ function initTripDateRangePicker() {
   }
   const picker = flatpickr(tripDateRangeInput, {
     mode: 'range',
+    position: 'below',
     locale: getActivityDateLocale(),
     dateFormat: 'Y-m-d',
     altInput: true,
@@ -4742,6 +10177,8 @@ function initTripDateRangePicker() {
       }
     },
   });
+  if (picker.altInput) picker.altInput.id = 'tripDateRangePickerDisplay';
+  identifyFlatpickrControls(picker, 'tripDateRangePicker');
   picker.altInput?.setAttribute('data-i18n-placeholder', 'tripDateRangePlaceholder');
   picker.altInput?.setAttribute('placeholder', t('tripDateRangePlaceholder'));
   if (picker.altInput) picker.altInput.lang = state.language === 'zh' ? 'zh-TW' : 'en';
@@ -4765,6 +10202,7 @@ cityPeriods.addEventListener('change', (event) => {
   if (creatingTripDraft) return;
   render();
   loadTripMapProvider();
+  if (mapsApiLoaded && mapViewMode === 'day') updateMapMarkers({ force: true });
 });
 
 cityPeriods.addEventListener('click', (event) => {
@@ -4782,6 +10220,7 @@ cityPeriods.addEventListener('click', (event) => {
 
 activityForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  placeLookupStatus.classList.remove('is-error');
 
   if (isCreatingCustomCategory) {
     activityCategorySuggestions.hidden = false;
@@ -4803,7 +10242,7 @@ activityForm.addEventListener('submit', async (e) => {
   const date = document.getElementById('activityDate').value;
   if (!date) return;
   const submissionId = ++activitySubmissionId;
-  
+
   // Prompt user to type dynamic location name if address is selected/filled but location remains blank!
   const hasFullAddress = activityDescriptionInput.value.trim().length > 0;
   const isLocationBlank = activityLocationInput.value.trim().length === 0;
@@ -4856,6 +10295,19 @@ activityForm.addEventListener('submit', async (e) => {
     : editingActivityId
       ? state.activities.find((item) => item.id === editingActivityId)
       : null;
+  const continueCartTutorial = cartTutorialActive
+    && cartTutorialCurrentStep === 'activity-save'
+    && category === 'shopping'
+    && !existingActivity;
+  const finishItineraryTutorialOnSave = cartTutorialActive
+    && cartTutorialCurrentStep === 'itinerary-save';
+  const previousState = {
+    activities: state.activities.map((activity) => ({ ...activity })),
+    customCategories: state.customCategories.slice(),
+    tripLibrary: Array.isArray(state.tripLibrary) ? state.tripLibrary.slice() : null,
+    activeTripId: state.activeTripId,
+    selectedDayIndex,
+  };
   const customCategory = registerCustomCategory(category);
   const title = enteredTitle || existingActivity?.title || location || (state.language === 'zh' ? '未命名項目' : 'Untitled item');
 
@@ -4909,6 +10361,7 @@ activityForm.addEventListener('submit', async (e) => {
     billMember: activityBillMemberInput.value,
     settled: Boolean(existingActivity?.settled),
     settledMembers: existingActivity?.settledMembers || [],
+    completed: Boolean(existingActivity?.completed),
     paymentMethod: activityPaymentMethodInput.value,
     cardNetwork: activityPaymentMethodInput.value === 'card' ? activityCardNetworkInput.value : '',
     cardMarkup: activityPaymentMethodInput.value === 'card' ? Number(activityCardMarkupInput.value) || 0 : 0,
@@ -4935,8 +10388,10 @@ activityForm.addEventListener('submit', async (e) => {
     flightNumber: document.getElementById('flightNumber').value.trim(),
     flightDeparture: document.getElementById('flightDeparture').value.trim(),
     flightArrival: document.getElementById('flightArrival').value.trim(),
+    flightDestinationCity: document.getElementById('flightDestinationCity').value.trim(),
     flightArrivalDate: document.getElementById('flightArrivalDate').value,
     flightArrivalTime: document.getElementById('flightArrivalTime').value,
+    flightBoardingTime: document.getElementById('flightBoardingTime').value,
     flightSeat: document.getElementById('flightSeat').value.trim(),
     checkedIn: Boolean(
       existingActivity?.checkedIn
@@ -5042,17 +10497,54 @@ activityForm.addEventListener('submit', async (e) => {
     saveState();
   } catch (error) {
     console.error('Could not save itinerary item', error);
-    placeLookupStatus.textContent = state.language === 'zh'
-      ? '項目已更新，但無法儲存。請檢查裝置儲存空間後重試。'
-      : 'Item updated, but could not be saved. Check device storage and try again.';
+    state.activities = previousState.activities;
+    state.customCategories = previousState.customCategories;
+    if (previousState.tripLibrary) state.tripLibrary = previousState.tripLibrary;
+    else delete state.tripLibrary;
+    state.activeTripId = previousState.activeTripId;
+    selectedDayIndex = previousState.selectedDayIndex;
+    editingActivityRef = existingActivity
+      ? state.activities.find((activity) => activity.id === existingActivity.id) || null
+      : null;
+
+    const storageIsFull = error?.name === 'QuotaExceededError'
+      || error?.code === 22
+      || error?.code === 1014;
+    const hasAttachment = Boolean(currentAttachmentBase64);
+    const attachmentWasUploaded = Boolean(currentAttachmentStoragePath);
+    placeLookupStatus.textContent = storageIsFull
+      ? state.language === 'zh'
+        ? attachmentWasUploaded
+          ? '附件已上傳，但此行程項目未能儲存，因為此瀏覽器的儲存空間已滿。請釋放裝置儲存空間後重試。'
+          : hasAttachment
+            ? '附件已準備，但此瀏覽器的儲存空間已滿。請釋放空間或選擇較小的檔案後重試。'
+            : '此瀏覽器的儲存空間已滿，行程項目未能儲存。請釋放裝置儲存空間後重試。'
+        : attachmentWasUploaded
+          ? "The attachment uploaded, but this itinerary item couldn't be saved because this browser's storage is full. Free up device storage and try again."
+          : hasAttachment
+            ? "The attachment is ready, but this browser's storage is full. Free up storage or choose a smaller file, then try again."
+            : "This itinerary item couldn't be saved because this browser's storage is full. Free up device storage and try again."
+      : state.language === 'zh'
+        ? '行程項目未能儲存。請檢查此瀏覽器的儲存空間，然後重試。'
+        : "The itinerary item couldn't be saved. Check this browser's storage and try again.";
+    placeLookupStatus.classList.add('is-error');
     return;
   }
   placeLookupStatus.textContent = '';
+  placeLookupStatus.classList.remove('is-error');
+  commitAttachmentChanges();
   activityForm.reset();
   shoppingItemsDraft = [];
   editingActivityId = null;
   closeActivityModal();
+  clearMapPlacePreview();
   render();
+  if (continueCartTutorial) {
+    setActiveAppView('shopping', true);
+    showCartTutorialStep('cart-add');
+  } else if (finishItineraryTutorialOnSave) {
+    completeItineraryTutorial();
+  }
 });
 
 addActivityBtn.addEventListener('click', () => {
@@ -5069,14 +10561,7 @@ document.querySelector('.ai-prompt-starters')?.addEventListener('click', (event)
   resizeAIPlannerPreferences();
   aiPlannerPreferences.focus();
 });
-hideAitineraryBtn.addEventListener('click', () => setAitineraryLauncherHidden(true));
-showAitineraryBtn.addEventListener('click', () => {
-  if (window.matchMedia('(max-width: 959px)').matches) {
-    openAIPlanner();
-    return;
-  }
-  setAitineraryLauncherHidden(false);
-});
+showAitineraryBtn.addEventListener('click', openAIPlanner);
 closeAIPlannerBtn.addEventListener('click', closeAIPlanner);
 applyAIRouteBtn.addEventListener('click', applyAIRoutePreview);
 aiPlannerModal.addEventListener('click', (event) => {
@@ -5111,10 +10596,14 @@ function addMobileSheetGrabbers() {
     grabber.type = 'button';
     grabber.setAttribute('aria-label', state.language === 'zh' ? '收合面板' : 'Collapse panel');
     grabber.setAttribute('aria-expanded', 'true');
-    grabber.setAttribute('title', state.language === 'zh'
-      ? '向下拖曳以收合；再次向下拖曳即可關閉'
-      : 'Drag down to collapse; drag down again to close');
+    const isAttachmentSheet = sheet.classList.contains('attachment-viewer-sheet');
+    grabber.setAttribute('title', isAttachmentSheet
+      ? (state.language === 'zh' ? '點擊或拖曳以調整附件預覽' : 'Tap or drag to resize attachment preview')
+      : (state.language === 'zh'
+        ? '向下拖曳以收合；再次向下拖曳即可關閉'
+        : 'Drag down to collapse; drag down again to close'));
     sheet.prepend(grabber);
+    if (isAttachmentSheet) setMobileSheetCollapsed(sheet, true);
   });
 }
 
@@ -5128,6 +10617,10 @@ function dismissMobileSheet(sheet) {
   const dialog = sheet.closest('.trip-remove-dialog');
   if (dialog) {
     closeTripRemoveDialog();
+    return;
+  }
+  if (sheet.classList.contains('friend-remove-confirmation')) {
+    closeFriendRemoveConfirmation();
     return;
   }
   if (sheet.id === 'aiPlannerPanel' || sheet.classList.contains('ai-planner-modal')) {
@@ -5154,6 +10647,9 @@ function dismissMobileSheet(sheet) {
 function setMobileSheetCollapsed(sheet, isCollapsed) {
   sheet.classList.remove('is-sheet-dismissing');
   sheet.classList.toggle('is-sheet-collapsed', isCollapsed);
+  if (sheet.classList.contains('attachment-viewer-sheet')) {
+    sheet.classList.toggle('is-sheet-expanded', !isCollapsed);
+  }
   sheet.style.transform = '';
   const grabber = sheet.querySelector(':scope > .mobile-sheet-grabber');
   if (grabber) {
@@ -5196,7 +10692,10 @@ const mobileSheetVisibilityObserver = new MutationObserver((mutations) => {
       || wrapper.querySelector('.mobile-sheet-grabber')?.parentElement;
     if (sheet) {
       sheet.classList.remove('is-sheet-entered');
-      setMobileSheetCollapsed(sheet, false);
+      const startCollapsed = wrapper.id === 'attachmentViewerModal'
+        || (wrapper.id === 'activityModalOverlay' && wrapper.dataset.sheetStartCollapsed === 'true');
+      delete wrapper.dataset.sheetStartCollapsed;
+      setMobileSheetCollapsed(sheet, startCollapsed);
     }
   });
 });
@@ -5241,21 +10740,14 @@ document.addEventListener('pointerdown', (event) => {
     ? 0
     : new DOMMatrixReadOnly(currentTransform).m42;
   const isAttachmentSheet = sheet.classList.contains('attachment-viewer-sheet');
+  const startHeight = isAttachmentSheet ? sheet.getBoundingClientRect().height : 0;
   const viewportHeight = window.visualViewport?.height || window.innerHeight;
-  const expandedHeight = Math.min(viewportHeight, 768);
-  const collapsedHeight = Math.min(viewportHeight * 0.55, 480);
-  const startHeight = sheet.getBoundingClientRect().height;
   const startCollapsed = sheet.classList.contains('is-sheet-collapsed');
+  if (isAttachmentSheet) sheet.style.height = `${startHeight}px`;
   sheet.classList.add('is-sheet-entered');
   sheet.classList.remove('is-sheet-dismissing');
   sheet.classList.add('is-sheet-dragging');
-  if (isAttachmentSheet) {
-    sheet.style.height = `${startHeight}px`;
-    sheet.style.maxHeight = `${expandedHeight}px`;
-    sheet.style.transform = '';
-  } else {
-    sheet.style.transform = `translateY(${baseTransformY}px)`;
-  }
+  sheet.style.transform = `translateY(${baseTransformY}px)`;
   mobileSheetPointer = {
     id: event.pointerId,
     grabber: sheetGrabber,
@@ -5264,8 +10756,8 @@ document.addEventListener('pointerdown', (event) => {
     isAttachmentSheet,
     startHeight,
     startCollapsed,
-    expandedHeight,
-    collapsedHeight,
+    expandedHeight: viewportHeight,
+    collapsedHeight: viewportHeight * 0.6,
     startY: event.clientY,
     lastY: event.clientY,
     lastTime: event.timeStamp,
@@ -5284,13 +10776,11 @@ document.addEventListener('pointermove', (event) => {
   drag.lastY = event.clientY;
   drag.lastTime = event.timeStamp;
   if (Math.abs(drag.distance) > 3) drag.dragged = true;
-  if (drag.isAttachmentSheet) {
-    const height = Math.max(
-      drag.collapsedHeight,
-      Math.min(drag.expandedHeight, drag.startHeight - drag.distance),
-    );
-    drag.sheet.style.height = `${height}px`;
+  if (drag.isAttachmentSheet && !(drag.startCollapsed && drag.distance > 0)) {
+    drag.sheet.style.height = `${Math.max(drag.collapsedHeight, Math.min(drag.expandedHeight, drag.startHeight - drag.distance))}px`;
+    drag.sheet.style.transform = '';
   } else {
+    if (drag.isAttachmentSheet) drag.sheet.style.height = `${drag.startHeight}px`;
     const distance = drag.distance < 0
       ? Math.max(-72, drag.distance * 0.2)
       : Math.min(drag.sheet.offsetHeight, drag.distance);
@@ -5304,27 +10794,21 @@ const finishMobileSheetDrag = (event, cancelled = false) => {
   mobileSheetPointer = null;
   drag.sheet.classList.remove('is-sheet-dragging');
   if (drag.isAttachmentSheet) {
-    const clearAttachmentDragStyles = () => {
+    if (cancelled || !drag.dragged) {
       drag.sheet.style.height = '';
-      drag.sheet.style.maxHeight = '';
       drag.sheet.style.transform = '';
-    };
-    if (cancelled) {
-      drag.sheet.classList.toggle('is-sheet-collapsed', drag.startCollapsed);
-      clearAttachmentDragStyles();
       return;
     }
-    if (!drag.dragged) {
-      clearAttachmentDragStyles();
+    if (!(drag.startCollapsed && drag.distance > 0)) {
+      let collapsed = parseFloat(drag.sheet.style.height) < (drag.expandedHeight + drag.collapsedHeight) / 2;
+      if (drag.velocity > 0.45) collapsed = true;
+      else if (drag.velocity < -0.45) collapsed = false;
+      suppressMobileSheetGrabberClickUntil = performance.now() + 350;
+      setMobileSheetCollapsed(drag.sheet, collapsed);
+      drag.sheet.style.height = '';
       return;
     }
-    suppressMobileSheetGrabberClickUntil = performance.now() + 350;
-    let collapsed = parseFloat(drag.sheet.style.height) < (drag.expandedHeight + drag.collapsedHeight) / 2;
-    if (drag.velocity > 0.45) collapsed = true;
-    else if (drag.velocity < -0.45) collapsed = false;
-    drag.sheet.classList.toggle('is-sheet-collapsed', collapsed);
-    clearAttachmentDragStyles();
-    return;
+    drag.sheet.style.height = '';
   }
   if (cancelled) {
     drag.sheet.style.transform = '';
@@ -5562,8 +11046,10 @@ async function refreshAIUsageStatus() {
     setAIUsage(result.data || {});
   } catch (error) {
     console.error('AI usage lookup failed', error);
-    aiPlannerUsageRemaining.textContent = state.language === 'zh' ? '每日最多 5 次' : '5 plans per day';
-    aiPlannerUsageReset.textContent = state.language === 'zh' ? '無法載入即時剩餘額度' : 'Live usage unavailable';
+    aiPlannerUsageRemaining.textContent = state.language === 'zh' ? '每月 10 點額度' : '10 AI credits per month';
+    aiPlannerUsageReset.textContent = state.language === 'zh'
+      ? '額度將於下月 1 日 UTC 00:00 更新；無法載入即時剩餘額度。'
+      : 'Credits renew on the 1st of next month at 00:00 UTC. Live usage is unavailable.';
     aiPlannerUid.textContent = window.itinerarySync?.getUid?.() || 'Unavailable';
     aiPlannerAccessLevel.textContent = state.language === 'zh' ? '無法確認權限' : 'Access unavailable';
   }
@@ -5572,6 +11058,8 @@ async function refreshAIUsageStatus() {
 function setAIUsage(usage) {
   aiPlansUnlimited = usage.unlimited === true;
   aiPlansRemaining = Number.isInteger(usage.remaining) ? usage.remaining : null;
+  aiPlansLimit = Number.isInteger(usage.limit) ? usage.limit : 10;
+  aiPlansResetAt = typeof usage.resetAt === 'string' ? usage.resetAt : '';
   aiPlannerAccessLevel.textContent = aiPlansUnlimited
     ? (state.language === 'zh' ? '無限測試帳號' : 'Unlimited tester')
     : (state.language === 'zh' ? '標準額度' : 'Standard access');
@@ -5645,7 +11133,6 @@ function setAitineraryAskButton(isThinking) {
 function setAitineraryLauncherHidden(isHidden, persist = true) {
   aitineraryAssistantDock.classList.toggle('is-collapsed', isHidden);
   aiPlanBtn.tabIndex = isHidden ? -1 : 0;
-  hideAitineraryBtn.tabIndex = isHidden ? -1 : 0;
   showAitineraryBtn.tabIndex = isHidden ? 0 : -1;
   if (persist) localStorage.setItem(AITINERARY_LAUNCHER_HIDDEN_KEY, String(isHidden));
 }
@@ -6408,7 +11895,14 @@ function renderAIReferencePlaceList() {
         } catch (e) {
           // ignore clipboard failures
         }
-        window.open(naverSearch, '_blank', 'noopener');
+        if (window.itineraryNative?.isIOS) {
+          window.itineraryNative.openExternal(naverSearch).catch((error) => {
+            console.error('Could not open the external search', error);
+            window.alert('Could not open the search. Please try again.');
+          });
+        } else {
+          window.open(naverSearch, '_blank', 'noopener');
+        }
       });
       actions.appendChild(crossLink);
     }
@@ -6524,23 +12018,35 @@ function applyAIRoutePreview() {
   aiPlannerStatus.textContent = state.language === 'zh' ? '最佳路線已套用至目前行程。' : 'The best route has been applied to this trip.';
 }
 
+function getAIUsageRenewalText() {
+  const resetDate = new Date(aiPlansResetAt);
+  if (!Number.isFinite(resetDate.getTime())) {
+    return state.language === 'zh'
+      ? '額度將於下月 1 日 UTC 00:00 更新。'
+      : 'Credits renew on the 1st of next month at 00:00 UTC.';
+  }
+  const date = new Intl.DateTimeFormat(state.language === 'zh' ? 'zh-Hant' : 'en', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(resetDate);
+  return state.language === 'zh'
+    ? `額度將於 ${date} UTC 00:00 更新。`
+    : `Credits renew on ${date} at 00:00 UTC.`;
+}
+
 function updateAIPlanUsage() {
   if (aiPlansUnlimited) {
-    aiPlanBtn.title = state.language === 'zh' ? '此帳號已啟用開發測試無限額度。' : 'Unlimited Aitinerary usage is enabled for this development tester.';
-    aiPlanUsageBadge.textContent = state.language === 'zh' ? '無限' : 'Unlimited';
     aiPlannerUsageRemaining.textContent = state.language === 'zh' ? '無限測試額度' : 'Unlimited tester access';
-    aiPlannerUsageReset.textContent = state.language === 'zh' ? '開發測試帳號不計入每日額度' : 'Development calls do not use the daily quota';
+    aiPlannerUsageReset.textContent = state.language === 'zh' ? '開發測試帳號不使用每月額度' : 'Development calls do not use monthly credits';
     return;
   }
   if (!Number.isInteger(aiPlansRemaining)) return;
-  aiPlanBtn.title = state.language === 'zh'
-    ? `今天還可產生 ${aiPlansRemaining} 次行程；於 UTC 00:00 重設。`
-    : `${aiPlansRemaining} Aitinerary plans remaining today; resets at 00:00 UTC.`;
-  aiPlanUsageBadge.textContent = state.language === 'zh' ? `剩 ${aiPlansRemaining} 次` : `${aiPlansRemaining} left`;
+  const renewalText = getAIUsageRenewalText();
   aiPlannerUsageRemaining.textContent = state.language === 'zh'
-    ? `今天剩餘 ${aiPlansRemaining} / 5 次`
-    : `${aiPlansRemaining} of 5 plans remaining`;
-  aiPlannerUsageReset.textContent = state.language === 'zh' ? '每日 UTC 00:00 重設' : 'Resets daily at 00:00 UTC';
+    ? `本月剩餘 ${aiPlansRemaining} / ${aiPlansLimit} 點額度`
+    : `${aiPlansRemaining} of ${aiPlansLimit} monthly credits remaining`;
+  aiPlannerUsageReset.textContent = renewalText;
 }
 
 function createAIActivity(activity, index, destination = '') {
@@ -6578,8 +12084,10 @@ function createAIActivity(activity, index, destination = '') {
     flightNumber: '',
     flightDeparture: '',
     flightArrival: '',
+    flightDestinationCity: '',
     flightArrivalDate: '',
     flightArrivalTime: '',
+    flightBoardingTime: '',
     flightSeat: '',
     checkedIn: false,
     departureTerminal: '',
@@ -6944,10 +12452,13 @@ aiPlannerForm.addEventListener('submit', async (event) => {
     const localProcessingError = !String(error.code || '').startsWith('functions/');
     if (rateLimited) {
       aiPlansRemaining = 0;
+      aiPlansResetAt = typeof error.details?.resetAt === 'string' ? error.details.resetAt : aiPlansResetAt;
       updateAIPlanUsage();
     }
     aiPlannerStatus.textContent = rateLimited
-      ? (state.language === 'zh' ? '今天的 5 次 Aitinerary 規劃已用完，將於 UTC 00:00 重設。' : 'Today’s 5 Aitinerary plans are used. The limit resets at 00:00 UTC.')
+      ? (state.language === 'zh'
+        ? `本月的 ${aiPlansLimit} 點 Aitinerary 額度已用完。${getAIUsageRenewalText()}`
+        : `You’ve used this month’s ${aiPlansLimit} Aitinerary credits. ${getAIUsageRenewalText()}`)
       : localProcessingError && error.message
         ? (state.language === 'zh' ? `預覽處理失敗：${error.message}` : `Could not prepare the preview: ${error.message}`)
       : (state.language === 'zh' ? '無法產生行程。請確認 Firebase Functions 與 Vertex AI 已啟用。' : 'Could not generate the plan. Check Firebase Functions and Vertex AI access.');
@@ -6964,7 +12475,9 @@ closeActivityModalBtn.addEventListener('click', () => {
 });
 
 activityModalOverlay.addEventListener('click', (event) => {
-  if (event.target === activityModalOverlay) closeActivityModal();
+  if (event.target !== activityModalOverlay) return;
+  closeActivityModal();
+  if (cartTutorialActive && cartTutorialCurrentStep.startsWith('itinerary-')) finishCartTutorial();
 });
 
 document.getElementById('activityToggleOpeningHours').addEventListener('click', () => {
@@ -6989,15 +12502,77 @@ function setAttachmentUploadStatus(message, status = '') {
   attachmentUploadStatus.classList.toggle('is-success', status === 'success');
 }
 
+async function deleteStoredAttachment(path) {
+  if (!path) return true;
+  if (!window.firebase?.storage) {
+    console.error('Firebase Storage is unavailable while deleting an attachment', path);
+    alert(state.language === 'zh'
+      ? '無法連線至 Firebase Storage，雲端附件尚未刪除。'
+      : 'Firebase Storage is unavailable, so the cloud attachment was not deleted.');
+    return false;
+  }
+  try {
+    await window.firebase.storage().ref(path).delete();
+    return true;
+  } catch (error) {
+    if (error?.code === 'storage/object-not-found') return true;
+    console.error('Could not delete stored attachment', error);
+    alert(state.language === 'zh'
+      ? '附件已從行程移除，但雲端檔案未能刪除，儲存空間可能要稍後才會更新。'
+      : 'The attachment was removed from the trip, but its cloud file could not be deleted. Storage usage may not decrease yet.');
+    return false;
+  }
+}
+
+function queueStorageAttachmentDeletion(path, tripId = state.activeTripId) {
+  if (path && tripId) pendingStorageAttachmentDeletions.set(path, tripId);
+}
+
+function flushPendingStorageAttachmentDeletions(tripId, snapshot) {
+  const referencedPaths = new Set([
+    ...(Array.isArray(snapshot?.activities) ? snapshot.activities : []),
+    ...(Array.isArray(state.activities) ? state.activities : []),
+  ]
+    .flatMap((activity) => [
+      activity?.attachmentStoragePath,
+      ...(Array.isArray(activity?.recoveredAttachments) ? activity.recoveredAttachments.map((item) => item?.storagePath) : []),
+    ])
+    .filter(Boolean));
+  for (const [path, queuedTripId] of pendingStorageAttachmentUploads) {
+    if (queuedTripId !== tripId) continue;
+    pendingStorageAttachmentUploads.delete(path);
+    if (referencedPaths.has(path)) {
+      pendingStorageAttachmentDeletions.delete(path);
+      continue;
+    }
+    pendingStorageAttachmentDeletions.delete(path);
+    void deleteStoredAttachment(path);
+  }
+  for (const [path, queuedTripId] of pendingStorageAttachmentDeletions) {
+    if (queuedTripId !== tripId) continue;
+    if (referencedPaths.has(path)) {
+      pendingStorageAttachmentDeletions.delete(path);
+      continue;
+    }
+    pendingStorageAttachmentDeletions.delete(path);
+    void deleteStoredAttachment(path);
+  }
+}
+
+function commitAttachmentChanges() {
+  const pathsToDelete = new Set(pendingAttachmentDeletionPaths);
+  pathsToDelete.forEach((path) => queueStorageAttachmentDeletion(path));
+  newlyUploadedAttachmentPaths.forEach((path) => {
+    if (state.activeTripId) pendingStorageAttachmentUploads.set(path, state.activeTripId);
+  });
+  pendingAttachmentDeletionPaths.clear();
+  newlyUploadedAttachmentPaths.clear();
+}
+
 function getAttachmentProgressText(progress, phase) {
   const percentage = progress > 0 ? Math.max(1, Math.round(progress * 100)) : 0;
   if (phase === 'connecting') {
     return state.language === 'zh' ? '正在連線上傳…' : 'Connecting to upload…';
-  }
-  if (phase === 'local') {
-    return state.language === 'zh'
-      ? `準備本機附件 ${percentage}%`
-      : `Preparing local attachment ${percentage}%`;
   }
   return state.language === 'zh'
     ? `上傳中 ${percentage}%`
@@ -7007,18 +12582,20 @@ function getAttachmentProgressText(progress, phase) {
 document.getElementById('activityAddAttachmentBtn').addEventListener('click', () => {
   fileInput.click();
 });
-// Upload attachment to Firebase Storage (if Firebase configured) or fallback to DataURL for local-only use.
-async function uploadAttachmentFile(file, onProgress, requestId) {
+async function uploadAttachmentFile(file, onProgress, { tripId, isCurrent, onTask }) {
   if (!file) throw new Error('No file');
-  // Enforce client size limit
   if (file.size > 8 * 1024 * 1024) {
-    throw new Error(state.language === 'zh' ? '請上傳小於 8MB 的檔案。' : 'Please upload a file smaller than 8MB.');
+    throw new Error(state.language === 'zh' ? '請上傳 8 MB 以下的檔案。' : 'Please upload a file no larger than 8 MB.');
+  }
+  if (!file.size || !(file.type === 'application/pdf' || /^image\/[a-z0-9.+-]+$/i.test(file.type))) {
+    throw new Error(state.language === 'zh' ? '請選擇非空的 PDF 或圖片檔案。' : 'Choose a non-empty PDF or image file.');
   }
 
-  const isCurrentRequest = () => requestId === activityAttachmentUploadId;
   if (window.itinerarySync?.isConfigured?.()) {
     let timeoutId;
     let timedOut = false;
+    let uploadTask = null;
+    let uploadedPath = '';
     let rejectTimeout;
     const timeoutPromise = new Promise((_, reject) => {
       rejectTimeout = reject;
@@ -7027,23 +12604,31 @@ async function uploadAttachmentFile(file, onProgress, requestId) {
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
         timedOut = true;
-        activityAttachmentUploadTask?.cancel();
+        uploadTask?.cancel();
         rejectTimeout(new Error('Attachment upload stalled'));
       }, attachmentUploadTimeoutMs);
     };
-    resetTimeout();
     try {
       const result = await Promise.race([
         (async () => {
           await window.itinerarySync.authenticate();
-          if (!isCurrentRequest() || timedOut) throw new Error('Attachment upload cancelled');
+          if (!isCurrent() || timedOut) throw new Error('Attachment upload cancelled');
           if (!window.firebase?.storage) throw new Error('Firebase Storage unavailable');
+          const reserveResult = await getFriendCallable('reserveAttachmentUpload', { timeout: 300000 })({
+            tripId,
+            sizeBytes: file.size,
+            contentType: file.type,
+          });
+          const reservationId = reserveResult.data?.uploadId || '';
+          const objectPath = reserveResult.data?.objectPath || '';
+          if (!reservationId || !objectPath) throw new Error('Storage upload reservation is invalid');
+          if (!isCurrent() || timedOut) throw new Error('Attachment upload cancelled');
           const storage = window.firebase.storage();
-          const basePath = `attachments/${state.activeTripId || 'unsaved'}`;
-          const safeName = `${Date.now().toString(36)}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-          const ref = storage.ref(`${basePath}/${safeName}`);
-          const task = ref.put(file);
-          activityAttachmentUploadTask = task;
+          const ref = storage.ref(objectPath);
+          const task = ref.put(file, { contentType: file.type });
+          uploadTask = task;
+          onTask?.(task);
+          resetTimeout();
           const snapshot = await new Promise((resolve, reject) => {
             let unsubscribe = () => {};
             let previousBytesTransferred = 0;
@@ -7067,10 +12652,11 @@ async function uploadAttachmentFile(file, onProgress, requestId) {
               }
             }, (error) => settle(reject, error), () => settle(resolve, task.snapshot));
           });
+          uploadedPath = snapshot.ref.fullPath;
           resetTimeout();
-          if (!isCurrentRequest() || timedOut) throw new Error('Attachment upload cancelled');
+          if (!isCurrent() || timedOut) throw new Error('Attachment upload cancelled');
           const downloadUrl = await ref.getDownloadURL();
-          if (!isCurrentRequest() || timedOut) throw new Error('Attachment upload cancelled');
+          if (!isCurrent() || timedOut) throw new Error('Attachment upload cancelled');
           return { downloadUrl, storagePath: snapshot.ref.fullPath };
         })(),
         timeoutPromise,
@@ -7079,40 +12665,90 @@ async function uploadAttachmentFile(file, onProgress, requestId) {
       return result;
     } catch (error) {
       clearTimeout(timeoutId);
-      if (!isCurrentRequest()) throw error;
-      console.warn('Storage upload failed; preparing a local attachment copy', error);
+      if (uploadedPath) await deleteStoredAttachment(uploadedPath);
+      if (!isCurrent()) throw error;
+      if (error?.details?.reason === 'storage-quota-exceeded') {
+        throw new Error(state.language === 'zh'
+          ? '帳戶儲存空間已滿。請刪除不需要的附件，或聯絡管理員升級至 Pro。'
+          : 'Your account storage is full. Remove unused attachments or ask an administrator about Pro access.');
+      }
+      if (error?.message === 'Attachment upload stalled') {
+        throw new Error(state.language === 'zh'
+          ? '附件上傳逾時，請檢查網路後重試。'
+          : 'The attachment upload timed out. Check your connection and try again.');
+      }
+      console.error('Cloud attachment upload failed', error);
+      const code = error?.code ? ` (${error.code})` : '';
+      throw new Error(state.language === 'zh'
+        ? `無法上傳附件至 Firebase${code}。請檢查連線後重試。`
+        : `The attachment could not be uploaded to Firebase${code}. Check your connection and try again.`);
     } finally {
-      if (requestId === activityAttachmentUploadId) activityAttachmentUploadTask = null;
+      onTask?.(null);
     }
   }
 
-  if (!isCurrentRequest()) throw new Error('Attachment upload cancelled');
-  onProgress(0, 'local');
-  return await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    activityAttachmentReader = reader;
-    reader.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(event.loaded / event.total, 'local');
-    };
-    reader.onload = (event) => {
-      if (!isCurrentRequest()) {
-        reject(new Error('Attachment upload cancelled'));
-        return;
+  throw new Error(state.language === 'zh'
+    ? '雲端儲存未連線。請連線至 Firebase 後再上傳附件。'
+    : 'Cloud storage is not connected. Connect to Firebase before uploading an attachment.');
+}
+
+async function migrateLegacyAttachments(tripId) {
+  if (state.activeTripId !== tripId || creatingTripDraft || legacyAttachmentMigrations.has(tripId)
+    || failedLegacyAttachmentMigrations.has(tripId) || legacyAttachmentConflictTrips.has(tripId)) return;
+  legacyAttachmentMigrations.add(tripId);
+  try {
+    const activities = (state.activities || []).filter((activity) => (
+      typeof activity.attachmentBase64 === 'string'
+      && activity.attachmentBase64.startsWith('data:')
+      && !activity.attachmentStoragePath
+      && !(editingActivityId === activity.id && !activityModalOverlay.classList.contains('hidden'))
+    ));
+    for (const activity of activities) {
+      const source = activity.attachmentBase64;
+      const isCurrent = () => state.activeTripId === tripId
+        && !legacyAttachmentConflictTrips.has(tripId)
+        && !(editingActivityId === activity.id && !activityModalOverlay.classList.contains('hidden'))
+        && (state.activities || []).some((item) => item.id === activity.id && item.attachmentBase64 === source);
+      if (!isCurrent()) break;
+      const response = await fetch(source);
+      if (!response.ok) throw new Error('Legacy attachment could not be read.');
+      const blob = await response.blob();
+      const file = new File([blob], activity.attachmentFileName || 'attachment', {
+        type: activity.attachmentFileType || blob.type,
+      });
+      const uploaded = await uploadAttachmentFile(file, () => {}, { tripId, isCurrent });
+      if (!isCurrent()) {
+        await deleteStoredAttachment(uploaded.storagePath);
+        continue;
       }
-      resolve({ downloadUrl: event.target.result, storagePath: '' });
-    };
-    reader.onerror = () => reject(reader.error || new Error('Attachment file could not be read'));
-    reader.onabort = () => reject(new Error('Attachment file reading was cancelled'));
-    reader.readAsDataURL(file);
-  }).finally(() => {
-    if (activityAttachmentReader?.readyState !== FileReader.LOADING) activityAttachmentReader = null;
-  });
+      const current = state.activities.find((item) => item.id === activity.id && item.attachmentBase64 === source);
+      current.attachmentBase64 = uploaded.downloadUrl;
+      current.attachmentStoragePath = uploaded.storagePath;
+      pendingStorageAttachmentUploads.set(uploaded.storagePath, tripId);
+      saveState();
+      render();
+    }
+  } catch (error) {
+    if (error?.message === 'Attachment upload cancelled') return;
+    console.error('Could not migrate a legacy attachment to Firebase Storage', error);
+    if (state.activeTripId === tripId) {
+      failedLegacyAttachmentMigrations.add(tripId);
+      localBackupWarning.textContent = state.language === 'zh'
+        ? `無法將舊附件移至雲端，原有附件仍保留。${error.message || '請檢查連線和儲存空間後重新整理。'}`
+        : `An older attachment could not be moved to cloud storage; the original is retained. ${error.message || 'Check your connection and storage, then refresh.'}`;
+      localBackupWarning.dataset.status = 'unavailable';
+      localBackupWarning.hidden = false;
+    }
+  } finally {
+    legacyAttachmentMigrations.delete(tripId);
+  }
 }
 
 fileInput.addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
   const requestId = ++activityAttachmentUploadId;
+  const tripId = state.activeTripId;
   attachmentAddButton.disabled = true;
   attachmentDeleteButton.disabled = true;
   fileInput.disabled = true;
@@ -7126,18 +12762,25 @@ fileInput.addEventListener('change', async (e) => {
       const statusText = getAttachmentProgressText(progress, phase);
       attachmentAddButton.querySelector('span').textContent = statusText;
       setAttachmentUploadStatus(statusText);
-    }, requestId);
+    }, {
+      tripId,
+      isCurrent: () => requestId === activityAttachmentUploadId && state.activeTripId === tripId,
+      onTask: (task) => {
+        if (requestId === activityAttachmentUploadId) activityAttachmentUploadTask = task;
+      },
+    });
     if (requestId !== activityAttachmentUploadId) return;
+    if (currentAttachmentStoragePath && currentAttachmentStoragePath !== result.storagePath) {
+      pendingAttachmentDeletionPaths.add(currentAttachmentStoragePath);
+    }
     currentAttachmentBase64 = result.downloadUrl || '';
     currentAttachmentFileType = file.type;
     currentAttachmentFileName = file.name;
     currentAttachmentStoragePath = result.storagePath || '';
+    if (currentAttachmentStoragePath) newlyUploadedAttachmentPaths.add(currentAttachmentStoragePath);
     updateOpeningHoursUI();
-    const usedLocalCopy = !result.storagePath;
     setAttachmentUploadStatus(
-      usedLocalCopy
-        ? (state.language === 'zh' ? '附件已準備（本機副本）' : 'Attachment ready (local copy)')
-        : (state.language === 'zh' ? '附件已上傳' : 'Attachment uploaded'),
+      state.language === 'zh' ? '附件已上傳' : 'Attachment uploaded',
       'success',
     );
   } catch (error) {
@@ -7159,6 +12802,7 @@ fileInput.addEventListener('change', async (e) => {
 });
 
 attachmentDeleteButton.addEventListener('click', () => {
+  if (currentAttachmentStoragePath) pendingAttachmentDeletionPaths.add(currentAttachmentStoragePath);
   currentAttachmentBase64 = '';
   currentAttachmentFileType = '';
   currentAttachmentFileName = '';
@@ -7191,15 +12835,17 @@ attachmentViewerModal.addEventListener('click', (e) => {
 function enlargeAttachment(base64, type, name) {
   attachmentViewerContent.innerHTML = '';
   if (!base64) return;
-  
+
   if (String(type || '').startsWith('image/')) {
     const img = document.createElement('img');
     img.className = 'attachment-preview-image';
+    img.alt = name || (state.language === 'zh' ? '附件' : 'Attachment');
     img.src = base64;
     attachmentViewerContent.appendChild(img);
   } else if (type === 'application/pdf') {
     const iframe = document.createElement('iframe');
     iframe.className = 'attachment-preview-pdf';
+    iframe.title = name || (state.language === 'zh' ? '附件' : 'Attachment');
     iframe.src = base64;
     attachmentViewerContent.appendChild(iframe);
   } else {
@@ -7211,10 +12857,10 @@ function enlargeAttachment(base64, type, name) {
     link.textContent = state.language === 'zh' ? '下載附件' : 'Download Attachment';
     attachmentViewerContent.appendChild(link);
   }
-  
+
   const titleEl = document.getElementById('attachmentViewerTitle');
   if (titleEl) titleEl.textContent = name || (state.language === 'zh' ? '查看附件' : 'Attachment Viewer');
-  
+
   attachmentViewerModal.classList.remove('hidden');
   attachmentViewerModal.style.display = 'flex';
 }
@@ -7227,7 +12873,10 @@ function setActivityModalBackgroundInert(isInert) {
     while (branch?.parentElement) {
       const parent = branch.parentElement;
       [...parent.children].forEach((sibling) => {
-        if (sibling !== branch && sibling !== locationSuggestions && !sibling.contains(locationSuggestions)) {
+        if (sibling !== branch
+          && (sibling !== cartTutorialCoachmark || !cartTutorialActive)
+          && sibling !== locationSuggestions
+          && !sibling.contains(locationSuggestions)) {
           targets.add(sibling);
         }
       });
@@ -7250,14 +12899,16 @@ function setActivityModalBackgroundInert(isInert) {
   activityModalInertSnapshot = [];
 }
 
-function openActivityModal(activity = null) {
+function openActivityModal(activity = null, { startCollapsed = false, deferOpen = false } = {}) {
   editingActivityId = activity?.id || null;
   editingActivityRef = activity;
   placeLookupRequestId += 1;
   koreaPlaceLocalizationId += 1;
   setAttachmentUploadStatus('');
   placeLookupStatus.textContent = '';
+  placeLookupStatus.classList.remove('is-error');
   currentPlaceAddress = activity?.address || '';
+  currentPlacePreviewPhoto = null;
   currentPlaceId = activity?.placeId || '';
   currentPlaceCoordinates = Number.isFinite(activity?.latitude) && Number.isFinite(activity?.longitude)
     ? { lat: activity.latitude, lng: activity.longitude }
@@ -7273,7 +12924,9 @@ function openActivityModal(activity = null) {
   currentAttachmentFileType = activity?.attachmentFileType || '';
   currentAttachmentFileName = activity?.attachmentFileName || '';
   currentAttachmentStoragePath = activity?.attachmentStoragePath || '';
-  
+  pendingAttachmentDeletionPaths.clear();
+  newlyUploadedAttachmentPaths.clear();
+
   shoppingItemsDraft = activity?.shoppingItems ? activity.shoppingItems.map((item) => ({ ...item })) : [];
   activityForm.reset();
   populateExpenseCurrencyOptions(activityExpenseCurrencyInput, getExpenseCurrency(activity?.expense) || getCurrencyForDestination(getCityForDate(activity?.date || getTripDays()[selectedDayIndex])));
@@ -7328,8 +12981,10 @@ function openActivityModal(activity = null) {
     document.getElementById('flightNumber').value = activity.flightNumber || '';
     document.getElementById('flightDeparture').value = activity.flightDeparture || '';
     document.getElementById('flightArrival').value = activity.flightArrival || '';
+    document.getElementById('flightDestinationCity').value = activity.flightDestinationCity || '';
     document.getElementById('flightArrivalDate').value = activity.flightArrivalDate || '';
     document.getElementById('flightArrivalTime').value = activity.flightArrivalTime || '';
+    document.getElementById('flightBoardingTime').value = activity.flightBoardingTime || '';
     document.getElementById('flightSeat').value = activity.flightSeat || '';
     document.getElementById('departureTerminal').value = activity.departureTerminal || '';
     document.getElementById('departureGate').value = activity.departureGate || '';
@@ -7343,15 +12998,30 @@ function openActivityModal(activity = null) {
   activityWebsiteInput.value = currentPlaceWebsite;
   placeLookupStatus.textContent = '';
   updateOpeningHoursUI();
-  
+
   if (!activity) toggleCardFields(activityPaymentMethodInput, activityCardNetworkField, activityCardMarkupField, activityCardRateHint);
+  if (!deferOpen) showActivityModal(startCollapsed);
+}
+
+function showActivityModal(startCollapsed = false) {
   const isOpening = activityModalOverlay.classList.contains('hidden');
+  const shouldStartCollapsed = startCollapsed && window.matchMedia('(max-width: 959px)').matches;
+  if (isOpening) {
+    activityKeyboardBaseline = {
+      viewportHeight: (window.visualViewport?.height || window.innerHeight) + (window.visualViewport?.offsetTop || 0),
+      sheetHeight: 0,
+    };
+  }
   if (isOpening) activityModalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (isOpening) activityModalOverlay.dataset.sheetStartCollapsed = String(shouldStartCollapsed);
   activityModalOverlay.classList.remove('hidden');
   document.body.classList.add('activity-modal-open');
   if (isOpening) {
     setActivityModalBackgroundInert(true);
     closeActivityModalBtn.focus({ preventScroll: true });
+  } else if (shouldStartCollapsed) {
+    const sheet = activityModalOverlay.querySelector(':scope > .modal-card');
+    if (sheet) setMobileSheetCollapsed(sheet, true);
   }
 }
 
@@ -7701,7 +13371,7 @@ function initActivityDatePicker(mode = 'single') {
       altFormat: state.language === 'zh' ? 'Y年n月j日' : 'm/d/Y',
       allowInput: false,
       disableMobile: true,
-      appendTo: activityModalOverlay.querySelector('.modal-card'),
+      position: 'below',
       // Minimal SVG Chevrons matching Shadcn UI / Radix Lucide icons
       prevArrow: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left"><path d="m15 18-6-6 6-6"/></svg>`,
       nextArrow: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right"><path d="m9 18 6-6-6-6"/></svg>`,
@@ -7732,6 +13402,8 @@ function initActivityDatePicker(mode = 'single') {
         }, 0);
       }
     });
+    if (activityDatePicker.altInput) activityDatePicker.altInput.id = 'activityDateDisplay';
+    identifyFlatpickrControls(activityDatePicker, 'activityDate');
   } catch (e) {
     console.warn('flatpickr init failed on activityDate', e);
   }
@@ -7822,7 +13494,7 @@ function handleCategoryDatePickerSwitch(category) {
 function convertKoreanOpeningHoursToEnglish(text) {
   if (!text) return '';
   let res = text;
-  
+
   // Replace weekday names
   res = res.replace(/월요일/g, 'Monday');
   res = res.replace(/화요일/g, 'Tuesday');
@@ -7836,18 +13508,18 @@ function convertKoreanOpeningHoursToEnglish(text) {
   res = res.replace(/휴무일/g, 'Closed');
   res = res.replace(/24시간 영업/g, 'Open 24 hours');
   res = res.replace(/매일/g, 'Everyday');
-  
+
   // Replace AM/PM designators
   // '오전 8:40' -> '8:40 AM'
   res = res.replace(/오전\s*(\d{1,2}:\d{2})/g, '$1 AM');
   res = res.replace(/오후\s*(\d{1,2}:\d{2})/g, (match, time) => {
     return time + ' PM';
   });
-  
+
   // General fallback for just '오전' or '오후'
   res = res.replace(/오전/g, 'AM');
   res = res.replace(/오후/g, 'PM');
-  
+
   return res;
 }
 
@@ -7859,10 +13531,10 @@ function getDayOpeningHours(weekdayTextArray, dateStr) {
   const month = parseInt(parts[1], 10) - 1;
   const day = parseInt(parts[2], 10);
   const dateObj = new Date(year, month, day);
-  
+
   const daysEnglish = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const dayEn = daysEnglish[dateObj.getDay()];
-  
+
   for (const text of weekdayTextArray) {
     const englishConverted = convertKoreanOpeningHoursToEnglish(text);
     if (englishConverted.toLowerCase().includes(dayEn.toLowerCase())) {
@@ -7882,7 +13554,7 @@ function updateOpeningHoursUI() {
   const iconSpan = document.getElementById('openingHoursIcon');
   const preview = document.getElementById('activityHoursPreview');
   const activityDateVal = document.getElementById('activityDate').value;
-  
+
   if (currentPlaceOpeningHoursEnabled) {
     btn.style.background = 'var(--theme-success-bg, #e8f5e9)';
     btn.style.borderColor = 'var(--theme-success, #4caf50)';
@@ -8104,18 +13776,25 @@ function closeActivityModal() {
   activityAttachmentUploadId += 1;
   activityAttachmentUploadTask?.cancel();
   activityAttachmentUploadTask = null;
-  activityAttachmentReader?.abort();
-  activityAttachmentReader = null;
   fileInput.disabled = false;
   attachmentAddButton.disabled = false;
   attachmentDeleteButton.disabled = false;
   attachmentAddButton.removeAttribute('aria-busy');
   attachmentAddButton.querySelector('span').textContent = attachmentButtonDefaultText();
   setAttachmentUploadStatus('');
+  const abandonedUploads = [...newlyUploadedAttachmentPaths];
+  pendingAttachmentDeletionPaths.clear();
+  newlyUploadedAttachmentPaths.clear();
+  abandonedUploads.forEach((path) => {
+    void deleteStoredAttachment(path);
+  });
   editingActivityRef = null;
   activityModalOverlay.classList.add('hidden');
+  activityModalOverlay.classList.remove('is-keyboard-open');
+  activityKeyboardBaseline = null;
   document.body.classList.remove('activity-modal-open');
   setActivityModalBackgroundInert(false);
+  void migrateLegacyAttachments(state.activeTripId);
   const returnFocus = activityModalReturnFocus;
   activityModalReturnFocus = null;
   if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
@@ -8127,8 +13806,11 @@ function updateActivityExpenseHint(date) {
 }
 
 function deleteActivity(id) {
+  const activity = state.activities.find((item) => item.id === id);
   state.activities = state.activities.filter((a) => a.id !== id);
   state.settlementLogs = (state.settlementLogs || []).filter((log) => log.entryId !== id);
+  if (activity?.attachmentStoragePath) queueStorageAttachmentDeletion(activity.attachmentStoragePath);
+  (activity?.recoveredAttachments || []).forEach((item) => queueStorageAttachmentDeletion(item?.storagePath));
   saveState();
   render();
 }
@@ -8263,12 +13945,22 @@ function closestDayIndexToToday() {
 function selectDay(index) {
   const days = getTripDays();
   if (!days.length) return;
-  selectedDayIndex = Math.max(0, Math.min(index, days.length - 1));
+  closeItineraryPackingBoard();
+  clearMapPlacePreview();
+  const nextDayIndex = Math.max(0, Math.min(index, days.length - 1));
+  if (nextDayIndex !== selectedDayIndex || mapViewMode !== 'day') resetMapMarkerViewport();
+  selectedDayIndex = nextDayIndex;
   mapViewMode = 'day';
   connectStopsBtn.hidden = false;
   setConnectedStopsEnabled(false);
   clearSuggestedRouteDisplay();
   renderSelectedDayViews(days);
+}
+
+function closeItineraryPackingBoard() {
+  itineraryPackingBoard.hidden = true;
+  itineraryActivityList.classList.remove('is-packing-board-open');
+  tripPackingShortcut.setAttribute('aria-pressed', 'false');
 }
 
 // Palette cycled per trip day so the day strip, itinerary, and map pins share a color per day.
@@ -8280,6 +13972,15 @@ function getDayColor(index) {
 
 function renderDayStrip(days) {
   dayStrip.innerHTML = '';
+  const countdownStartDate = getTripCountdownStartDate(days);
+  tripPackingShortcut.hidden = !Number.isFinite(getTripCountdownDateOrdinal(countdownStartDate));
+  if (!days.length) {
+    itineraryPackingBoard.hidden = true;
+    itineraryActivityList.classList.remove('is-packing-board-open');
+    tripPackingShortcut.setAttribute('aria-pressed', 'false');
+  }
+  renderTripCountdown(countdownStartDate);
+  scheduleTripCountdownMidnightRefresh();
 
   days.forEach((dateStr, index) => {
     const date = new Date(dateStr + 'T00:00:00');
@@ -8313,7 +14014,213 @@ function renderDayStrip(days) {
     card.addEventListener('click', () => selectDay(index));
     dayStrip.appendChild(card);
   });
+  dayStrip.appendChild(tripPackingShortcut);
 }
+
+const TRIP_COUNTDOWN_STORAGE_PREFIX = 'mytinerary-trip-countdown:';
+const TRIP_COUNTDOWN_DAY_MS = 86400000;
+let tripCountdownMidnightTimer = null;
+
+function getTripCountdownStartDate(days) {
+  if (state.multipleCities) {
+    const cityStartDates = (state.cities || [])
+      .map((city) => city.startDate)
+      .filter((date) => Number.isFinite(getTripCountdownDateOrdinal(date)))
+      .sort();
+    return cityStartDates[0] || days[0] || '';
+  }
+  return state.tripStartDate || days[0] || '';
+}
+
+function getTripCountdownDateOrdinal(dateString) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString || '')) return NaN;
+  const timestamp = Date.parse(`${dateString}T00:00:00Z`);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== dateString) return NaN;
+  return timestamp / TRIP_COUNTDOWN_DAY_MS;
+}
+
+function getTripCountdownModel(startDate) {
+  const today = toISODate(new Date());
+  const todayOrdinal = getTripCountdownDateOrdinal(today);
+  const startOrdinal = getTripCountdownDateOrdinal(startDate);
+  if (!Number.isFinite(startOrdinal)) return null;
+
+  const defaultProgress = { advancedTo: today, lastTornDate: '', storageError: false };
+  let progress = defaultProgress;
+  if (!state.activeTripId) {
+    progress = { ...defaultProgress, storageError: true };
+    console.error('Could not load trip countdown progress: no active trip ID.');
+  } else {
+    try {
+      const savedValue = localStorage.getItem(`${TRIP_COUNTDOWN_STORAGE_PREFIX}${state.activeTripId}`);
+      if (savedValue) {
+        const saved = JSON.parse(savedValue);
+        if (!saved || typeof saved !== 'object' || Array.isArray(saved)
+          || !Number.isFinite(getTripCountdownDateOrdinal(saved.startDate))) {
+          throw new TypeError('Invalid trip countdown progress.');
+        }
+        if (saved.startDate === startDate) {
+          if (!Number.isFinite(getTripCountdownDateOrdinal(saved.advancedTo))
+            || !Number.isFinite(getTripCountdownDateOrdinal(saved.lastTornDate))) {
+            throw new TypeError('Invalid trip countdown progress dates.');
+          }
+          progress = { ...defaultProgress, advancedTo: saved.advancedTo, lastTornDate: saved.lastTornDate };
+        }
+      }
+    } catch (error) {
+      console.error('Could not load trip countdown progress.', error);
+      progress = { ...defaultProgress, storageError: true };
+    }
+  }
+
+  const daysRemaining = Math.max(0, startOrdinal - todayOrdinal);
+  const started = startOrdinal < todayOrdinal;
+  const startsToday = startOrdinal === todayOrdinal;
+  const tornToday = progress.lastTornDate === today;
+
+  return {
+    startDate,
+    today,
+    startOrdinal,
+    daysRemaining,
+    started,
+    startsToday,
+    tornToday,
+    storageError: progress.storageError,
+    canTear: !progress.storageError && !started && !tornToday && daysRemaining > 0,
+  };
+}
+
+function updateTripCountdownPage(page, label, count, dateLabel) {
+  page.querySelector('.trip-countdown-label').textContent = label;
+  page.querySelector('.trip-countdown-value').textContent = count;
+  page.querySelector('.trip-countdown-date').textContent = dateLabel;
+}
+
+function renderTripCountdown(startDate) {
+  if (!startDate) {
+    tripCountdownCard.hidden = true;
+    return null;
+  }
+
+  const model = getTripCountdownModel(startDate);
+  if (!model) {
+    tripCountdownCard.hidden = true;
+    return null;
+  }
+
+  const locale = state.language === 'zh' ? 'zh-TW' : 'en-US';
+  const tripDateLabel = new Date(`${startDate}T00:00:00`).toLocaleDateString(locale, {
+    month: state.language === 'zh' ? 'numeric' : 'short',
+    day: 'numeric',
+  });
+  const label = model.started
+    ? t('tripCountdownStartedLabel')
+    : model.startsToday
+      ? t('tripCountdownTodayLabel')
+      : t('tripCountdownLabel');
+  const count = new Intl.NumberFormat(locale).format(model.daysRemaining);
+  const pages = tripCountdownCard.querySelectorAll('.trip-countdown-page');
+  pages.forEach((page) => updateTripCountdownPage(page, label, count, tripDateLabel));
+
+  let ariaLabel;
+  if (model.storageError) {
+    ariaLabel = t('tripCountdownStorageError');
+  } else if (model.started) {
+    ariaLabel = t('tripCountdownStartedAria');
+  } else if (model.startsToday) {
+    ariaLabel = t('tripCountdownTodayAria').replace('{date}', tripDateLabel);
+  } else if (model.daysRemaining === 0) {
+    ariaLabel = t('tripCountdownZeroAria').replace('{date}', tripDateLabel);
+  } else {
+    ariaLabel = t(model.tornToday ? 'tripCountdownTornAria' : 'tripCountdownAria')
+      .replace('{date}', tripDateLabel)
+      .replace('{count}', count);
+  }
+
+  tripCountdownCard.dataset.startDate = startDate;
+  tripCountdownCard.setAttribute('aria-label', ariaLabel);
+  tripCountdownCard.setAttribute('aria-disabled', String(!model.canTear));
+  tripCountdownCard.title = ariaLabel;
+  tripCountdownCard.hidden = false;
+  tripCountdownStatus.textContent = model.storageError ? t('tripCountdownStorageError') : '';
+  return model;
+}
+
+function handleTripCountdownClick() {
+  const startDate = tripCountdownCard.dataset.startDate;
+  const model = renderTripCountdown(startDate);
+  if (!model) return;
+  if (model.storageError) {
+    tripCountdownStatus.textContent = t('tripCountdownStorageError');
+    return;
+  }
+  if (model.tornToday) {
+    tripCountdownStatus.textContent = t('tripCountdownAlreadyTorn');
+    return;
+  }
+  if (model.started || model.startsToday || model.daysRemaining === 0) {
+    tripCountdownStatus.textContent = model.started
+      ? t('tripCountdownStartedAria')
+      : model.startsToday
+        ? t('tripCountdownTodayAria').replace('{date}', tripDateLabelForStatus(startDate))
+        : t('tripCountdownZeroAria').replace('{date}', tripDateLabelForStatus(startDate));
+    return;
+  }
+  if (!model.canTear || tripCountdownCard.classList.contains('is-tearing')) return;
+
+  try {
+    localStorage.setItem(`${TRIP_COUNTDOWN_STORAGE_PREFIX}${state.activeTripId}`, JSON.stringify({
+      startDate,
+      advancedTo: model.today,
+      lastTornDate: model.today,
+    }));
+  } catch (error) {
+    console.error('Could not save trip countdown progress.', error);
+    tripCountdownStatus.textContent = t('tripCountdownStorageError');
+    return;
+  }
+
+  const locale = state.language === 'zh' ? 'zh-TW' : 'en-US';
+  const tripDateLabel = new Date(`${startDate}T00:00:00`).toLocaleDateString(locale, {
+    month: state.language === 'zh' ? 'numeric' : 'short',
+    day: 'numeric',
+  });
+  const nextCount = new Intl.NumberFormat(locale).format(model.daysRemaining);
+  const backPage = tripCountdownCard.querySelector('.trip-countdown-page--back');
+  const frontPage = tripCountdownCard.querySelector('.trip-countdown-page--front');
+  updateTripCountdownPage(backPage, t('tripCountdownLabel'), nextCount, tripDateLabel);
+  tripCountdownCard.setAttribute('aria-disabled', 'true');
+
+  const finishTear = (event) => {
+    if (event.target !== frontPage) return;
+    tripCountdownCard.removeEventListener('animationend', finishTear);
+    tripCountdownCard.classList.remove('is-tearing');
+    renderTripCountdown(startDate);
+    tripCountdownStatus.textContent = t('tripCountdownTearComplete');
+  };
+  tripCountdownCard.addEventListener('animationend', finishTear);
+  tripCountdownCard.classList.add('is-tearing');
+}
+
+function tripDateLabelForStatus(startDate) {
+  return new Date(`${startDate}T00:00:00`).toLocaleDateString(state.language === 'zh' ? 'zh-TW' : 'en-US', {
+    month: state.language === 'zh' ? 'numeric' : 'short',
+    day: 'numeric',
+  });
+}
+
+function scheduleTripCountdownMidnightRefresh() {
+  window.clearTimeout(tripCountdownMidnightTimer);
+  const now = new Date();
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  tripCountdownMidnightTimer = window.setTimeout(() => {
+    renderTripCountdown(getTripCountdownStartDate(getTripDays()));
+    scheduleTripCountdownMidnightRefresh();
+  }, nextMidnight.getTime() - now.getTime() + 100);
+}
+
+tripCountdownCard.addEventListener('click', handleTripCountdownClick);
 
 function renderSelectedDayViews(days) {
   selectedDayIndex = days.length
@@ -8572,6 +14479,204 @@ function renderTopBar() {
   greetingScript.textContent = getGreetingScript(state.tripDestination);
 }
 
+const TRIP_PROGRESS_DAY_ICONS = ['🌼', '🍋', '🍀', '🌿', '🌻', '💐', '🌸', '🌳', '🫐', '🌱', '🌷', '🌼', '🌺', '🍃', '🌻', '🌹'];
+
+function getTripDayCompletionStatuses(days, activities) {
+  const activitiesByDate = new Map();
+  for (const activity of Array.isArray(activities) ? activities : []) {
+    if (!activity?.date) continue;
+    if (!activitiesByDate.has(activity.date)) activitiesByDate.set(activity.date, []);
+    activitiesByDate.get(activity.date).push(activity);
+  }
+
+  return days.map((date) => {
+    const dayActivities = activitiesByDate.get(date) || [];
+    return {
+      date,
+      planned: dayActivities.length > 0,
+      completed: dayActivities.length > 0 && dayActivities.every((activity) => Boolean(activity.completed)),
+    };
+  });
+}
+
+function renderTripProgressCalendar(dayStatuses, destinationStamps, unlockedCountryCodes, allActivitiesComplete) {
+  tripProgressDayGrid.replaceChildren();
+  tripProgressCalendar.hidden = dayStatuses.length === 0;
+  tripProgressReward.hidden = dayStatuses.length === 0;
+  tripProgressRewardStamps.replaceChildren();
+  if (!dayStatuses.length) {
+    tripProgressDayGrid.appendChild(tripProgressReward);
+    return;
+  }
+
+  dayStatuses.forEach((day, dayIndex) => {
+    const date = new Date(`${day.date}T00:00:00`);
+    const dayCell = document.createElement('div');
+    dayCell.className = 'trip-progress-day';
+    dayCell.classList.toggle('is-planned', day.planned);
+    dayCell.classList.toggle('is-complete', day.completed);
+    dayCell.setAttribute('role', 'listitem');
+    const dateLabel = date.toLocaleDateString(state.language === 'zh' ? 'zh-TW' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+    const statusLabel = day.completed
+      ? state.language === 'zh' ? '已完成' : 'complete'
+      : day.planned
+        ? state.language === 'zh' ? '進行中' : 'in progress'
+        : state.language === 'zh' ? '尚無項目' : 'no plans';
+    dayCell.setAttribute('aria-label', `${dateLabel}: ${statusLabel}`);
+
+    const dayNumber = document.createElement('span');
+    dayNumber.className = 'trip-progress-day-date';
+    dayNumber.textContent = String(date.getDate());
+    const icon = document.createElement('span');
+    icon.className = 'trip-progress-day-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = TRIP_PROGRESS_DAY_ICONS[dayIndex % TRIP_PROGRESS_DAY_ICONS.length];
+    dayCell.append(dayNumber, icon);
+    tripProgressDayGrid.appendChild(dayCell);
+  });
+
+  destinationStamps.forEach(({ code, name, year }) => {
+    const stampButton = document.createElement('button');
+    stampButton.type = 'button';
+    stampButton.className = 'trip-progress-country-stamp-button';
+    stampButton.dataset.stampId = code;
+    stampButton.dataset.stampName = name;
+    stampButton.setAttribute('aria-label', t('tripProgressStampPreview').replace('{country}', name));
+    stampButton.title = t('tripProgressStampPreview').replace('{country}', name);
+    stampButton.addEventListener('click', () => openTravelerCountryStampPreview(stampButton));
+
+    const art = document.createElement('span');
+    art.className = 'traveler-country-stamp-art trip-progress-country-stamp';
+    art.classList.toggle('is-locked', !unlockedCountryCodes.has(code));
+    setCountryStampSprite(art, code);
+    const stampYear = document.createElement('span');
+    stampYear.className = 'traveler-country-stamp-year';
+    stampYear.textContent = year;
+    const stampName = document.createElement('span');
+    stampName.className = 'traveler-country-stamp-name';
+    stampName.textContent = name;
+    art.append(stampYear, stampName);
+    stampButton.appendChild(art);
+    tripProgressRewardStamps.appendChild(stampButton);
+  });
+
+  const countryNames = destinationStamps.map(({ name }) => name).join(state.language === 'zh' ? '、' : ', ');
+  const unlockedDestinationCount = destinationStamps.filter(({ code }) => unlockedCountryCodes.has(code)).length;
+  const messageKey = destinationStamps.length > 1
+    ? unlockedDestinationCount === destinationStamps.length
+      ? 'tripProgressStampsUnlocked'
+      : unlockedDestinationCount
+        ? 'tripProgressStampsRemaining'
+        : 'tripProgressStampsLocked'
+    : destinationStamps.length
+      ? unlockedDestinationCount ? 'tripProgressStampUnlocked' : 'tripProgressStampLocked'
+      : allActivitiesComplete ? 'tripProgressStampUnlockedUnknown' : 'tripProgressStampLockedUnknown';
+  tripProgressHint.textContent = t(messageKey).replace('{country}', countryNames);
+  const rewardUnlocked = destinationStamps.length
+    ? unlockedDestinationCount === destinationStamps.length
+    : allActivitiesComplete;
+  tripProgressReward.classList.toggle('is-unlocked', rewardUnlocked);
+  tripProgressReward.hidden = false;
+  tripProgressDayGrid.appendChild(tripProgressReward);
+}
+
+function renderTripPlanningProgress(days) {
+  const periods = state.multipleCities
+    ? (Array.isArray(state.cities) ? state.cities : [])
+    : [{ startDate: state.tripStartDate, endDate: state.tripEndDate }];
+  const hasDestination = state.multipleCities
+    ? periods.length > 0 && periods.every((period) => String(period.destination || '').trim())
+    : Boolean(String(state.tripDestination || '').trim());
+  const hasDates = periods.length > 0 && periods.every((period) => (
+    period.startDate && period.endDate && period.startDate <= period.endDate
+  ));
+  const trackedDays = hasDates ? days : [];
+  const dayStatuses = getTripDayCompletionStatuses(trackedDays, state.activities);
+  const plannedDays = dayStatuses.filter((day) => day.planned).length;
+  const activitiesComplete = areTripActivitiesComplete(state.activities);
+  const unlockedCountryCodes = new Set(collectVisitedCountries().map(({ code }) => code));
+  const totalDays = trackedDays.length;
+  const destinationPeriods = state.multipleCities
+    ? periods
+    : [{
+      destination: state.tripDestination || state.cities?.[0]?.destination || '',
+      endDate: state.tripEndDate || state.cities?.[0]?.endDate || '',
+    }];
+  const destinationStamps = [];
+  const seenDestinationCodes = new Set();
+  destinationPeriods.forEach((period) => {
+    const code = getDestinationCountryCode(period.destination);
+    if (!code || seenDestinationCodes.has(code)) return;
+    seenDestinationCodes.add(code);
+    destinationStamps.push({
+      code,
+      name: getCountryDisplayName(code),
+      year: String(period.endDate || new Date().getFullYear()).slice(0, 4),
+    });
+  });
+  const stageKey = !hasDestination
+    ? 'tripProgressChooseDestination'
+    : !hasDates || !totalDays
+      ? 'tripProgressSetDates'
+      : plannedDays === 0
+        ? 'tripProgressAddFirstStop'
+        : plannedDays < totalDays
+          ? 'tripProgressPlanRemaining'
+          : 'tripProgressComplete';
+
+  tripProgressStage.dataset.i18n = stageKey;
+  tripProgressStage.textContent = t(stageKey);
+  tripProgressDays.textContent = totalDays
+    ? t('tripProgressDayCount')
+      .replace('{planned}', String(plannedDays))
+      .replace('{total}', String(totalDays))
+      .replace('{remaining}', String(totalDays - plannedDays))
+    : t('tripProgressDatesNeeded');
+  tripProgressDot.dataset.status = plannedDays === 0
+    ? 'zero'
+    : plannedDays === totalDays ? 'complete' : 'ongoing';
+  renderTripProgressCalendar(dayStatuses, destinationStamps, unlockedCountryCodes, activitiesComplete);
+}
+
+function positionTripProgressCard() {
+  const anchorLeft = tripProgressAnchor.getBoundingClientRect().left;
+  const cardWidth = tripProgressCard.getBoundingClientRect().width;
+  const left = Math.max(12, Math.min(anchorLeft, window.innerWidth - cardWidth - 12));
+  tripProgressCard.style.left = `${left - anchorLeft}px`;
+}
+
+function setTripProgressCardOpen(isOpen, restoreFocus = false) {
+  tripProgressCard.hidden = !isOpen;
+  tripProgressToggle.setAttribute('aria-expanded', String(isOpen));
+  if (isOpen) {
+    positionTripProgressCard();
+    tripProgressCard.focus({ preventScroll: true });
+  } else if (restoreFocus) {
+    tripProgressToggle.focus({ preventScroll: true });
+  }
+}
+
+tripProgressToggle.addEventListener('click', () => {
+  setTripProgressCardOpen(tripProgressCard.hidden);
+});
+tripProgressAnchor.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || tripProgressCard.hidden) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setTripProgressCardOpen(false, true);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!tripProgressCard.hidden && !tripProgressAnchor.contains(event.target)) {
+    setTripProgressCardOpen(false);
+  }
+});
+window.addEventListener('resize', () => {
+  if (!tripProgressCard.hidden) positionTripProgressCard();
+});
+
 // --- Google Maps: dynamic script loading, geocoding cache, and colored day markers ---
 let map = null;
 let geocoder = null;
@@ -8580,6 +14685,8 @@ let directionsService = null;
 let markers = [];
 let activityInfoWindow = null;
 let activeActivityInfoMarker = null;
+let mapPlacePreviewMarker = null;
+let mapPlacePreviewInfoWindow = null;
 let mapsApiLoaded = false;
 let mapsApiLoading = false;
 let placeAutocomplete = null;
@@ -8592,12 +14699,20 @@ let modernPlaceSuggestionsTimer = null;
 let modernPlaceSuggestionsRequestId = 0;
 let modernPlaceSessionToken = null;
 let modernPlacePredictions = new Map();
+let mapPlaceSearchAutocompleteService = null;
+let mapPlaceSearchTimer = null;
+let mapPlaceSearchRequestId = 0;
+let mapPlaceSearchSessionToken = null;
+let mapPlaceSearchPredictions = [];
+let activeMapPlaceSearchIndex = -1;
 let legacyPlacePredictions = new Map();
 let activePlaceSuggestionIndex = -1;
 let placeSuggestionEventsBound = false;
 let activeMapProvider = '';
 let leafletMapResizeObserver = null;
 let googleMapsLanguage = '';
+let mapNeedsMarkerFit = true;
+let lastMapMarkerSignature = null;
 let connectedStopsEnabled = false;
 let connectedStopsPolyline = null;
 let connectedStopsRequestId = 0;
@@ -8606,9 +14721,26 @@ function isLeafletMapProvider(provider = activeMapProvider) {
   return provider === 'naver' || provider === 'osm';
 }
 
+function resetMapMarkerViewport() {
+  mapNeedsMarkerFit = true;
+  lastMapMarkerSignature = null;
+}
+
+function preserveMapViewport() {
+  mapNeedsMarkerFit = false;
+}
+
+function fitMapToActivityMarkers(bounds, options) {
+  if (!mapNeedsMarkerFit) return;
+  mapNeedsMarkerFit = false;
+  map.fitBounds(bounds, options);
+}
+
 function loadTripMapProvider() {
   const provider = getTripMapProvider();
   if (provider === activeMapProvider && (mapsApiLoaded || mapsApiLoading)) return;
+  resetMapMarkerViewport();
+  clearMapPlacePreview();
   setConnectedStopsEnabled(false);
   mapMarkerRenderToken += 1;
   mapRenderToken += 1;
@@ -8659,6 +14791,7 @@ function loadLeafletMap() {
   const destination = getCityForDate(activeDate) || state.tripDestination;
   const initialView = { center: [36.5, 127.8], zoom: 7 };
   map = L.map(tripMapEl, { zoomControl: false }).setView(initialView.center, initialView.zoom);
+  map.on('dragstart zoomstart', preserveMapViewport);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors',
@@ -8687,7 +14820,7 @@ function loadMapPlaceServices() {
     restoreActivityLocationInput();
     placeLookupStatus.textContent = 'Google Places rejected this site. Add this website URL to the API key HTTP referrer restrictions.';
   };
-  
+
   const targetLang = getGoogleMapsTargetLanguage();
   const initializePlaces = () => {
     if (!window.google?.maps?.places || !isLeafletMapProvider()) return;
@@ -8695,7 +14828,7 @@ function loadMapPlaceServices() {
     geocoder = new google.maps.Geocoder();
     directionsService = new google.maps.DirectionsService();
     setupPlaceAutocomplete();
-    if (mapViewMode === 'day') updateMapMarkers();
+    if (mapViewMode === 'day') updateMapMarkers({ force: true });
     else if (activeMapProvider === 'naver' && routeModeSelect.value === 'TRANSIT') requestSuggestedRoute();
   };
   if (window.google?.maps?.places) {
@@ -8708,7 +14841,7 @@ function loadMapPlaceServices() {
     reusableScript.addEventListener('load', initializePlaces, { once: true });
     return;
   }
-  
+
   const script = document.createElement('script');
   script.id = 'googleMapsApiScript';
   googleMapsLanguage = targetLang;
@@ -8723,39 +14856,14 @@ function loadMapPlaceServices() {
   document.head.appendChild(script);
 }
 
-const TRAVEL_MAP_PALETTES = {
-  joy: {
-    label: '#56635f', land: '#f3f0e8', poi: '#e3eedf', road: '#ffffff',
-    roadStroke: '#dedbd2', highway: '#dceeb0', transit: '#d8e4e0', water: '#b9e3e8',
-  },
-  violet: {
-    label: '#625e70', land: '#f2f0f8', poi: '#e8e5f4', road: '#ffffff',
-    roadStroke: '#ddd8eb', highway: '#ded6fa', transit: '#e1def0', water: '#cdddea',
-  },
-  cobalt: {
-    label: '#536c8d', land: '#eef4fa', poi: '#e2edf5', road: '#ffffff',
-    roadStroke: '#ceddea', highway: '#d4e6f7', transit: '#dbe8f2', water: '#bcdcf0',
-  },
-  coffee: {
-    label: '#666675', land: '#f5efe3', poi: '#e9e1ce', road: '#fffdf8',
-    roadStroke: '#dfd2bd', highway: '#ead9af', transit: '#e3ddd2', water: '#c4dce3',
-  },
-};
-
-function getTravelMapStyles(theme) {
-  const palette = TRAVEL_MAP_PALETTES[theme] || TRAVEL_MAP_PALETTES.joy;
-  return [
-    { featureType: 'administrative', elementType: 'labels.text.fill', stylers: [{ color: palette.label }] },
-    { featureType: 'landscape', elementType: 'geometry.fill', stylers: [{ color: palette.land }] },
-    { featureType: 'poi', elementType: 'geometry.fill', stylers: [{ color: palette.poi }] },
-    { featureType: 'poi', elementType: 'labels.text', stylers: [{ visibility: 'off' }] },
-    { featureType: 'road', elementType: 'geometry', stylers: [{ color: palette.road }] },
-    { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: palette.roadStroke }] },
-    { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: palette.highway }] },
-    { featureType: 'transit', elementType: 'geometry', stylers: [{ color: palette.transit }] },
-    { featureType: 'water', elementType: 'geometry.fill', stylers: [{ color: palette.water }] },
-  ];
-}
+const RERE_GOOGLE_MAP_STYLES = [
+  { featureType: 'administrative.country', elementType: 'geometry', stylers: [{ visibility: 'on' }] },
+  { featureType: 'administrative.country', elementType: 'geometry.fill', stylers: [{ visibility: 'on' }] },
+  { featureType: 'administrative.country', elementType: 'geometry.stroke', stylers: [{ visibility: 'on' }] },
+  { featureType: 'administrative.country', elementType: 'labels.text.fill', stylers: [{ color: '#ffffff' }, { visibility: 'on' }] },
+  { featureType: 'administrative.country', elementType: 'labels.text.stroke', stylers: [{ color: '#263842' }, { visibility: 'on' }] },
+  { featureType: 'administrative.country', elementType: 'labels.icon', stylers: [{ visibility: 'on' }] },
+];
 
 function getGoogleMapsTargetLanguage() {
   const activeDate = (getTripDays() && getTripDays()[selectedDayIndex]) || '';
@@ -8764,7 +14872,13 @@ function getGoogleMapsTargetLanguage() {
 }
 
 function loadGoogleMaps(apiKey) {
-  if (!apiKey) return;
+  if (!apiKey) {
+    if (window.itineraryNative?.isIOS) {
+      mapStatus.textContent = t('nativeMapsSetup');
+      mapStatus.style.display = 'block';
+    }
+    return;
+  }
   if (apiKey === 'YOUR_GOOGLE_MAPS_API_KEY' || apiKey.length < 20) {
     mapStatus.textContent = 'Set GOOGLE_MAPS_API_KEY in js/app.js to enable the map and Places features.';
     mapStatus.style.display = 'block';
@@ -8812,19 +14926,25 @@ function loadGoogleMaps(apiKey) {
         ? { lat: japanView.center[0], lng: japanView.center[1] }
         : { lat: 20, lng: 0 },
       zoom: japanView?.zoom || 2,
+      gestureHandling: window.matchMedia('(pointer: coarse)').matches ? 'greedy' : 'auto',
       disableDefaultUI: true,
       streetViewControl: false,
       fullscreenControl: false,
       mapTypeControl: false,
       keyboardShortcuts: false,
       clickableIcons: false,
-      styles: getTravelMapStyles(state.theme),
+      styles: RERE_GOOGLE_MAP_STYLES,
     });
+    map.addListener('dragstart', preserveMapViewport);
+    map.addListener('zoom_changed', preserveMapViewport);
     geocoder = new google.maps.Geocoder();
     placesService = new google.maps.places.PlacesService(map);
     directionsService = new google.maps.DirectionsService();
     activityInfoWindow = new google.maps.InfoWindow({ maxWidth: 260, headerDisabled: true });
-    map.addListener('click', () => activityInfoWindow?.close());
+    map.addListener('click', () => {
+      activityInfoWindow?.close();
+      clearMapPlacePreview();
+    });
     setupPlaceAutocomplete();
     tripMapEl.style.display = 'block';
     updateMapMarkers();
@@ -8861,6 +14981,415 @@ function restoreActivityLocationInput() {
   };
   restore();
   setTimeout(restore, 0);
+}
+
+function openMapPlaceSearch() {
+  spotASuggestions.hidden = true;
+  spotBSuggestions.hidden = true;
+  spotAChoice.setAttribute('aria-expanded', 'false');
+  spotBChoice.setAttribute('aria-expanded', 'false');
+  spotRouteFields.hidden = true;
+  mapPlaceSearchToggle.hidden = true;
+  mapPlaceSearchForm.hidden = false;
+  mapPlaceSearchToggle.setAttribute('aria-expanded', 'true');
+  mapPlaceSearchStatus.textContent = '';
+  requestAnimationFrame(() => mapPlaceSearchInput.focus());
+}
+
+function clearMapPlaceSearchSuggestions() {
+  mapPlaceSearchPredictions = [];
+  activeMapPlaceSearchIndex = -1;
+  mapPlaceSearchResults.replaceChildren();
+  mapPlaceSearchResults.hidden = true;
+  mapPlaceSearchInput.setAttribute('aria-expanded', 'false');
+  mapPlaceSearchInput.removeAttribute('aria-activedescendant');
+}
+
+function closeMapPlaceSearch() {
+  clearTimeout(mapPlaceSearchTimer);
+  mapPlaceSearchRequestId += 1;
+  clearMapPlaceSearchSuggestions();
+  mapPlaceSearchInput.value = '';
+  mapPlaceSearchStatus.textContent = '';
+  mapPlaceSearchSessionToken = null;
+  mapPlaceSearchForm.hidden = true;
+  spotRouteFields.hidden = false;
+  mapPlaceSearchToggle.hidden = false;
+  mapPlaceSearchToggle.setAttribute('aria-expanded', 'false');
+  mapPlaceSearchToggle.focus({ preventScroll: true });
+}
+
+async function fetchMapPlaceSearchPredictions(input, isKorea) {
+  let library = modernPlacesLibrary;
+  if (!library && window.google?.maps?.importLibrary) {
+    try {
+      library = await google.maps.importLibrary('places');
+      modernPlacesLibrary = library;
+    } catch (error) {
+      if (!window.google?.maps?.places?.AutocompleteService) throw error;
+      console.warn('Modern Places library failed to load; using legacy AutocompleteService', error);
+    }
+  }
+  if (library?.AutocompleteSuggestion) {
+    try {
+      const request = {
+        input,
+        language: isKorea ? 'ko' : 'en',
+        sessionToken: mapPlaceSearchSessionToken
+          || (library.AutocompleteSessionToken
+            ? (mapPlaceSearchSessionToken = new library.AutocompleteSessionToken())
+            : undefined),
+      };
+      if (isKorea) request.includedRegionCodes = ['kr'];
+      const result = await library.AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+      return {
+        type: 'modern',
+        predictions: (result.suggestions || [])
+          .map((suggestion) => suggestion.placePrediction)
+          .filter((prediction) => prediction && (prediction.mainText?.text || prediction.text?.text)),
+      };
+    } catch (error) {
+      if (!window.google?.maps?.places?.AutocompleteService) throw error;
+      console.warn('Modern map place search failed; retrying with legacy AutocompleteService', error);
+    }
+  }
+
+  if (!window.google?.maps?.places?.AutocompleteService) {
+    throw new Error('Google Places autocomplete is unavailable');
+  }
+  mapPlaceSearchAutocompleteService ||= new google.maps.places.AutocompleteService();
+  const request = {
+    input,
+    language: isKorea ? 'ko' : 'en',
+  };
+  if (isKorea) {
+    request.region = 'kr';
+    request.componentRestrictions = { country: 'kr' };
+  }
+  return new Promise((resolve, reject) => {
+    mapPlaceSearchAutocompleteService.getPlacePredictions(request, (predictions, status) => {
+      const zeroResults = google.maps.places.PlacesServiceStatus?.ZERO_RESULTS || 'ZERO_RESULTS';
+      const ok = google.maps.places.PlacesServiceStatus?.OK || 'OK';
+      if (status === zeroResults) {
+        resolve({ type: 'legacy', predictions: [] });
+      } else if (status === ok) {
+        resolve({ type: 'legacy', predictions: predictions || [] });
+      } else {
+        reject(new Error(`Google Places autocomplete status: ${status}`));
+      }
+    });
+  });
+}
+
+function renderMapPlaceSearchSuggestions(type, predictions) {
+  mapPlaceSearchPredictions = predictions.map((prediction) => ({ type, prediction }));
+  activeMapPlaceSearchIndex = -1;
+  mapPlaceSearchResults.replaceChildren();
+  mapPlaceSearchPredictions.forEach(({ prediction }, index) => {
+    const primaryText = prediction.mainText?.text
+      || prediction.text?.text
+      || prediction.structured_formatting?.main_text
+      || prediction.name
+      || prediction.description
+      || '';
+    const secondaryText = prediction.secondaryText?.text
+      || prediction.structured_formatting?.secondary_text
+      || '';
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.id = `map-place-search-result-${index}`;
+    option.className = 'map-place-search-result';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+    const primary = document.createElement('strong');
+    primary.textContent = primaryText;
+    option.appendChild(primary);
+    if (secondaryText) {
+      const secondary = document.createElement('span');
+      secondary.textContent = secondaryText;
+      option.appendChild(secondary);
+    }
+    option.addEventListener('click', () => {
+      void selectMapPlaceSearchPrediction(mapPlaceSearchPredictions[index]);
+    });
+    mapPlaceSearchResults.appendChild(option);
+  });
+  mapPlaceSearchResults.hidden = predictions.length === 0;
+  mapPlaceSearchInput.setAttribute('aria-expanded', String(predictions.length > 0));
+}
+
+async function selectMapPlaceSearchPrediction(entry) {
+  if (!entry) return;
+  const { prediction, type } = entry;
+  const suggestedName = prediction.mainText?.text
+    || prediction.text?.text
+    || prediction.structured_formatting?.main_text
+    || prediction.name
+    || prediction.description
+    || '';
+  const sessionToken = mapPlaceSearchSessionToken;
+  closeMapPlaceSearch();
+  clearMapPlacePreview();
+  openActivityModal(null, { deferOpen: true });
+  document.getElementById('activityTitle').value = suggestedName;
+  const showPreviewOrForm = () => {
+    const hasPreview = focusMapPlacePreview(
+      activityLocationInput.value || suggestedName,
+      currentPlaceCoordinates,
+      currentPlaceAddress,
+      currentPlacePreviewPhoto,
+    );
+    if (!hasPreview) showActivityModal(true);
+  };
+  if (type === 'modern') {
+    modernPlaceSessionToken = sessionToken;
+    await selectModernPlaceSuggestion(prediction, showPreviewOrForm, { includePhoto: true });
+    const activityTitleInput = document.getElementById('activityTitle');
+    if (activityTitleInput.value === suggestedName) {
+      activityTitleInput.value = activityLocationInput.value || suggestedName;
+    }
+    return;
+  }
+  activityLocationInput.value = suggestedName;
+  activityDescriptionInput.value = prediction.structured_formatting?.secondary_text || '';
+  currentPlaceAddress = activityDescriptionInput.value;
+  selectLegacyPlaceSuggestion(prediction, showPreviewOrForm, { includePhoto: true });
+}
+
+function requestMapPlaceSearchSuggestions() {
+  clearTimeout(mapPlaceSearchTimer);
+  const requestId = ++mapPlaceSearchRequestId;
+  const input = mapPlaceSearchInput.value.trim();
+  clearMapPlaceSearchSuggestions();
+  mapPlaceSearchStatus.textContent = '';
+  if (input.length < 2) return;
+  mapPlaceSearchStatus.textContent = t('mapPlaceSearchSearching');
+  mapPlaceSearchTimer = setTimeout(async () => {
+    try {
+      const activeDate = getTripDays()[selectedDayIndex];
+      const isKorea = getMapProviderForDate(activeDate) === 'naver';
+      const result = await fetchMapPlaceSearchPredictions(input, isKorea);
+      if (requestId !== mapPlaceSearchRequestId || mapPlaceSearchInput.value.trim() !== input) return;
+      renderMapPlaceSearchSuggestions(result.type, result.predictions);
+      mapPlaceSearchStatus.textContent = result.predictions.length ? '' : t('mapPlaceSearchNoResults');
+    } catch (error) {
+      if (requestId !== mapPlaceSearchRequestId) return;
+      console.error('Map place search failed', error);
+      mapPlaceSearchStatus.textContent = t('mapPlaceSearchUnavailable');
+    }
+  }, 250);
+}
+
+function handleMapPlaceSearchKeydown(event) {
+  const options = [...mapPlaceSearchResults.querySelectorAll('.map-place-search-result')];
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (!options.length) return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    activeMapPlaceSearchIndex = activeMapPlaceSearchIndex < 0
+      ? (delta > 0 ? 0 : options.length - 1)
+      : (activeMapPlaceSearchIndex + delta + options.length) % options.length;
+    options.forEach((option, index) => {
+      const isActive = index === activeMapPlaceSearchIndex;
+      option.setAttribute('aria-selected', String(isActive));
+      if (isActive) mapPlaceSearchInput.setAttribute('aria-activedescendant', option.id);
+    });
+  } else if (event.key === 'Enter' && options.length) {
+    event.preventDefault();
+    options[activeMapPlaceSearchIndex < 0 ? 0 : activeMapPlaceSearchIndex].click();
+  } else if (event.key === 'Escape') {
+    clearMapPlaceSearchSuggestions();
+    mapPlaceSearchStatus.textContent = '';
+  }
+}
+
+function clearMapPlacePreview() {
+  const infoWindow = mapPlacePreviewInfoWindow;
+  const marker = mapPlacePreviewMarker;
+  mapPlacePreviewInfoWindow = null;
+  mapPlacePreviewMarker = null;
+  document.body.classList.remove('map-place-preview-open');
+  infoWindow?.close();
+  if (typeof marker?.remove === 'function') marker.remove();
+  else marker?.setMap(null);
+}
+
+function getMapPlaceAttributionUrl(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+  } catch (error) {
+    console.warn('Google Place returned an invalid photo attribution URL', error);
+    return '';
+  }
+}
+
+function getMapPlacePhotoDetails(photo) {
+  if (!photo) return null;
+  let photoUrl = '';
+  try {
+    if (typeof photo.getURI === 'function') photoUrl = photo.getURI({ maxHeight: 320 });
+    else if (typeof photo.getUrl === 'function') photoUrl = photo.getUrl({ maxWidth: 480 });
+  } catch (error) {
+    console.warn('Google Place preview photo could not be loaded', error);
+    return null;
+  }
+  if (!photoUrl) return null;
+  try {
+    const url = new URL(photoUrl);
+    if (url.protocol !== 'https:') {
+      console.warn('Google Place returned an insecure preview photo URL');
+      return null;
+    }
+    photoUrl = url.href;
+  } catch (error) {
+    console.warn('Google Place returned an invalid preview photo URL', error);
+    return null;
+  }
+  const attributions = [];
+  (Array.isArray(photo.authorAttributions) ? photo.authorAttributions : []).forEach((attribution) => {
+    const name = String(attribution.displayName || '').trim();
+    if (!name) return;
+    attributions.push({ name, url: getMapPlaceAttributionUrl(attribution.uri) });
+  });
+  if (!attributions.length) {
+    (photo.html_attributions || []).forEach((markup) => {
+      const documentFragment = new DOMParser().parseFromString(markup, 'text/html');
+      const name = documentFragment.body.textContent.trim();
+      if (!name) return;
+      const attributionUrl = documentFragment.querySelector('a')?.href || '';
+      attributions.push({ name, url: getMapPlaceAttributionUrl(attributionUrl) });
+    });
+  }
+  return { url: photoUrl, attributions };
+}
+
+function createMapPlacePreviewPopup(name, address, photo = null) {
+  const popupContent = document.createElement('article');
+  popupContent.className = 'map-spot-details map-place-preview-popup';
+  let image;
+  let credits;
+  if (photo?.url) {
+    image = document.createElement('img');
+    image.className = 'map-spot-photo';
+    image.src = photo.url;
+    image.alt = name ? `Photo of ${name}` : 'Place photo';
+    popupContent.appendChild(image);
+  }
+  const body = document.createElement('div');
+  body.className = 'map-spot-body';
+  const header = document.createElement('div');
+  header.className = 'map-place-preview-header';
+  const title = document.createElement('strong');
+  title.textContent = name;
+  header.appendChild(title);
+  const closeButton = document.createElement('button');
+  closeButton.type = 'button';
+  closeButton.className = 'map-place-preview-close';
+  closeButton.setAttribute('aria-label', t('mapPlacePreviewClose'));
+  closeButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  closeButton.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    clearMapPlacePreview();
+  });
+  header.appendChild(closeButton);
+  body.appendChild(header);
+  if (photo?.url) {
+    if (photo.attributions?.length) {
+      credits = document.createElement('div');
+      credits.className = 'map-spot-attribution';
+      photo.attributions.forEach((attribution, index) => {
+        if (index) credits.appendChild(document.createTextNode(' · '));
+        if (attribution.url) {
+          const link = document.createElement('a');
+          link.href = attribution.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = attribution.name;
+          credits.appendChild(link);
+        } else {
+          credits.appendChild(document.createTextNode(attribution.name));
+        }
+      });
+      body.appendChild(credits);
+    }
+    image.addEventListener('error', () => {
+      console.warn('Google Place preview photo failed to load');
+      image.remove();
+      credits?.remove();
+    });
+  }
+  if (address) {
+    const addressLabel = document.createElement('small');
+    addressLabel.className = 'map-place-preview-address';
+    addressLabel.textContent = address;
+    body.appendChild(addressLabel);
+  }
+  const addItemButton = document.createElement('button');
+  addItemButton.type = 'button';
+  addItemButton.className = 'map-place-preview-add';
+  addItemButton.textContent = t('addItem');
+  addItemButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    showActivityModal(true);
+  });
+  body.appendChild(addItemButton);
+  popupContent.appendChild(body);
+  return popupContent;
+}
+
+function focusMapPlacePreview(name, coordinates, address = '', photo = null) {
+  const position = { lat: Number(coordinates?.lat), lng: Number(coordinates?.lng) };
+  if (!map || !Number.isFinite(position.lat) || !Number.isFinite(position.lng)) return false;
+  clearMapPlacePreview();
+  if (isLeafletMapProvider() && window.L) {
+    map.closePopup();
+    document.body.classList.add('map-place-preview-open');
+    const zoom = Math.min(18, Math.max(Number(map.getZoom()) || 0, 15));
+    map.setView([position.lat, position.lng], zoom, { animate: true });
+    const icon = L.divIcon({
+      className: 'map-place-preview-marker',
+      html: '<span></span>',
+      iconSize: [30, 36],
+      iconAnchor: [15, 34],
+    });
+    mapPlacePreviewMarker = L.marker([position.lat, position.lng], {
+      icon,
+      title: name,
+      alt: name,
+      zIndexOffset: 2000,
+    }).addTo(map);
+    mapPlacePreviewMarker.on('popupclose', clearMapPlacePreview);
+    const popupContent = createMapPlacePreviewPopup(name, address, photo);
+    L.DomEvent?.disableClickPropagation?.(popupContent);
+    mapPlacePreviewMarker.bindPopup(popupContent, {
+      closeButton: false,
+      closeOnClick: true,
+      className: 'map-place-preview-leaflet-popup',
+    }).openPopup();
+    return true;
+  }
+  if (!window.google?.maps?.Marker) return false;
+  activityInfoWindow?.close();
+  document.body.classList.add('map-place-preview-open');
+  map.panTo(position);
+  map.setZoom(Math.max(Number(map.getZoom()) || 0, 15));
+  mapPlacePreviewMarker = new google.maps.Marker({
+    map,
+    position,
+    title: name,
+    zIndex: (google.maps.Marker.MAX_ZINDEX || 1000) + 1,
+  });
+  mapPlacePreviewInfoWindow = new google.maps.InfoWindow({
+    content: createMapPlacePreviewPopup(name, address, photo),
+    maxWidth: 260,
+    headerDisabled: true,
+  });
+  mapPlacePreviewInfoWindow.addListener('closeclick', clearMapPlacePreview);
+  mapPlacePreviewInfoWindow.open({ map, anchor: mapPlacePreviewMarker });
+  return true;
 }
 
 async function setupModernPlaceSuggestions() {
@@ -9098,7 +15627,7 @@ function requestModernPlaceSuggestions() {
   }, 220);
 }
 
-async function selectModernPlaceSuggestion(prediction) {
+async function selectModernPlaceSuggestion(prediction, onPlaceReady = null, { includePhoto = false } = {}) {
   if (!prediction) return;
   clearTimeout(modernPlaceSuggestionsTimer);
   modernPlaceSuggestionsRequestId += 1;
@@ -9109,6 +15638,7 @@ async function selectModernPlaceSuggestion(prediction) {
   activityLocationInput.value = suggestedName;
   activityDescriptionInput.value = suggestedAddress;
   currentPlaceAddress = suggestedAddress;
+  currentPlacePreviewPhoto = null;
   currentPlaceId = prediction.placeId || '';
   currentPlaceCoordinates = null;
   currentGoogleReviewCount = 0;
@@ -9121,13 +15651,13 @@ async function selectModernPlaceSuggestion(prediction) {
   placeLookupStatus.textContent = state.language === 'zh' ? '正在載入地點資料…' : 'Loading place details…';
   try {
     const place = prediction.toPlace();
-    await place.fetchFields({
-      fields: [
-        'displayName', 'formattedAddress', 'addressComponents', 'location', 'id', 'types',
-        'rating', 'userRatingCount', 'websiteURI', 'nationalPhoneNumber',
-        'internationalPhoneNumber', 'regularOpeningHours',
-      ],
-    });
+    const fields = [
+      'displayName', 'formattedAddress', 'addressComponents', 'location', 'id', 'types',
+      'rating', 'userRatingCount', 'websiteURI', 'nationalPhoneNumber',
+      'internationalPhoneNumber', 'regularOpeningHours',
+    ];
+    if (includePhoto) fields.push('photos');
+    await place.fetchFields({ fields });
     if (requestId !== placeLookupRequestId) return;
     const location = place.location;
     const normalizedPlace = {
@@ -9156,6 +15686,7 @@ async function selectModernPlaceSuggestion(prediction) {
     activityDescriptionInput.value = currentPlaceAddress;
     currentPlaceId = normalizedPlace.place_id;
     currentPlaceCoordinates = location ? { lat: location.lat(), lng: location.lng() } : null;
+    currentPlacePreviewPhoto = includePhoto ? getMapPlacePhotoDetails(place.photos?.[0]) : null;
     currentGoogleReviewCount = Number(normalizedPlace.user_ratings_total) || 0;
     currentPlaceWebsite = normalizedPlace.website;
     activityWebsiteInput.value = currentPlaceWebsite;
@@ -9177,32 +15708,45 @@ async function selectModernPlaceSuggestion(prediction) {
       if (isKoreaPlace) currentNaverPlaceName = cleanPlaceName;
       placeLookupStatus.textContent = '';
     }
+    onPlaceReady?.();
   } catch (error) {
     if (placesService && prediction.placeId) {
       console.warn('Google Place.fetchFields failed; retrying with PlacesService', error);
-      selectLegacyPlaceSuggestion({ place_id: prediction.placeId, name: suggestedName });
+      selectLegacyPlaceSuggestion(
+        { place_id: prediction.placeId, name: suggestedName },
+        onPlaceReady,
+        { includePhoto },
+      );
       return;
     }
     console.error('Google place details request failed', error);
     placeLookupStatus.textContent = 'Could not load full place details. The selected suggestion name and address are shown; check Places API access and try again.';
+    onPlaceReady?.();
   }
 }
 
-function selectLegacyPlaceSuggestion(prediction) {
-  if (!placesService || !prediction?.place_id) return;
+function selectLegacyPlaceSuggestion(prediction, onPlaceReady = null, { includePhoto = false } = {}) {
+  if (!placesService || !prediction?.place_id) {
+    onPlaceReady?.();
+    return;
+  }
+  currentPlacePreviewPhoto = null;
   const requestId = ++placeLookupRequestId;
   placeLookupStatus.textContent = state.language === 'zh' ? '正在載入地點資料…' : 'Loading place details…';
+  const fields = [
+    'name', 'formatted_address', 'address_components', 'rating', 'user_ratings_total',
+    'place_id', 'types', 'geometry', 'formatted_phone_number',
+    'international_phone_number', 'website', 'opening_hours',
+  ];
+  if (includePhoto) fields.push('photos');
   placesService.getDetails({
     placeId: prediction.place_id,
-    fields: [
-      'name', 'formatted_address', 'address_components', 'rating', 'user_ratings_total',
-      'place_id', 'types', 'geometry', 'formatted_phone_number',
-      'international_phone_number', 'website', 'opening_hours',
-    ],
+    fields,
   }, (place, status) => {
     if (requestId !== placeLookupRequestId) return;
     if (status !== google.maps.places.PlacesServiceStatus.OK || !place) {
       placeLookupStatus.textContent = 'Could not load this place. Check Places API access and try again.';
+      onPlaceReady?.();
       return;
     }
     modernPlacePredictions.clear();
@@ -9215,6 +15759,7 @@ function selectLegacyPlaceSuggestion(prediction) {
     currentPlaceCoordinates = place.geometry?.location
       ? { lat: place.geometry.location.lat(), lng: place.geometry.location.lng() }
       : null;
+    currentPlacePreviewPhoto = includePhoto ? getMapPlacePhotoDetails(place.photos?.[0]) : null;
     currentGoogleReviewCount = Number(place.user_ratings_total) || 0;
     currentPlaceWebsite = place.website || '';
     activityWebsiteInput.value = currentPlaceWebsite;
@@ -9234,6 +15779,7 @@ function selectLegacyPlaceSuggestion(prediction) {
     } else {
       if (isKoreaPlace) currentNaverPlaceName = place.name;
     }
+    onPlaceReady?.();
   });
 }
 
@@ -9274,7 +15820,7 @@ function setupLegacyPlaceAutocomplete() {
 
     // Extract address details
     currentPlaceAddress = getKoreanGoogleAddress(place) || place.formatted_address || '';
-    
+
     // Prevent duplicate address values in the Location name field from Google Places suggestions.
     // If the suggestion title name contains street level details (like "논현로" or "78번지"), but we are looking up a real venue,
     // we should NOT override the user's custom location name with a generic fallback unless the field was originally empty or exactly identical.
@@ -9291,7 +15837,7 @@ function setupLegacyPlaceAutocomplete() {
         cleanPlaceName = '';
       }
     }
-    
+
     activityLocationInput.value = cleanPlaceName;
     currentPlaceId = place.place_id || '';
     currentPlaceCoordinates = place.geometry?.location
@@ -9329,10 +15875,10 @@ function setupLegacyPlaceAutocomplete() {
     const place = addressAutocomplete.getPlace();
     if (!place || !place.name) return;
     placeLookupRequestId += 1;
-    
+
     // Extract address details
     currentPlaceAddress = getKoreanGoogleAddress(place) || place.formatted_address || '';
-    
+
     // Keep user's custom venue/shop name in Location field if they typed one in first!
     let cleanPlaceName = place.name.trim();
     const isNameAddress = /^[가-힣0-9-\s]+(?:구|동|로|길|도|시)(?:\s+[0-9]+)?/.test(cleanPlaceName);
@@ -9345,10 +15891,10 @@ function setupLegacyPlaceAutocomplete() {
         cleanPlaceName = '';
       }
     }
-    
+
     activityLocationInput.value = cleanPlaceName;
     activityDescriptionInput.value = currentPlaceAddress;
-    
+
     currentPlaceId = place.place_id || '';
     currentPlaceCoordinates = place.geometry?.location
       ? { lat: place.geometry.location.lat(), lng: place.geometry.location.lng() }
@@ -9511,7 +16057,7 @@ let placeLookupRequestId = 0;
 let koreaPlaceLocalizationId = 0;
 
 activityLocationInput.addEventListener('input', () => {
-  // If the address field is currently populated/selected from a Google Suggestion, 
+  // If the address field is currently populated/selected from a Google Suggestion,
   // do not wipe it out when the user is typing/customizing the Location name!
   if (activityDescriptionInput.value.trim().length > 0) {
     placeLookupRequestId += 1;
@@ -9547,6 +16093,7 @@ document.getElementById('activityDate').addEventListener('change', (event) => {
 
 
 function clearMarkers() {
+  clearMapPlacePreview();
   if (isLeafletMapProvider()) {
     markers.forEach((marker) => marker.remove());
     markers = [];
@@ -9597,6 +16144,7 @@ function createMapSpotDetails(activity, place = null) {
 
 function openMapSpotDetails(marker, activity) {
   if (!activityInfoWindow) return;
+  clearMapPlacePreview();
   activeActivityInfoMarker = marker;
   activityInfoWindow.setContent(createMapSpotDetails(activity));
   activityInfoWindow.open({ map, anchor: marker });
@@ -9629,7 +16177,7 @@ function placeMarker(position, color, activity, dayIndex, stopNumber) {
       popupAnchor: [0, -30],
     });
     const marker = L.marker([position.lat, position.lng], { icon }).addTo(map);
-    marker.bindPopup(createMapSpotDetails(activity), { closeButton: false });
+    marker.bindPopup(createMapSpotDetails(activity), { closeButton: false, closeOnClick: true });
     marker.bindTooltip(`Day ${dayIndex + 1} · Stop ${stopNumber} · ${activity.title}`);
     markers.push(marker);
     return marker;
@@ -9907,7 +16455,37 @@ async function renderConnectedStops() {
     : `Connected ${stops.length} stops in itinerary order.`;
 }
 
-function updateMapMarkers() {
+function updateMapMarkers({ force = false } = {}) {
+  if (!map || !mapsApiLoaded) return;
+  const days = getTripDays();
+  const selectedDate = days[selectedDayIndex];
+  const markerData = state.activities
+    .filter((activity) => selectedDate && activity.location && isActivityOnDate(activity, selectedDate))
+    .sort((first, second) => (
+      (first.time || (first.category === 'hotel' ? '08:00' : ''))
+        .localeCompare(second.time || (second.category === 'hotel' ? '08:00' : ''))
+    ))
+    .map((activity) => [
+      activity.id,
+      activity.title,
+      activity.location,
+      activity.address,
+      activity.description,
+      activity.date,
+      activity.time,
+      activity.latitude,
+      activity.longitude,
+    ]);
+  const signature = JSON.stringify([
+    activeMapProvider,
+    mapViewMode,
+    selectedDayIndex,
+    selectedDate,
+    state.theme,
+    markerData,
+  ]);
+  if (!force && signature === lastMapMarkerSignature) return;
+  lastMapMarkerSignature = signature;
   if (activeMapProvider === 'naver') {
     updateKoreaMapMarkers();
     return;
@@ -9920,8 +16498,6 @@ function updateMapMarkers() {
   clearMarkers();
   const renderToken = ++mapMarkerRenderToken;
 
-  const days = getTripDays();
-  const selectedDate = days[selectedDayIndex];
   const locatable = state.activities
     .filter((activity) => selectedDate && activity.location && isActivityOnDate(activity, selectedDate))
     .sort((first, second) => (
@@ -9940,7 +16516,12 @@ function updateMapMarkers() {
   mapStatus.style.display = 'none';
 
   const bounds = new google.maps.LatLngBounds();
-  let failedCount = 0;
+  let pendingMarkers = locatable.length;
+  const finishMarker = () => {
+    pendingMarkers -= 1;
+    if (pendingMarkers || renderToken !== mapMarkerRenderToken || activeMapProvider !== 'google') return;
+    if (mapViewMode === 'day' && !bounds.isEmpty()) fitMapToActivityMarkers(bounds);
+  };
 
   locatable.forEach((activity, index) => {
     const dayIndex = selectedDayIndex;
@@ -9961,7 +16542,7 @@ function updateMapMarkers() {
       const coordinates = savedCoordinates || cached;
       placeMarker(coordinates, color, activity, dayIndex, index + 1);
       bounds.extend(coordinates);
-      if (mapViewMode === 'day') map.fitBounds(bounds);
+      finishMarker();
       return;
     }
 
@@ -9974,12 +16555,11 @@ function updateMapMarkers() {
         saveState();
         placeMarker(coords, color, activity, dayIndex, index + 1);
         bounds.extend(coords);
-        if (mapViewMode === 'day') map.fitBounds(bounds);
       } else {
-        failedCount += 1;
         mapStatus.textContent = `Could not locate "${query}" (${status}). Make sure the Geocoding API is enabled for your Maps key.`;
         mapStatus.style.display = 'block';
       }
+      finishMarker();
     });
   });
 }
@@ -10004,14 +16584,21 @@ function updateOpenStreetMapMarkers() {
   }
 
   const bounds = L.latLngBounds([]);
+  let pendingMarkers = locatable.length;
   let unresolvedCount = 0;
+  const finishMarker = () => {
+    pendingMarkers -= 1;
+    if (pendingMarkers || renderToken !== mapRenderToken || activeMapProvider !== 'osm') return;
+    if (mapViewMode === 'day' && bounds.isValid()) {
+      fitMapToActivityMarkers(bounds, { padding: [48, 48], maxZoom: 14 });
+    }
+  };
   const addLocation = (activity, coordinates) => {
     if (renderToken !== mapRenderToken || activeMapProvider !== 'osm') return;
     const dayIndex = days.indexOf(activity.date);
     const stopNumber = locatable.indexOf(activity) + 1;
     placeMarker(coordinates, getDayColor(dayIndex), activity, dayIndex, stopNumber);
     bounds.extend(coordinates);
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [48, 48], maxZoom: 14 });
   };
 
   locatable.forEach((activity) => {
@@ -10025,10 +16612,12 @@ function updateOpenStreetMapMarkers() {
       : state.geocodeCache[query];
     if (coordinates) {
       addLocation(activity, coordinates);
+      finishMarker();
       return;
     }
     if (!geocoder) {
       unresolvedCount += 1;
+      finishMarker();
       return;
     }
     geocoder.geocode({ address: query }, (results, status) => {
@@ -10048,6 +16637,7 @@ function updateOpenStreetMapMarkers() {
           : 'Some locations could not be placed. Choose an address from the place suggestions.';
         mapStatus.style.display = 'block';
       }
+      finishMarker();
     });
   });
   if (bounds.isValid()) mapStatus.style.display = 'none';
@@ -10111,8 +16701,6 @@ async function updateKoreaMapMarkers() {
     cachedMarkers.set(activity, marker);
     bounds.extend([coordinates.lat, coordinates.lng]);
   });
-  if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40] });
-
   for (const [stopIndex, activity] of locatable.entries()) {
     if (mapViewMode !== 'day' || renderToken !== mapRenderToken) return;
     const dayIndex = days.indexOf(activity.date);
@@ -10187,7 +16775,7 @@ async function updateKoreaMapMarkers() {
       bounds.extend([cached.lat, cached.lng]);
     }
   }
-  if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40] });
+  if (bounds.isValid()) fitMapToActivityMarkers(bounds, { padding: [40, 40] });
   else {
     mapStatus.textContent = state.language === 'zh' ? '無法從地點名稱定位。請加入城市或更完整的地點名稱。' : 'Could not locate these place names. Add the city or a more complete place name.';
     mapStatus.style.display = 'block';
@@ -12899,7 +19487,8 @@ async function requestKoreaSuggestedRoute(from, to) {
     }
     mapViewMode = 'day';
     connectStopsBtn.hidden = false;
-    updateKoreaMapMarkers();
+    resetMapMarkerViewport();
+    updateMapMarkers();
     finishTransitTripLoading();
     return;
   }
@@ -13701,6 +20290,11 @@ function requestCoordinateRoute(positions, from, to, mode, routeToken) {
 
 spotASelect.addEventListener('change', requestSuggestedRoute);
 spotBSelect.addEventListener('change', requestSuggestedRoute);
+mapPlaceSearchToggle.addEventListener('click', openMapPlaceSearch);
+mapPlaceSearchClose.addEventListener('click', closeMapPlaceSearch);
+mapPlaceSearchInput.addEventListener('input', requestMapPlaceSearchSuggestions);
+mapPlaceSearchInput.addEventListener('keydown', handleMapPlaceSearchKeydown);
+mapPlaceSearchForm.addEventListener('submit', (event) => event.preventDefault());
 transitTripSimulationLabel.addEventListener('click', beginTransitTripSimulation);
 initSpotPlaceSuggestionMenus();
 
@@ -13991,10 +20585,10 @@ routeModeButtons.forEach((button) => {
 if (routeSheetHandle) {
   const sheet = document.querySelector('.route-summary-sheet');
   const routePanel = sheet.parentElement;
-  const mobileQuery = window.matchMedia('(max-width: 640px)');
+  const mobileQuery = window.matchMedia('(max-width: 959px)');
   let routeSheetPointer = null;
   let suppressRouteSheetClickUntil = 0;
-  const collapsedSheetHeight = 148;
+  const collapsedSheetHeight = 84;
   const mapStage = routePanel.querySelector('.map-stage');
   const getPeekSheetHeight = () => Math.max(collapsedSheetHeight, Math.min(window.innerHeight * 0.46, 340));
   const getExpandedSheetHeight = () => Math.max(
@@ -14027,6 +20621,17 @@ if (routeSheetHandle) {
       : 'Drag to adjust map coverage or tap to show full route details';
   };
 
+  routeModeButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      if (mobileQuery.matches) setRouteSheetState('expanded');
+    });
+  });
+  [spotASelect, spotBSelect].forEach((select) => {
+    select.addEventListener('change', () => {
+      if (mobileQuery.matches) setRouteSheetState('expanded');
+    });
+  });
+
   const syncRouteSheetForViewport = () => {
     if (!mobileQuery.matches) {
       sheet.classList.remove('is-route-sheet-peek', 'is-route-sheet-expanded', 'is-route-sheet-dragging');
@@ -14041,10 +20646,6 @@ if (routeSheetHandle) {
       ? 'expanded'
       : sheet.classList.contains('is-route-sheet-peek') ? 'peek' : 'collapsed');
   };
-
-  window.addEventListener('route-summary-ready', () => {
-    if (mobileQuery.matches) setRouteSheetState('peek');
-  });
 
   routeSheetHandle.addEventListener('click', (event) => {
     if (performance.now() < suppressRouteSheetClickUntil) {
@@ -14112,15 +20713,12 @@ if (routeSheetHandle) {
       { state: 'peek', height: getPeekSheetHeight() },
       { state: 'expanded', height: getExpandedSheetHeight() },
     ];
-    const currentHeight = sheet.getBoundingClientRect().height;
+    const currentHeight = sheet.getBoundingClientRect().height - drag.velocity * 180;
     let snapIndex = snapPoints.reduce((closestIndex, point, index) => (
       Math.abs(point.height - currentHeight) < Math.abs(snapPoints[closestIndex].height - currentHeight)
         ? index
         : closestIndex
     ), 0);
-    const startIndex = snapPoints.findIndex((point) => point.state === drag.startState);
-    if (drag.velocity < -0.45) snapIndex = Math.min(snapPoints.length - 1, startIndex + 1);
-    else if (drag.velocity > 0.45) snapIndex = Math.max(0, startIndex - 1);
     setRouteSheetState(snapPoints[snapIndex].state);
   };
 
@@ -14180,6 +20778,7 @@ function render() {
   connectStopsBtn.setAttribute('aria-label', connectStopsLabel);
   connectStopsBtn.title = connectStopsLabel;
   renderTopBar();
+  renderTripPlanningProgress(days);
   renderUserProfile();
   selectedDayIndex = days.length
     ? Math.max(0, Math.min(selectedDayIndex, days.length - 1))
@@ -14211,7 +20810,16 @@ function renderShoppingHaul() {
   allShoppingActivities.forEach((activity) => {
     shoppingHaulActivity.add(new Option(`${activity.location || activity.title} · ${activity.date || 'No date'}`, activity.id));
   });
-  openShoppingHaulFormBtn.disabled = !allShoppingActivities.length;
+  const tutorialPreview = cartTutorialActive
+    && cartTutorialCurrentStep.startsWith('cart-')
+    && !allShoppingActivities.length;
+  if (tutorialPreview) {
+    shoppingHaulActivity.add(new Option(
+      state.language === 'zh' ? '教學預覽（不會儲存）' : 'Tutorial preview (not saved)',
+      '__cart_tutorial_preview__',
+    ));
+  }
+  openShoppingHaulFormBtn.disabled = !allShoppingActivities.length && !tutorialPreview;
   const shoppingActivities = state.activities
     .filter((activity) => activity.category === 'shopping' && Array.isArray(activity.shoppingItems) && activity.shoppingItems.length)
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
@@ -14344,12 +20952,16 @@ function getPackingGuidanceType(tip) {
   if (/outlet|plug|voltage|adapter|adaptor|electrical|插座|插頭|電壓|轉接頭|變壓器/.test(text)) return 'electric';
   if (/currency|payment|cash|exchange|credit card|貨幣|付款|現金|換匯|信用卡/.test(text)) return 'currency';
   if (/transport|transit|travel card|subway|metro|bus|rail|交通|大眾運輸|地鐵|公車|交通卡|乘車/.test(text)) return 'transit';
+  if (/weather|climate|temperature|forecast|rain|snow|season|天氣|氣候|溫度|預報|降雨|雨季|下雪/.test(text)) return 'weather';
   return 'general';
 }
 
 function getDestinationTransitCard(destination) {
   const text = String(destination || '').normalize('NFKD').toLocaleLowerCase();
   const cards = [
+    { match: /\bosaka\b|\bkyoto\b|\bkobe\b|\bnara\b|大阪|京都|神戶|奈良/, name: 'ICOCA', en: 'ICOCA is a common option in the Kansai region; check current route and payment coverage.', zh: 'ICOCA 是關西地區常見的交通卡；請確認目前路線及付款適用範圍。' },
+    { match: /\bsapporo\b|\bhokkaido\b|札幌|北海道/, name: 'Kitaca', en: 'Kitaca is used on many Hokkaido transit services; check coverage for your route.', zh: 'Kitaca 可用於北海道許多交通服務；請確認你的路線是否支援。' },
+    { match: /\bfukuoka\b|福岡/, name: 'SUGOCA', en: 'SUGOCA is used on many Fukuoka-area transit services; check route acceptance.', zh: 'SUGOCA 可用於福岡地區許多交通服務；請確認路線是否適用。' },
     { match: /\bjapan\b|日本|tokyo|osaka|kyoto|sapporo|fukuoka/, name: 'Suica', en: 'Suica and compatible IC cards work on many local routes; check acceptance for your journey.', zh: 'Suica 與相容 IC 卡可用於許多市區路線；搭乘前請確認路線是否適用。' },
     { match: /\bsouth korea\b|\bkorea\b|韓國|首爾|釜山|濟州|seoul|busan|jeju/, name: 'T-money', en: 'T-money is a convenient option for many city buses and subways; check local coverage.', zh: 'T-money 適用於許多市區公車與地鐵；請確認當地適用範圍。' },
     { match: /\bhong kong\b|香港/, name: 'Octopus', en: 'Octopus is used on many Hong Kong transit services; check current route and payment coverage.', zh: '八達通可用於香港許多交通服務；請確認路線及付款適用範圍。' },
@@ -14363,19 +20975,43 @@ function getDestinationTransitCard(destination) {
   return cards.find((card) => card.match.test(text)) || null;
 }
 
-const universalAdapterIcon = `<svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-label="A universal plug adapter" viewBox="-23.5 -0.0 275.0 275.0"><g transform="translate(0.000000,275.000000) scale(0.100000,-0.100000)"><path d="M1030 2556 c-30 -7 -120 -36 -200 -65 -80 -29 -221 -80 -315 -112
--181 -64 -228 -88 -269 -142 -56 -74 -57 -78 -55 -617 0 -272 4 -614 7 -760
-l7 -265 33 -67 c34 -70 92 -130 149 -154 27 -12 377 -102 678 -174 103 -25
-190 -23 245 5 36 18 582 387 677 456 37 28 59 55 80 96 l28 58 0 730 0 730
--24 45 c-47 91 -111 139 -211 158 -91 18 -711 93 -755 91 -11 0 -45 -6 -75 -13z m540 -75 c179 -22 322 -45 345 -55 82 -35 127 -100 145 -211 14 -87 13 -1264 -1 -1355 -20 -128 5 -106 -549 -482 -163 -110 -155 -106 -133 -67 17 32 18 78 18 849 l0 815 -28 57 c-35 71 -111 141 -175 162 -26 8 -189 35 -362 61 -173 25 -333 48 -355 51 -37 6 -28 10 155 76 457 162 412 150 530 144 58 -3 242 -23 410 -45z m-789 -241 c189 -28 367 -57 395 -65 68 -20 144 -87 175 -157 l24 -53 3 -783 c2 -510 -1 -796 -8 -821 -24 -91 -90 -143 -180 -143 -28 0 -203 38 -406 88 -400 99 -435 113 -491 197 -18 27 -38 65 -44 85 -12 40 -33 1448 -22 1512 17 105 97 187 184 189 15 1 181 -22 370 -49z M940 2421 c-76 -29 -89 -42 -50 -51 12 -3 20 -9 19 -15 -1 -5 15 -13 36 -16 30 -5 58 2 136 34 129 52 129 61 3 71 -60 5 -79 2 -144 -23z m160 -1 l25 -8 -25 -1 c-14 0 -32 4 -40 9 -13 9 -13 10 0 9 8 -1 26 -5 40 -9z m-115 -20 c-46 -21 -55 -23 -55 -11 0 4 15 13 33 19 52 16 65 12 22 -8z M1308 2417 c-92 -38 -99 -44 -63 -53 30 -7 83 6 164 43 48 21 53 26 36 33 -33 14 -56 10 -137 -23z m77 3 c-3 -5 -12 -10 -18 -10 -7 0 -6 4 3 10 19 12 23 12 15 0z M1295 2346 c-43 -19 -81 -38 -83 -44 -4 -14 79 -26 120 -17 18 3 51 7 73 9 39 2 135 43 135 57 0 10 -40 18 -107 24 -49 4 -70 -1 -138 -29z m95 6 c0 -8 -90 -42 -111 -41 -10 0 80 40 109 48 1 1 2 -2 2 -7z m70 -2 c22 -7 21 -8 -12 -9 -21 -1 -38 4 -38 9 0 11 14 11 50 0z M1865 2311 c-39 -20 -142 -75 -230 -121 -88 -46 -172 -91 -187 -99 -26 -15 -37 -31 -20 -31 9 0 494 259 506 271 24 23 -6 15 -69 -20z M1803 1994 c-10 -16 -19 -53 -21 -90 -3 -50 -8 -65 -22 -69 -10 -3 -21 -12 -24 -20 -9 -23 -73 -19 -88 5 -19 30 -52 25 -82 -14 -24 -31 -26 -43 -26 -125 0 -49 5 -93 10 -96 6 -4 10 -174 10 -478 0 -260 4 -478 9 -485 5 -8 17 -12 27 -10 42 8 44 31 44 510 l0 457 38 -6 c20 -3 47 -13 60 -21 l22 -14 0 -399 c0 -388 1 -399 19 -399 11 0 27 10 35 22 14 19 16 75 16 403 0 362 1 381 20 410 12 18 20 47 20 73 0 31 4 42 15 42 13 0 15 -53 15 -414 0 -344 2 -416 14 -425 11 -10 17 -7 30 11 14 20 16 72 16 415 l0 392 21 3 c12 2 30 14 41 28 35 47 36 201 2 235 -22 21 -77 19 -107 -5 -35 -28 -47 -25 -47 9 0 42 -17 81 -35 81 -8 0 -22 -12 -32 -26z m47 -40 c0 -19 -4 -34 -9 -34 -10 0 -21 60 -14 73 10 16 23 -6 23 -39z m100 -53 c-5 -11 -10 -62 -10 -113 0 -64 -3 -88 -10 -78 -13 20 -13 151 0 184 5 14 14 26 20 26 7 0 8 -6 0 -19z m73 -14 c22 -66 -17 -214 -51 -193 -17 10 -16 198 0 214 19 19 40 10 51 -21z m-143 -7 c13 -9 13 -10 0 -9 -8 0 -24 4 -35 9 l-20 9 20 0 c11 0 27 -4 35 -9z m10 -65 c0 -43 -12 -45 -27 -6 -11 31 -8 41 14 41 8 0 13 -12 13 -35z m-120 -31 c-6 -14 -10 -66 -10 -115 0 -58 -4 -88 -10 -84 -13 8 -13 181 0 206 16 29 31 24 20 -7z m74 10 c3 -9 6 -54 6 -100 0 -72 -3 -87 -21 -105 -35 -35 -44 -20 -47 86 -2 80 0 101 14 116 21 23 40 24 48 3z m-229 -94 c0 -57 -4 -80 -12 -80 -9 0 -13 23 -13 80 0 57 4 80 13 80 8 0 12 -23 12 -80z m88 63 c-7 -2 -19 -2 -25 0 -7 3 -2 5 12 5 14 0 19 0 13 -5z m7 -68 c0 -28 -4 -35 -19 -35 -10 0 -21 6 -24 14 -10 24 4 56 24 56 15 0 19 -7 19 -35z m230 -419 c0 -253 -4 -397 -10 -401 -7 -4 -10 130 -10 394 0 261 3 401 10 401 6 0 10 -138 10 -394z m-230 334 c0 -5 -9 -10 -20 -10 -11 0 -20 5 -20 10 0 6 9 10 20 10 11 0 20 -4 20 -10z m-90 -486 c0 -442 -4 -505 -31 -489 -6 4 -5 13 1 25 6 12 10 187 10 469 0 294 3 451 10 451 7 0 10 -159 10 -456z m167 319 c-2 -21 -4 -6 -4 32 0 39 2 55 4 38 2 -18 2 -50 0 -70z m0 -505 c-1 -62 -3 -14 -3 107 0 121 2 172 3 113 2 -59 2 -158 0 -220z m9 -166 c-20 -20 -22 -1 -4 31 11 20 12 21 16 3 2 -10 -3 -26 -12 -34z M355 2236 c-39 -17 -70 -52 -90 -98 -13 -32 -15 -110 -14 -565 0 -290 4 -629 8 -753 6 -204 9 -229 29 -266 25 -48 72 -98 112 -119 42 -22 724 -185 772 -185 64 0 120 38 147 99 21 49 21 55 21 809 0 872 4 829 -85 917 -31 32 -65 55 -90 62 -69 21 -683 113 -743 113 -21 -1 -50 -7 -67 -14z m196 -22 c445 -66 565 -85 602 -95 27 -7 58 -27 88 -58 82 -81 79 -49 79 -901 0 -532 -3 -757 -11 -781 -22 -64 -80 -109 -141 -109 -61 0 -728 168 -773 194 -47 28 -88 84 -104 142 -17 60 -28 1457 -12 1506 23 71 79 117 142 118 14 0 72 -7 130 -16z M710 1962 c0 -44 -6 -71 -20 -94 -33 -55 -20 -126 31 -162 l22 -15 -22 -27 c-24 -31 -26 -68 -6 -104 8 -14 14 -46 15 -71 0 -50 21 -79 56 -79 32 0 44 20 44 71 0 26 4 50 9 53 25 16 20 85 -10 127 -9 12 -5 21 20 46 37 38 42 92 11 138 -14 22 -20 47 -20 92 0 34 -4 64 -9 67 -4 3 -34 8 -65 12 l-56 7 0 -61z m42 -38 l-10 -49 -1 60 c-1 41 2 56 9 49 8 -8 8 -27 2 -60z m-30 -101 c-3 -43 28 -103 53 -103 8 0 15 -4 15 -8 0 -23 -16 -17 -51 18 -30 30 -39 46 -39 72 0 26 14 58 25 58 0 0 -1 -17 -3 -37z m50 -159 c-36 -25 -25 -92 18 -107 10 -4 8 -6 -7 -6 -25 -1 -53 33 -53 66 0 25 32 63 52 63 7 0 2 -7 -10 -16z M564 1439 c-9 -14 22 -39 49 -39 13 0 18 6 15 23 -3 25 -51 37 -64 16z M390 1318 l0 -67 76 -13 c69 -11 79 -16 98 -44 24 -37 64 -50 86 -28 12 12 12 19 0 47 -7 17 -15 60 -18 95 -5 78 -10 81 -145 79 l-97 -1 0 -68z m37 -20 c-2 -13 -4 -3 -4 22 0 25 2 35 4 23 2 -13 2 -33 0 -45z m188 -107 c-6 -5 -44 41 -44 54 0 6 11 -3 24 -20 13 -16 22 -31 20 -34z M934 1375 c-8 -20 2 -32 32 -38 30 -5 43 15 24 38 -16 19 -49 19 -56 0z M737 1362 c-23 -26 -21 -84 4 -116 43 -55 108 -14 96 60 -11 67 -64 96 -100 56z M940 1268 c0 -36 -7 -64 -21 -87 -27 -45 -19 -76 23 -85 24 -5 36 -2 51 15 21 22 23 22 155 3 l42 -7 0 71 0 71 -45 6 c-24 4 -50 13 -56 21 -11 13 -44 24 -116 39 l-33 7 0 -54z m40 -58 c0 -5 -9 -24 -20 -42 -13 -21 -20 -27 -20 -16 0 9 5 20 10 23 6 3 10 15 10 26 0 10 5 19 10 19 6 0 10 -4 10 -10z M556 838 l-55 -93 37 -37 c20 -22 40 -34 45 -29 19 19 103 178 100 188 -3 7 -19 23 -38 37 l-34 26 -55 -92z m74 46 c0 -3 -16 -35 -36 -70 -30 -53 -34 -67 -24 -80 20 -23 2 -30 -20 -8 -19 19 -19 20 23 91 37 63 57 87 57 67z M910 843 c-19 -8 -36 -16 -38 -18 -7 -7 107 -235 118 -235 18 0 70 30 70 40 0 11 -108 231 -113 229 -1 0 -18 -7 -37 -16z m59 -118 c39 -85 48 -126 21 -99 -15 16 -89 182 -82 188 12 12 18 3 61 -89z"></path></g></svg>`;
+const universalAdapterIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect x="13" y="21" width="38" height="34" rx="7"/><path d="M24 21V10m16 11V10M24 34h.01M40 34h.01M25 45h14"/></svg>';
 
-function createPackingGuidanceArtwork(type) {
+function getPackingWeatherArtworkType(tip) {
+  const text = `${tip?.title || ''} ${tip?.details || ''}`.normalize('NFKD').toLocaleLowerCase();
+  const temperatures = [...text.matchAll(/(-?\d+(?:\.\d+)?)\s*°?\s*([cf])\b/gi)]
+    .map((match) => Number(match[1]) * (match[2].toLocaleLowerCase() === 'f' ? 5 / 9 : 1));
+  if (temperatures.length && Math.min(...temperatures) <= 10) return 'cold';
+  if (/snow|freezing|cold|chill|winter|下雪|寒冷|低溫|保暖|冬季/.test(text)) return 'cold';
+  if ((temperatures.length && Math.max(...temperatures) >= 28)
+    || /heat|hot|sunny|summer|heatwave|炎熱|高溫|夏季|酷熱|防曬/.test(text)) return 'hot';
+  const destination = String(state.packingGuidanceDestination || state.tripDestination || '').toLocaleLowerCase();
+  const southernHemisphere = /australia|new zealand|south africa|argentina|chile|brazil|uruguay|paraguay|bolivia|peru|namibia|botswana|zimbabwe|mozambique|madagascar|fiji|samoa|tonga|澳洲|澳大利亞|紐西蘭|南非|阿根廷|智利|巴西|烏拉圭|巴拉圭|玻利維亞|秘魯/.test(destination);
+  const autumnMonths = southernHemisphere
+    ? /\bmar(?:ch)?\b|\bapr(?:il)?\b|\bmay\b|(?:3|4|5)\s*月/
+    : /\bsep(?:tember)?\b|\boct(?:ober)?\b|\bnov(?:ember)?\b|(?:9|10|11)\s*月/;
+  if (/autumn|autumnal|fall foliage|fall leaves|fall colors?|秋季|秋天|秋|紅葉|楓葉/.test(text)
+    || autumnMonths.test(text)) return 'autumn';
+  if (/rain|rainfall|precipitation|showers?|umbrella|monsoon|typhoon|降雨|降雨量|雨季|下雨|颱風|台風/.test(text)) return 'rain';
+  if (/warm clothing|coat|jacket/.test(text)) return 'cold';
+  return 'general';
+}
+
+function createPackingGuidanceArtwork(type, tip) {
   const art = document.createElement('div');
-  art.className = `packing-guidance-art packing-guidance-art-${type}`;
+  const weatherType = type === 'weather' ? getPackingWeatherArtworkType(tip) : '';
+  art.className = `packing-guidance-art packing-guidance-art-${type}${weatherType ? ` packing-guidance-art-weather-${weatherType}` : ''}`;
   art.setAttribute('aria-hidden', 'true');
   const icons = {
     visa: '<svg viewBox="0 0 64 64"><rect x="12" y="7" width="40" height="50" rx="5"/><path d="M20 18h24M20 24h13M20 40l7-7 6 5 11-11M20 48h24"/></svg>',
     electric: universalAdapterIcon,
+    weather: {
+      rain: '<svg viewBox="0 0 64 64"><path d="M18 37h28a9 9 0 0 0 0-18 14 14 0 0 0-27-2 10 10 0 0 0-1 20Z"/><path d="m23 44-3 7m15-7-3 7m15-7-3 7"/></svg>',
+      cold: '<svg viewBox="0 0 64 64"><path d="M18 35h28a9 9 0 0 0 0-18 14 14 0 0 0-27-2 10 10 0 0 0-1 20Z"/><path d="M32 39v17m-7-13 14 9m0-9-14 9m7-16-2 3m2-3 2 3"/></svg>',
+      hot: '<svg viewBox="0 0 64 64"><circle cx="32" cy="31" r="11"/><path d="M32 7v7m0 34v7M8 31h7m34 0h7M15 14l5 5m24 24 5 5m0-34-5 5m-24 24-5 5"/></svg>',
+      autumn: '<svg viewBox="0 0 64 64"><path d="M48 10C29 10 14 19 14 35c0 9 6 15 15 15 16 0 24-16 19-40Z"/><path d="M12 55c9-13 19-23 32-34M25 39l-1-10m9 4 9-1"/></svg>',
+      general: '<svg viewBox="0 0 64 64"><circle cx="42" cy="19" r="8"/><path d="M16 45h28a9 9 0 0 0 0-18 14 14 0 0 0-27-2 10 10 0 0 0-1 20Z"/></svg>',
+    }[weatherType],
     currency: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="23"/><path d="M40 22c-2-3-5-4-9-4-5 0-8 3-8 7 0 11 18 5 18 15 0 4-4 7-9 7-4 0-8-2-10-5M32 13v38"/></svg>',
     transit: '<svg viewBox="0 0 64 64"><path d="M20 10h24v44l-4-3-4 3-4-3-4 3-4-3-4 3V10Z"/><path d="M26 20h12M26 27h12M26 34h8"/></svg>',
     general: '<svg viewBox="0 0 64 64"><path d="M18 10h28v44H18zM24 20h16M24 28h16M24 36h10"/></svg>',
@@ -14403,29 +21039,961 @@ function getPackingGuidanceSummary(tip, type, transitCard) {
   return `${shortened.slice(0, lastSpace > limit * 0.65 ? lastSpace : shortened.length).trimEnd()}…`;
 }
 
+// shortcut: search matches the local icon catalog; add entries as matching assets become available.
+const itineraryPackingCatalog = [
+  {
+    id: 'passport',
+    name: 'Passport',
+    nameZh: '護照',
+    aliases: ['passport booklet', 'travel document', 'proof of identity', 'identification document', 'passport and ID', '護照', '旅遊證件', '旅行證件', '身份證明', '身分證明'],
+    description: 'Travel document',
+    descriptionZh: '旅行證件',
+    category: 'Personal documents',
+    categoryZh: '個人文件',
+    icon: 'passport',
+  },
+  {
+    id: 'power-bank',
+    name: 'Power bank',
+    nameZh: '行動電源',
+    aliases: ['power bank', 'powerbank', 'portable charger', 'battery pack', 'usb power bank', '行動電源'],
+    description: 'Portable battery',
+    descriptionZh: '可攜式電池',
+    category: 'Electronics',
+    categoryZh: '電子產品',
+    icon: 'power-bank',
+  },
+  {
+    id: 'charging-cable',
+    name: 'Charging cable',
+    nameZh: '充電線',
+    aliases: ['charging cable', 'charger cable', 'phone charger', 'folded chargers', 'wall charger', 'travel charger', 'charging brick', '充電線'],
+    description: 'Folded travel charger',
+    descriptionZh: '摺疊旅行充電器',
+    category: 'Electronics',
+    categoryZh: '電子產品',
+    icon: 'folded-chargers',
+  },
+  {
+    id: 'adapter',
+    name: 'Adapter',
+    nameZh: '轉接頭',
+    aliases: ['adapter', 'travel adapter', 'plug adapter', 'power adapter', 'wall adapter', 'plug converter', 'power converter', 'usb adapter', 'universal adapter', '萬用轉接頭', '轉接頭'],
+    description: 'Travel plug adapter',
+    descriptionZh: '旅行用插頭轉接器',
+    category: 'Electronics',
+    categoryZh: '電子產品',
+    icon: 'cartoon-adapter',
+  },
+  {
+    id: 'camera',
+    name: 'Camera',
+    nameZh: '相機',
+    aliases: ['camera', 'compact camera', 'point-and-shoot camera', 'digital camera', '相機', '數位相機'],
+    description: 'Compact camera',
+    descriptionZh: '輕巧相機',
+    category: 'Electronics',
+    categoryZh: '電子產品',
+    icon: 'compact-camera',
+  },
+  {
+    id: 'medicine',
+    name: 'Medicine',
+    nameZh: '藥品',
+    aliases: ['medicine', 'medication', 'medicines', 'pills', 'tablets', 'prescription medicine', 'first-aid medicine', '藥物', '常備藥'],
+    description: 'Travel medicine',
+    descriptionZh: '旅行常備藥',
+    category: 'Health',
+    categoryZh: '健康用品',
+    icon: 'finished-good-medicine',
+  },
+  {
+    id: 'surgical-mask',
+    name: 'Face mask',
+    nameZh: '口罩',
+    aliases: ['mask', 'surgical mask', 'face mask', 'face covering', 'medical mask', 'protective mask', 'ppe mask', '口罩', '醫用口罩', '外科口罩', '防護口罩'],
+    description: 'Protective face mask',
+    descriptionZh: '防護口罩',
+    category: 'Health',
+    categoryZh: '健康用品',
+    icon: 'surgical-mask',
+  },
+  {
+    id: 'alcohol-wipe',
+    name: 'Alcohol wipe',
+    nameZh: '酒精棉片',
+    aliases: ['alcohol wipe', 'alcohol wipes', 'sanitizing wipe', 'disinfectant wipe', 'antiseptic wipe', '酒精棉片', '消毒濕紙巾'],
+    description: 'Skin and surface disinfectant wipe',
+    descriptionZh: '皮膚與表面消毒棉片',
+    category: 'Health',
+    categoryZh: '健康用品',
+    icon: 'alcohol-wipe',
+  },
+  {
+    id: 'bandage',
+    name: 'Bandage',
+    nameZh: 'OK 繃',
+    aliases: ['bandage', 'bandages', 'band-aid', 'band-aids', 'adhesive bandage', 'plaster', 'first-aid plaster', 'OK 繃', '創可貼'],
+    description: 'Adhesive wound dressing',
+    descriptionZh: '黏貼式傷口敷料',
+    category: 'Health',
+    categoryZh: '健康用品',
+    icon: 'bandage',
+  },
+  {
+    id: 'umbrella',
+    name: 'Umbrella',
+    nameZh: '雨傘',
+    aliases: ['umbrella', 'folded umbrella', 'rain umbrella', 'travel umbrella', 'rain gear', '雨傘', '折疊傘', '摺疊傘'],
+    description: 'Folded umbrella',
+    descriptionZh: '摺疊雨傘',
+    category: 'Weather gear',
+    categoryZh: '天氣裝備',
+    icon: 'folded-umbrellas',
+  },
+  {
+    id: 'scarf',
+    name: 'Scarf',
+    nameZh: '圍巾',
+    aliases: ['scarf', 'folded scarf', 'winter scarf', 'neck warmer', '圍巾'],
+    description: 'Warm scarf',
+    descriptionZh: '保暖圍巾',
+    category: 'Clothing',
+    categoryZh: '衣物',
+    icon: 'scarf-folded',
+  },
+  {
+    id: 'sunglasses',
+    name: 'Sunglasses',
+    nameZh: '太陽眼鏡',
+    aliases: ['sunglasses', 'sun glasses', 'shades', 'eyewear', 'UV sunglasses', '太陽眼鏡', '墨鏡'],
+    description: 'UV-protective sunglasses',
+    descriptionZh: '防紫外線太陽眼鏡',
+    category: 'Clothing',
+    categoryZh: '衣物',
+    icon: 'inkbrush-pair-sunglasses',
+  },
+  {
+    id: 'long-sleeve-top',
+    name: 'Heattech',
+    nameZh: '發熱衣',
+    aliases: ['heattech', 'thermal top', 'thermal shirt', 'thermal base layer', 'thermal underwear', 'base layer', 'long sleeve', 'long-sleeve top', 'long sleeve top', 'long-sleeved shirt', 'long-sleeve shirt', '發熱衣', '保暖內衣', '長袖上衣'],
+    description: 'Thermal base layer',
+    descriptionZh: '保暖發熱內衣',
+    category: 'Clothing',
+    categoryZh: '衣物',
+    icon: 'cartoon-long-sleeve-top',
+  },
+  {
+    id: 'running-shoes',
+    name: 'Shoes',
+    nameZh: '鞋子',
+    aliases: ['shoes', 'running shoes', 'walking shoes', 'comfortable shoes', 'comfortable walking shoes', 'sneakers', 'trainers', 'footwear', '鞋子', '步行鞋', '舒適步行鞋', '舒適的步行鞋', '跑鞋', '運動鞋'],
+    description: 'Comfortable walking shoes',
+    descriptionZh: '舒適步行鞋',
+    category: 'Clothing',
+    categoryZh: '衣物',
+    icon: 'pair-running-shoes',
+  },
+  {
+    id: 'hoodie',
+    name: 'Hoodie',
+    nameZh: '連帽上衣',
+    aliases: ['hoodie', 'hooded sweatshirt', '連帽上衣', '帽T'],
+    description: 'Warm hooded layer',
+    descriptionZh: '保暖連帽上衣',
+    category: 'Clothing',
+    categoryZh: '衣物',
+    icon: 'hoodie-2',
+  },
+  {
+    id: 'insurance',
+    name: 'Travel insurance',
+    nameZh: '旅遊保險',
+    aliases: ['insurance', 'travel insurance', 'insurance policy', 'travel insurance policy', '保險', '旅遊保險'],
+    description: 'Travel insurance details',
+    descriptionZh: '旅遊保險資料',
+    category: 'Documents',
+    categoryZh: '文件',
+    icon: 'insurance-policy',
+  },
+  {
+    id: 'sim-card',
+    name: 'SIM card',
+    nameZh: 'SIM 卡',
+    aliases: ['sim', 'sim card', 'local sim', 'travel sim', 'esim', 'e-sim', 'sim 卡', '上網卡', '電話卡'],
+    description: 'Local SIM or eSIM',
+    descriptionZh: '當地 SIM 卡或 eSIM',
+    category: 'Electronics',
+    categoryZh: '電子產品',
+    icon: 'sim-card',
+  },
+  {
+    id: 'currency',
+    name: 'Local currency',
+    nameZh: '當地貨幣',
+    aliases: ['currency', 'local currency', 'foreign currency', 'local cash', 'travel cash', 'cash', 'money', '現金', '貨幣', '當地貨幣'],
+    description: 'Local cash for small purchases',
+    descriptionZh: '用於小額消費的當地現金',
+    category: 'Essentials',
+    categoryZh: '必需品',
+    icon: 'cartoon-currency',
+  },
+  {
+    id: 't-shirt',
+    name: 'T-shirt',
+    nameZh: 'T 恤',
+    aliases: ['t-shirt', 't shirt', 'tee', 'short-sleeve shirt', '短袖', 'T 恤', 'T恤'],
+    description: 'Short-sleeve shirt',
+    descriptionZh: '短袖上衣',
+    category: 'Clothing',
+    categoryZh: '衣物',
+    icon: 't-shirt-2',
+  },
+  {
+    id: 'puffer-jacket',
+    name: 'Puffer jacket',
+    nameZh: '羽絨外套',
+    aliases: ['puffer jacket', 'puffer coat', 'down jacket', 'down coat', 'winter jacket', 'winter coat', 'insulated jacket', '羽絨外套', '厚外套'],
+    description: 'Warm insulated jacket',
+    descriptionZh: '保暖厚外套',
+    category: 'Clothing',
+    categoryZh: '衣物',
+    icon: 'puffer-jacket',
+  },
+  {
+    id: 'light-coat',
+    name: 'Light coat',
+    nameZh: '薄外套',
+    aliases: ['light coat', 'lightweight coat', 'light jacket', 'lightweight jacket', 'folded jacket', 'jacket folded', '薄外套', '輕便外套', '輕薄外套'],
+    description: 'Lightweight outer layer',
+    descriptionZh: '輕薄外套',
+    category: 'Clothing',
+    categoryZh: '衣物',
+    icon: 'jacket-folded',
+  },
+  {
+    id: 'travel-card',
+    name: 'Travel card',
+    nameZh: '交通卡',
+    aliases: ['travel card', 'local travel card', 'transit card', 'transit pass', 'transport card', 'transport pass', 'metro card', 'metro pass', 'subway pass', 'ic card', '交通卡', '乘車卡'],
+    description: 'Local public transit card',
+    descriptionZh: '當地大眾運輸卡',
+    category: 'Essentials',
+    categoryZh: '必需品',
+    icon: 'card',
+  },
+  {
+    id: 'wifi-egg',
+    name: 'Wi-Fi egg',
+    nameZh: 'Wi-Fi 蛋',
+    aliases: ['wifi egg', 'wi-fi egg', 'pocket wifi', 'portable wifi', 'mobile wifi', 'travel wifi', 'portable hotspot', 'wifi hotspot', '隨身 wifi', 'wi-fi 蛋'],
+    description: 'Portable Wi-Fi hotspot',
+    descriptionZh: '隨身 Wi-Fi 分享器',
+    category: 'Electronics',
+    categoryZh: '電子產品',
+    icon: 'access-point',
+  },
+  {
+    id: 'credit-card',
+    name: 'Credit card',
+    nameZh: '信用卡',
+    aliases: ['credit card', 'payment card', 'bank card', '信用卡', '銀行卡'],
+    description: 'Payment card',
+    descriptionZh: '付款卡片',
+    category: 'Personal documents',
+    categoryZh: '個人文件',
+    icon: 'payment-card',
+  },
+  {
+    id: 'visa',
+    name: 'Visa (travel document)',
+    nameZh: '簽證（旅行文件）',
+    aliases: ['visa', 'travel visa', 'visa document', 'entry visa', 'visa stamp', '簽證', '旅行簽證'],
+    description: 'Travel visa',
+    descriptionZh: '旅行簽證',
+    category: 'Personal documents',
+    categoryZh: '個人文件',
+    icon: 'cartoon-visa-stamp-page',
+  },
+  {
+    id: 'hand-cream',
+    name: 'Hand cream',
+    nameZh: '護手霜',
+    aliases: ['hand cream', 'handcream', 'hand lotion', '護手霜'],
+    description: 'Hand moisturizer',
+    descriptionZh: '手部保濕乳霜',
+    category: 'Toiletries',
+    categoryZh: '盥洗用品',
+    icon: 'hand-cream',
+  },
+  {
+    id: 'lip-balm',
+    name: 'Lip balm',
+    nameZh: '護唇膏',
+    aliases: ['lip balm', 'lip salve', 'chapstick', '護唇膏', '潤唇膏'],
+    description: 'Lip moisturizer',
+    descriptionZh: '嘴唇保濕用品',
+    category: 'Toiletries',
+    categoryZh: '盥洗用品',
+    icon: 'lip-balm',
+  },
+  {
+    id: 'skincare',
+    name: 'Skincare',
+    nameZh: '保養品',
+    aliases: ['skincare', 'skin care', 'serum', 'face serum', 'skincare serum', '保養品', '精華液'],
+    description: 'Skincare serum',
+    descriptionZh: '保養精華液',
+    category: 'Toiletries',
+    categoryZh: '盥洗用品',
+    icon: 'serum-dropper',
+  },
+  {
+    id: 'sunscreen',
+    name: 'Sunscreen',
+    nameZh: '防曬乳',
+    aliases: ['sunscreen', 'sun screen', 'sunblock', 'sun block', 'SPF lotion', 'sun cream', 'UV cream', '防曬乳', '防曬霜'],
+    description: 'Sun protection lotion',
+    descriptionZh: '防曬乳液',
+    category: 'Toiletries',
+    categoryZh: '盥洗用品',
+    icon: 'sunscreen-tube',
+  },
+  {
+    id: 'toothbrush',
+    name: 'Toothbrush',
+    nameZh: '牙刷',
+    aliases: ['toothbrush', 'dental brush', 'tooth brush', '牙刷'],
+    description: 'Oral care',
+    descriptionZh: '口腔清潔用品',
+    category: 'Toiletries',
+    categoryZh: '盥洗用品',
+    icon: 'toothbrush',
+  },
+];
+
+function getItineraryPackingCopy() {
+  if (state.language === 'zh') {
+    return {
+      hint: '搜尋必需品，然後將圖示放到整理板上。',
+      searchLabel: '搜尋必需品',
+      placeholder: '搜尋必需品…',
+      addLabel: '新增符合的必需品',
+      boardLabel: '行李整理板',
+      empty: '在上方搜尋，新增第一件必需品。',
+      noResults: '找不到符合的必需品。',
+      addSuccess: (name) => `已將${name}加入整理板和行李清單。`,
+      alreadyAdded: '此項目已在整理板上。',
+      listLimit: '行李清單最多可有 100 個項目。',
+      moveLabel: '拖曳移動，或使用方向鍵調整位置。',
+      removeLabel: (name) => `從整理板移除${name}`,
+    };
+  }
+  return {
+    hint: 'Search for an essential to place it on your board.',
+    searchLabel: 'Find an essential',
+    placeholder: 'Search essentials...',
+    addLabel: 'Add matching essential',
+    boardLabel: 'Packing board',
+    empty: 'Search above to add your first essential.',
+    noResults: 'No matching essentials found.',
+    addSuccess: (name) => `${name} added to your board and packing list.`,
+    alreadyAdded: 'This item is already on your board.',
+    listLimit: 'The packing checklist can contain up to 100 items.',
+    moveLabel: 'Drag to move, or use the arrow keys to position.',
+    removeLabel: (name) => `Remove ${name} from board`,
+  };
+}
+
+function getItineraryPackingItemLabel(item) {
+  if (item.id === 'currency') {
+    return getCurrencyNameForDestination(state.packingGuidanceDestination || state.tripDestination)
+      || (state.language === 'zh' ? '當地貨幣' : 'Local currency');
+  }
+  if (item.id === 'travel-card') {
+    const destination = state.packingGuidanceDestination || state.tripDestination;
+    const transitCard = getDestinationTransitCard(destination);
+    if (transitCard) return state.language === 'zh' ? `${transitCard.name} 交通卡` : `${transitCard.name} card`;
+    return state.language === 'zh' ? '當地交通卡' : 'Local transit card';
+  }
+  if (item.id === 'adapter') {
+    const destination = state.packingGuidanceDestination || state.tripDestination;
+    const electricGuidance = state.packingGuidance.find((tip) => getPackingGuidanceType(tip) === 'electric');
+    const adapterTypes = window.packingAdapterUtils.getTravelAdapterTypes(destination, electricGuidance);
+    if (adapterTypes.length) return state.language === 'zh'
+      ? `${adapterTypes.join('/')} 型轉接頭`
+      : `Type ${adapterTypes.join('/')} adapter`;
+  }
+  return state.language === 'zh' ? item.nameZh : item.name;
+}
+
+function getItineraryPackingItemDescription(item) {
+  if (item.id === 'travel-card') {
+    const destination = state.packingGuidanceDestination || state.tripDestination;
+    const transitCard = getDestinationTransitCard(destination);
+    if (transitCard) return state.language === 'zh' ? transitCard.zh : transitCard.en;
+  }
+  return state.language === 'zh' ? item.descriptionZh : item.description;
+}
+
+function getItineraryPackingMatches(query) {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  if (!normalizedQuery) return [];
+  return itineraryPackingCatalog.filter((item) => [getItineraryPackingItemLabel(item), item.name, item.nameZh, ...item.aliases]
+    .some((term) => term.toLocaleLowerCase().includes(normalizedQuery)));
+}
+
+function getItineraryPackingCatalogItemForName(name) {
+  return getItineraryPackingCatalogItemsForName(name)[0] || null;
+}
+
+function getItineraryPackingCatalogItemsForName(name) {
+  const normalize = (value) => String(value || '')
+    .normalize('NFKD')
+    .toLocaleLowerCase()
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  const normalizedName = normalize(name);
+  if (!normalizedName) return [];
+  return itineraryPackingCatalog.filter((item) => [
+    getItineraryPackingItemLabel(item),
+    item.name,
+    item.nameZh,
+    ...item.aliases,
+  ].some((term) => {
+    const normalizedTerm = normalize(term);
+    if (!normalizedTerm) return false;
+    return /[\u3400-\u9fff]/u.test(normalizedTerm)
+      ? normalizedName.includes(normalizedTerm)
+      : ` ${normalizedName} `.includes(` ${normalizedTerm} `);
+  }));
+}
+
+function renderItineraryPackingSuggestions() {
+  const copy = getItineraryPackingCopy();
+  const query = itineraryPackingItemInput.value.trim();
+  const matches = getItineraryPackingMatches(query);
+  itineraryPackingSuggestions.replaceChildren();
+  itineraryPackingSuggestions.hidden = !query;
+  itineraryPackingItemInput.setAttribute('aria-expanded', String(Boolean(query)));
+
+  if (!query) return;
+  if (!matches.length) {
+    const empty = document.createElement('div');
+    empty.className = 'itinerary-packing-no-results';
+    empty.setAttribute('role', 'option');
+    empty.setAttribute('aria-selected', 'false');
+    empty.setAttribute('aria-disabled', 'true');
+    empty.textContent = copy.noResults;
+    itineraryPackingSuggestions.appendChild(empty);
+    return;
+  }
+
+  matches.forEach((item) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'itinerary-packing-suggestion';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+    option.addEventListener('pointerdown', (event) => event.preventDefault());
+    option.addEventListener('click', () => addItineraryPackingCatalogItem(item));
+
+    const art = document.createElement('span');
+    art.className = 'itinerary-packing-suggestion-art';
+    art.dataset.icon = item.icon;
+    art.setAttribute('aria-hidden', 'true');
+    const description = document.createElement('span');
+    description.className = 'itinerary-packing-suggestion-copy';
+    const name = document.createElement('strong');
+    name.textContent = getItineraryPackingItemLabel(item);
+    const details = document.createElement('small');
+    details.textContent = getItineraryPackingItemDescription(item);
+    description.append(name, details);
+    option.append(art, description);
+    itineraryPackingSuggestions.appendChild(option);
+  });
+}
+
+function addItineraryPackingCatalogItem(catalogItem, {
+  preserveItemName = false,
+  deferEffects = false,
+  packingItemId = '',
+} = {}) {
+  const copy = getItineraryPackingCopy();
+  const alreadyPlaced = state.packingBoardItems.some((item) => item.catalogId === catalogItem.id);
+  if (alreadyPlaced) {
+    if (!deferEffects) itineraryPackingStatus.textContent = copy.alreadyAdded;
+    return false;
+  }
+
+  const itemName = getItineraryPackingItemLabel(catalogItem);
+  const itemNames = [itemName, catalogItem.name, catalogItem.nameZh, ...catalogItem.aliases]
+    .map((name) => name.toLocaleLowerCase());
+  let packingItem = state.packingItems.find((item) => item.id === packingItemId)
+    || state.packingItems.find((item) => item.catalogId === catalogItem.id
+      || itemNames.includes(String(item.name || '').trim().toLocaleLowerCase()));
+  if (!packingItem && state.packingItems.length >= 100) {
+    itineraryPackingStatus.textContent = copy.listLimit;
+    return false;
+  }
+  if (!packingItem) {
+    packingItem = {
+      id: `packing-${createTripId()}`,
+      name: itemName,
+      category: state.language === 'zh' ? catalogItem.categoryZh : catalogItem.category,
+      reason: '',
+      done: false,
+      source: 'custom',
+      catalogId: catalogItem.id,
+    };
+    state.packingItems.push(packingItem);
+  } else {
+    if (!preserveItemName) packingItem.name = itemName;
+    if (!packingItem.catalogId) packingItem.catalogId = catalogItem.id;
+  }
+
+  const boardRect = itineraryPackingPaper.getBoundingClientRect();
+  const itemIndex = state.packingBoardItems.length;
+  const tileWidth = 82;
+  const tileHeight = 96;
+  const gap = 16;
+  const boardWidth = boardRect.width || Math.max(300, Math.min(720, Number(window.innerWidth || 348) - 48));
+  const columns = Math.max(1, Math.floor((boardWidth - 24) / (tileWidth + gap)));
+  const left = 12 + (itemIndex % columns) * (tileWidth + gap);
+  const top = 12 + Math.floor(itemIndex / columns) * (tileHeight + gap);
+  itineraryPackingPaper.style.setProperty('--itinerary-packing-board-rows', String(Math.ceil((itemIndex + 1) / columns)));
+  const expandedBoardRect = itineraryPackingPaper.getBoundingClientRect();
+  state.packingBoardItems.push({
+    packingItemId: packingItem.id,
+    catalogId: catalogItem.id,
+    x: expandedBoardRect.width ? Math.min(left, Math.max(0, expandedBoardRect.width - tileWidth)) / expandedBoardRect.width : 0.04,
+    y: expandedBoardRect.height ? Math.min(top, Math.max(0, expandedBoardRect.height - tileHeight)) / expandedBoardRect.height : 0.04,
+    ...(!expandedBoardRect.width ? { layoutPending: true } : {}),
+  });
+  if (!deferEffects) {
+    itineraryPackingItemInput.value = '';
+    itineraryPackingStatus.textContent = copy.addSuccess(itemName);
+    saveState();
+    renderPackingSuggestions();
+    renderItineraryPackingSuggestions();
+    itineraryPackingItemInput.focus();
+  }
+  return true;
+}
+
+function addPackingSuggestionIconsToBoard() {
+  if (!Array.isArray(state.packingBoardItems)) state.packingBoardItems = [];
+  const packingItemIds = new Set(state.packingItems.map((item) => item.id));
+  const catalogIds = new Set(itineraryPackingCatalog.map((item) => item.id));
+  state.packingBoardItems = state.packingBoardItems.filter((item) => (
+    item && packingItemIds.has(item.packingItemId) && catalogIds.has(item.catalogId)
+  ));
+  const placedCatalogIds = new Set(state.packingBoardItems.map((item) => item.catalogId));
+  let added = 0;
+  state.packingItems.filter((item) => item.source === 'ai').forEach((packingItem) => {
+    const assigned = itineraryPackingCatalog.find((item) => item.id === packingItem.catalogId);
+    const matches = [
+      ...(assigned ? [assigned] : []),
+      ...getItineraryPackingCatalogItemsForName(packingItem.name),
+    ];
+    matches.forEach((catalogItem) => {
+      if (placedCatalogIds.has(catalogItem.id)) return;
+      if (addItineraryPackingCatalogItem(catalogItem, {
+        preserveItemName: true,
+        deferEffects: true,
+        packingItemId: packingItem.id,
+      })) {
+        placedCatalogIds.add(catalogItem.id);
+        added += 1;
+      }
+    });
+  });
+  return added;
+}
+
+function renderItineraryPackingBoard() {
+  if (!Array.isArray(state.packingBoardItems)) state.packingBoardItems = [];
+  const copy = getItineraryPackingCopy();
+  itineraryPackingHint.textContent = copy.hint;
+  setPackingGenerateButtonBusy(itineraryPackingGenerateButton.getAttribute('aria-busy') === 'true');
+  itineraryPackingSearchLabel.textContent = copy.searchLabel;
+  itineraryPackingItemInput.placeholder = copy.placeholder;
+  itineraryPackingAddButton.setAttribute('aria-label', copy.addLabel);
+  itineraryPackingPaper.setAttribute('aria-label', copy.boardLabel);
+  itineraryPackingEmpty.textContent = copy.empty;
+  itineraryPackingPaper.replaceChildren(itineraryPackingEmpty);
+
+  const packingItemIds = new Set(state.packingItems.map((item) => item.id));
+  const boardItems = state.packingBoardItems.filter((item) => (
+    item && packingItemIds.has(item.packingItemId)
+      && itineraryPackingCatalog.some((catalogItem) => catalogItem.id === item.catalogId)
+  ));
+  if (boardItems.length !== state.packingBoardItems.length) state.packingBoardItems = boardItems;
+  itineraryPackingEmpty.hidden = boardItems.length > 0;
+  const boardRect = itineraryPackingPaper.getBoundingClientRect();
+  const boardWidth = boardRect.width || Math.max(300, Math.min(720, Number(window.innerWidth || 348) - 48));
+  const columns = Math.max(1, Math.floor((boardWidth - 24) / 98));
+  itineraryPackingPaper.style.setProperty('--itinerary-packing-board-rows', String(Math.max(1, Math.ceil(boardItems.length / columns))));
+  const expandedBoardRect = itineraryPackingPaper.getBoundingClientRect();
+  let relayoutPendingItems = false;
+  if (expandedBoardRect.width) {
+    boardItems.forEach((boardItem, index) => {
+      if (!boardItem.layoutPending) return;
+      const left = 12 + (index % columns) * 98;
+      const top = 12 + Math.floor(index / columns) * 112;
+      boardItem.x = Math.min(left, Math.max(0, expandedBoardRect.width - 82)) / expandedBoardRect.width;
+      boardItem.y = Math.min(top, Math.max(0, expandedBoardRect.height - 96)) / expandedBoardRect.height;
+      delete boardItem.layoutPending;
+      relayoutPendingItems = true;
+    });
+    if (relayoutPendingItems) saveState();
+  }
+
+  boardItems.forEach((boardItem) => {
+    const catalogItem = itineraryPackingCatalog.find((item) => item.id === boardItem.catalogId);
+    const itemName = getItineraryPackingItemLabel(catalogItem);
+    const tile = document.createElement('div');
+    tile.className = 'itinerary-packing-board-item';
+    tile.setAttribute('role', 'group');
+    tile.setAttribute('aria-label', itemName);
+    const x = Number.isFinite(boardItem.x) ? Math.min(1, Math.max(0, boardItem.x)) : 0.04;
+    const y = Number.isFinite(boardItem.y) ? Math.min(1, Math.max(0, boardItem.y)) : 0.04;
+    tile.style.left = `clamp(0px, ${x * 100}%, calc(100% - 82px))`;
+    tile.style.top = `clamp(0px, ${y * 100}%, calc(100% - 96px))`;
+
+    const handle = document.createElement('div');
+    handle.className = 'itinerary-packing-board-item-handle';
+    handle.tabIndex = 0;
+    handle.setAttribute('role', 'group');
+    handle.setAttribute('aria-label', `${itemName}. ${copy.moveLabel}`);
+    handle.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown ArrowLeft ArrowRight');
+    const art = document.createElement('span');
+    art.className = 'itinerary-packing-board-item-art';
+    art.dataset.icon = catalogItem.icon;
+    art.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'itinerary-packing-board-item-name';
+    name.textContent = itemName;
+    handle.append(art, name);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'itinerary-packing-board-item-remove';
+    remove.setAttribute('aria-label', copy.removeLabel(itemName));
+    remove.textContent = '×';
+    remove.addEventListener('click', () => {
+      state.packingBoardItems = state.packingBoardItems.filter((item) => item !== boardItem);
+      saveState();
+      renderItineraryPackingBoard();
+    });
+
+    handle.addEventListener('keydown', (event) => {
+      const directions = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const direction = directions[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      const paperRect = itineraryPackingPaper.getBoundingClientRect();
+      const tileRect = tile.getBoundingClientRect();
+      if (!paperRect.width || !paperRect.height) return;
+      const step = event.shiftKey ? 32 : 12;
+      const left = Math.min(
+        Math.max(0, tileRect.left - paperRect.left + direction[0] * step),
+        Math.max(0, paperRect.width - tileRect.width),
+      );
+      const top = Math.min(
+        Math.max(0, tileRect.top - paperRect.top + direction[1] * step),
+        Math.max(0, paperRect.height - tileRect.height),
+      );
+      boardItem.x = left / paperRect.width;
+      boardItem.y = top / paperRect.height;
+      tile.style.left = `${boardItem.x * 100}%`;
+      tile.style.top = `${boardItem.y * 100}%`;
+      saveState();
+    });
+
+    handle.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      event.preventDefault();
+      handle.focus({ preventScroll: true });
+      handle.setPointerCapture(event.pointerId);
+      tile.classList.add('is-dragging');
+      const startPaperRect = itineraryPackingPaper.getBoundingClientRect();
+      const startTileRect = tile.getBoundingClientRect();
+      const startLeft = startTileRect.left - startPaperRect.left;
+      const startTop = startTileRect.top - startPaperRect.top;
+      const startX = event.clientX;
+      const startY = event.clientY;
+
+      const move = (moveEvent) => {
+        if (moveEvent.pointerId !== event.pointerId) return;
+        const left = Math.min(
+          Math.max(0, startLeft + moveEvent.clientX - startX),
+          Math.max(0, startPaperRect.width - startTileRect.width),
+        );
+        const top = Math.min(
+          Math.max(0, startTop + moveEvent.clientY - startY),
+          Math.max(0, startPaperRect.height - startTileRect.height),
+        );
+        tile.style.transform = `translate3d(${left - startLeft}px, ${top - startTop}px, 0)`;
+      };
+      const finish = (endEvent) => {
+        if (endEvent.pointerId !== event.pointerId) return;
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', finish);
+        handle.removeEventListener('pointercancel', finish);
+        tile.classList.remove('is-dragging');
+        const paperRect = itineraryPackingPaper.getBoundingClientRect();
+        const tileRect = tile.getBoundingClientRect();
+        const left = Math.min(Math.max(0, tileRect.left - paperRect.left), Math.max(0, paperRect.width - tileRect.width));
+        const top = Math.min(Math.max(0, tileRect.top - paperRect.top), Math.max(0, paperRect.height - tileRect.height));
+        boardItem.x = paperRect.width ? left / paperRect.width : boardItem.x;
+        boardItem.y = paperRect.height ? top / paperRect.height : boardItem.y;
+        tile.style.left = `${boardItem.x * 100}%`;
+        tile.style.top = `${boardItem.y * 100}%`;
+        tile.style.transform = '';
+        if (handle.hasPointerCapture(endEvent.pointerId)) handle.releasePointerCapture(endEvent.pointerId);
+        saveState();
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', finish);
+      handle.addEventListener('pointercancel', finish);
+    });
+
+    tile.append(handle, remove);
+    itineraryPackingPaper.appendChild(tile);
+  });
+}
+
+const packingTranslationRequests = new Set();
+const packingTranslationFailures = new Set();
+
+function getPackingText(entry, field) {
+  const translated = entry.translations?.[state.language === 'zh' ? 'zh' : 'en']?.[field];
+  return typeof translated === 'string' ? translated : entry[field] || '';
+}
+
+function hasPackingTranslations(entry, fields) {
+  return ['en', 'zh'].every((language) => fields.every((field) => {
+    const text = entry?.translations?.[language]?.[field];
+    return typeof text === 'string' && (field === 'reason' || Boolean(text.trim()));
+  }));
+}
+
+async function ensurePackingTranslations() {
+  const items = state.packingItems.filter((item) => item.source === 'ai' && !hasPackingTranslations(item, ['name', 'reason']));
+  const guidance = state.packingGuidance.filter((tip) => !hasPackingTranslations(tip, ['title', 'details']));
+  if (!items.length && !guidance.length) return;
+  const tripId = state.activeTripId;
+  const payload = {
+    items: items.map((item) => ({ name: item.name, reason: item.reason || '' })),
+    guidance: guidance.map((tip) => ({ title: tip.title, details: tip.details })),
+  };
+  const key = `${tripId}:${JSON.stringify(payload)}`;
+  const statuses = ['Translating saved packing suggestions. No AI credits are used…', '正在翻譯已儲存的行李建議，不扣除 AI 額度…'];
+  const status = statuses[state.language === 'zh' ? 1 : 0];
+  if (packingTranslationRequests.has(key)) {
+    if (statuses.includes(packingAssistantStatus.textContent)) setPackingAssistantStatus(status);
+    return;
+  }
+  if (packingTranslationFailures.has(key)) return;
+  packingTranslationRequests.add(key);
+  setPackingAssistantStatus(status);
+  try {
+    if (!window.itinerarySync?.isConfigured()) throw new Error('Firebase is not configured');
+    await window.itinerarySync.authenticate();
+    const translate = firebase.app().functions('asia-east2').httpsCallable('translatePackingList');
+    const result = await translate(payload);
+    for (const [name, fields] of [['items', ['name', 'reason']], ['guidance', ['title', 'details']]]) {
+      if (!Array.isArray(result.data?.[name]) || result.data[name].length !== payload[name].length
+        || !result.data[name].every((entry) => hasPackingTranslations(entry, fields))) {
+        throw new Error('Packing translation returned an incomplete list');
+      }
+    }
+    if (state.activeTripId !== tripId) return;
+    let updated = false;
+    for (const [name, entries, fields] of [['items', items, ['name', 'reason']], ['guidance', guidance, ['title', 'details']]]) {
+      const current = name === 'items' ? state.packingItems : state.packingGuidance;
+      entries.forEach((entry, index) => {
+        if (!current.includes(entry) || !fields.every((field) => (entry[field] || '') === payload[name][index][field])) return;
+        entry.translations = result.data[name][index].translations;
+        updated = true;
+      });
+    }
+    if (statuses.includes(packingAssistantStatus.textContent)) setPackingAssistantStatus('');
+    if (updated) {
+      saveState();
+      renderPackingSuggestions();
+    }
+  } catch (error) {
+    packingTranslationFailures.add(key);
+    console.error('Packing translation failed', error);
+    if (state.activeTripId === tripId) {
+      const limited = error.code === 'functions/resource-exhausted' || error.code === 'resource-exhausted';
+      setPackingAssistantStatus(limited
+        ? state.language === 'zh'
+          ? '已達每日行李翻譯次數上限，未扣除 AI 額度。請於 UTC 次日重試。'
+          : 'Daily packing translation limit reached. No AI credits were used. Try again on the next UTC day.'
+        : state.language === 'zh'
+          ? '無法翻譯已儲存的行李建議，未扣除 AI 額度。請確認翻譯服務已部署，或稍後切換語言重試。'
+          : 'Could not translate saved packing suggestions. No AI credits were used. Check that the translation service is deployed, or switch languages later to retry.');
+    }
+  } finally {
+    packingTranslationRequests.delete(key);
+  }
+}
+
+function createChecklistCheckmark() {
+  const checkmark = document.createElement('span');
+  checkmark.className = 'bx';
+  checkmark.setAttribute('aria-hidden', 'true');
+  checkmark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" pathLength="1"/></svg>';
+  return checkmark;
+}
+
+function updateChecklistProgress(items, card, label) {
+  const completed = items.filter((item) => item.done).length;
+  const percent = items.length ? (completed / items.length) * 100 : 0;
+  const count = state.language === 'zh'
+    ? `${completed} / ${items.length}`
+    : `${completed} of ${items.length}`;
+  card.querySelector('.ct').textContent = count;
+  const progress = card.querySelector('.br');
+  progress.setAttribute('aria-label', label);
+  progress.setAttribute('aria-valuenow', String(percent));
+  progress.setAttribute('aria-valuetext', count);
+  progress.querySelector('span').style.width = `${percent}%`;
+  card.classList.toggle('is-complete', items.length > 0 && completed === items.length);
+}
+
+function updatePackingProgress() {
+  packingProgress.closest('.uv-cpg').querySelector('.ti').textContent = t('packingProgressTitle');
+  updateChecklistProgress(
+    state.packingItems,
+    packingProgress.closest('.uv-cpg'),
+    state.language === 'zh' ? '打包進度' : 'Packing progress',
+  );
+}
+
+function createShoppingCartChecklist(activity) {
+  const items = activity.shoppingItems || [];
+  const card = document.createElement('section');
+  card.className = 'shopping-card-details uv-cpg shopping-cart-checklist';
+  const title = t('cart');
+  card.setAttribute('data-i18n-label', 'cart');
+  card.setAttribute('aria-label', title);
+  card.addEventListener('click', (event) => event.stopPropagation());
+  const header = document.createElement('div');
+  header.className = 'hd';
+  const heading = document.createElement('h3');
+  heading.className = 'ti';
+  heading.setAttribute('data-i18n', 'cart');
+  heading.textContent = title;
+  const count = document.createElement('span');
+  count.className = 'ct';
+  count.setAttribute('role', 'status');
+  count.setAttribute('aria-live', 'polite');
+  count.setAttribute('aria-atomic', 'true');
+  header.append(heading, count);
+  const progress = document.createElement('div');
+  progress.className = 'packing-progress br';
+  progress.setAttribute('role', 'progressbar');
+  progress.setAttribute('aria-valuemin', '0');
+  progress.setAttribute('aria-valuemax', '100');
+  progress.appendChild(document.createElement('span'));
+  const list = document.createElement('ul');
+  list.className = 'checklist-items';
+  const updateProgress = () => updateChecklistProgress(
+    items, card, state.language === 'zh' ? '購物進度' : 'Cart progress',
+  );
+  items.forEach((entry, index) => {
+    const row = document.createElement('li');
+    row.className = `checklist-item shopping-cart-item${entry.done ? ' is-purchased' : ''}`;
+    const label = document.createElement('label');
+    label.className = 'checklist-label shopping-cart-checkbox';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.id = `shopping-cart-${activity.id}-${index}`;
+    checkbox.checked = Boolean(entry.done);
+    const updateCheckboxLabel = () => checkbox.setAttribute('aria-label', state.language === 'zh'
+      ? `${entry.done ? '標示為尚未購買' : '標示為已購買'} ${entry.name}`
+      : `Mark ${entry.name} as ${entry.done ? 'not purchased' : 'purchased'}`);
+    updateCheckboxLabel();
+    checkbox.addEventListener('change', () => {
+      entry.done = checkbox.checked;
+      row.classList.toggle('is-purchased', entry.done);
+      updateCheckboxLabel();
+      updateProgress();
+      saveState();
+      renderShoppingHaul();
+    });
+    label.append(checkbox, createChecklistCheckmark());
+    const copy = document.createElement('span');
+    copy.className = 'shopping-cart-copy tx';
+    if (entry.image) {
+      const image = document.createElement('img');
+      image.src = entry.image;
+      image.alt = '';
+      copy.appendChild(image);
+    }
+    const name = document.createElement(entry.url ? 'a' : 'label');
+    name.className = 'shopping-cart-name';
+    if (entry.url) {
+      name.href = entry.url;
+      name.target = '_blank';
+      name.rel = 'noopener noreferrer';
+    } else {
+      name.htmlFor = checkbox.id;
+    }
+    name.textContent = entry.name;
+    copy.appendChild(name);
+    row.append(label, copy);
+    list.appendChild(row);
+  });
+  if (!items.length) {
+    const empty = document.createElement('li');
+    empty.className = 'shopping-cart-empty';
+    empty.textContent = state.language === 'zh' ? '尚無項目。' : 'No items yet.';
+    list.appendChild(empty);
+  }
+  card.append(header, progress, list);
+  updateProgress();
+  return card;
+}
+
 function renderPackingSuggestions() {
   if (!Array.isArray(state.packingItems)) state.packingItems = [];
+  if (!Array.isArray(state.packingBoardItems)) state.packingBoardItems = [];
   if (!Array.isArray(state.packingGuidance)) state.packingGuidance = [];
+  void ensurePackingTranslations();
+  if (state.packingBoardSuggestionSyncVersion !== 2 && state.packingItems.some((item) => item.source === 'ai')) {
+    addPackingSuggestionIconsToBoard();
+    state.packingBoardSuggestionSyncVersion = 2;
+    delete state.packingBoardSuggestionsSynced;
+    saveState();
+  }
   const items = state.packingItems;
-  const guidance = state.packingGuidance;
-  generatePackingListBtn.setAttribute('aria-label', t('packingGenerate'));
-  if (!packingDestinationInput.value) packingDestinationInput.value = state.packingGuidanceDestination || state.tripDestination || '';
-  if (guidance.length && !state.packingGuidanceDestination) state.packingGuidanceDestination = packingDestinationInput.value;
+  const guidance = state.packingGuidance.map((tip) => ({
+    ...tip, title: getPackingText(tip, 'title'), details: getPackingText(tip, 'details'),
+  }));
+  renderItineraryPackingBoard();
+  if (guidance.length && !state.packingGuidanceDestination) state.packingGuidanceDestination = state.tripDestination;
 
-  const completed = items.filter((item) => item.done).length;
-  const percent = items.length ? Math.round((completed / items.length) * 100) : 0;
-  packingProgressCount.textContent = state.language === 'zh'
-    ? `已完成 ${completed} / ${items.length}`
-    : `${completed} / ${items.length} completed`;
-  packingProgress.setAttribute('aria-valuenow', String(percent));
-  packingProgressFill.style.width = `${percent}%`;
+  updatePackingProgress();
 
   packingGuidance.replaceChildren();
-  const transitCard = getDestinationTransitCard(state.packingGuidanceDestination || packingDestinationInput.value);
+  const destination = state.packingGuidanceDestination || state.tripDestination;
+  const transitCard = getDestinationTransitCard(destination);
   guidance.forEach((tip) => {
     const type = getPackingGuidanceType(tip);
     const adapterTypes = type === 'electric'
-      ? window.packingAdapterUtils.getTravelAdapterTypes(state.packingGuidanceDestination || packingDestinationInput.value, tip)
+      ? window.packingAdapterUtils.getTravelAdapterTypes(destination, tip)
       : [];
     const card = document.createElement('article');
     card.className = `packing-guidance-card packing-guidance-card-${type}`;
@@ -14437,12 +22005,14 @@ function renderPackingSuggestions() {
       : tip.title;
     const details = document.createElement('p');
     details.textContent = getPackingGuidanceSummary(tip, type, transitCard);
-    card.append(createPackingGuidanceArtwork(type), title);
+    card.append(createPackingGuidanceArtwork(type, tip), title);
     if (type === 'electric') {
       const adapterLabel = document.createElement('span');
       adapterLabel.className = 'packing-adapter-type';
       adapterLabel.textContent = adapterTypes.length
-        ? `${state.language === 'zh' ? '旅行轉接頭' : 'Travel adapter'} · ${state.language === 'zh' ? '插頭類型' : 'Type'} ${adapterTypes.join('/')}`
+        ? state.language === 'zh'
+          ? `旅行轉接頭 · ${adapterTypes.join('/')} 型插頭`
+          : `Travel adapter · Type ${adapterTypes.join('/')}`
         : (state.language === 'zh' ? '旅行轉接頭 · 出發前確認插頭類型' : 'Travel adapter · Confirm plug type before travel');
       const adapterNote = document.createElement('small');
       adapterNote.className = 'packing-adapter-note';
@@ -14458,7 +22028,7 @@ function renderPackingSuggestions() {
 
   packingChecklist.replaceChildren();
   if (!items.length) {
-    const empty = document.createElement('p');
+    const empty = document.createElement('li');
     empty.className = 'packing-empty';
     empty.textContent = state.language === 'zh'
       ? '產生目的地建議，或新增自己的打包項目。'
@@ -14467,69 +22037,93 @@ function renderPackingSuggestions() {
     return;
   }
 
-  items.forEach((item) => {
-    const row = document.createElement('label');
-    row.className = `packing-checklist-item${item.done ? ' is-packed' : ''}`;
+  const categories = { Clothing: '衣物', Documents: '文件', Electronics: '電子產品', Health: '健康用品', Essentials: '必需品', Other: '其他', Custom: '自訂' };
+  const categoryLabels = state.language === 'zh'
+    ? categories
+    : Object.fromEntries(Object.entries(categories).map(([en, zh]) => [zh, en]));
+  items.forEach((item, index) => {
+    const row = document.createElement('li');
+    row.className = `packing-checklist-item checklist-item${item.done ? ' is-packed' : ''}`;
+    const label = document.createElement('label');
+    label.className = 'packing-item-label checklist-label';
+    const checklistName = item.catalogId === 'travel-card' || item.catalogId === 'adapter' || item.catalogId === 'currency'
+      ? getItineraryPackingItemLabel(itineraryPackingCatalog.find((catalogItem) => catalogItem.id === item.catalogId))
+      : getPackingText(item, 'name');
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.checked = Boolean(item.done);
-    checkbox.setAttribute('aria-label', `${item.done ? 'Unpack' : 'Pack'} ${item.name}`);
+    const updateCheckboxLabel = () => checkbox.setAttribute('aria-label', `${state.language === 'zh'
+      ? (item.done ? '取消打包' : '打包')
+      : (item.done ? 'Unpack' : 'Pack')} ${checklistName}`);
+    updateCheckboxLabel();
     checkbox.addEventListener('change', () => {
       item.done = checkbox.checked;
+      row.classList.toggle('is-packed', item.done);
+      updateCheckboxLabel();
+      updatePackingProgress();
       saveState();
-      renderPackingSuggestions();
     });
+    const checkmark = createChecklistCheckmark();
     const copy = document.createElement('span');
-    copy.className = 'packing-item-copy';
+    copy.className = 'packing-item-copy tx';
     const name = document.createElement('strong');
-    name.textContent = item.name;
+    name.textContent = checklistName;
     copy.appendChild(name);
-    if (item.reason) {
+    const itemReason = getPackingText(item, 'reason');
+    if (itemReason) {
       const reason = document.createElement('small');
-      reason.textContent = item.reason;
+      reason.textContent = itemReason;
       copy.appendChild(reason);
     }
     const category = document.createElement('span');
     category.className = 'packing-item-category';
-    category.textContent = item.category || (state.language === 'zh' ? '其他' : 'Other');
+    category.textContent = categoryLabels[item.category] || item.category || (state.language === 'zh' ? '其他' : 'Other');
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'packing-item-remove';
-    remove.setAttribute('aria-label', `${state.language === 'zh' ? '移除' : 'Remove'} ${item.name}`);
+    remove.setAttribute('aria-label', `${state.language === 'zh' ? '移除' : 'Remove'} ${checklistName}`);
     remove.textContent = '×';
     remove.addEventListener('click', (event) => {
       event.preventDefault();
       state.packingItems = items.filter((entry) => entry.id !== item.id);
+      state.packingBoardItems = state.packingBoardItems.filter((entry) => entry.packingItemId !== item.id);
       saveState();
       renderPackingSuggestions();
+      const nextCheckbox = packingChecklist.querySelectorAll('input[type="checkbox"]')[Math.min(index, state.packingItems.length - 1)];
+      (nextCheckbox || packingNewItemInput).focus();
     });
-    row.append(checkbox, copy, category, remove);
+    label.append(checkbox, checkmark, copy, category);
+    row.append(label, remove);
     packingChecklist.appendChild(row);
   });
 }
 
-packingDestinationInput.addEventListener('change', () => {
-  const previousDestination = state.packingGuidanceDestination.trim().toLocaleLowerCase();
-  const nextDestination = packingDestinationInput.value.trim().toLocaleLowerCase();
-  if (!state.packingGuidance.length || !previousDestination || previousDestination === nextDestination) return;
-  state.packingGuidance = [];
-  state.packingGuidanceDestination = '';
-  saveState();
-  renderPackingSuggestions();
-  packingAssistantStatus.textContent = t('packingGuidanceDestinationChanged');
+itineraryPackingGenerateButton.addEventListener('click', () => {
+  void generatePackingListForDestination(state.tripDestination || state.packingGuidanceDestination);
 });
 
-packingAssistantForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const destination = packingDestinationInput.value.trim();
+function setPackingAssistantStatus(message) {
+  packingAssistantStatus.textContent = message;
+  itineraryPackingStatus.textContent = message;
+}
+
+function setPackingGenerateButtonBusy(isBusy) {
+  const label = t(isBusy ? 'packingBoardThinking' : 'packingBoardGenerate');
+  itineraryPackingGenerateButton.disabled = isBusy;
+  itineraryPackingGenerateButton.classList.toggle('is-thinking', isBusy);
+  itineraryPackingGenerateButton.setAttribute('aria-busy', String(isBusy));
+  itineraryPackingGenerateButton.setAttribute('aria-label', label);
+  itineraryPackingGenerateButton.title = label;
+}
+
+async function generatePackingListForDestination(destination) {
+  destination = String(destination || '').trim();
   if (!destination) {
-    packingAssistantStatus.textContent = state.language === 'zh' ? '請輸入目的地。' : 'Enter a destination to create your packing list.';
-    packingDestinationInput.focus();
+    setPackingAssistantStatus(t('packingBoardGenerateMissingDestination'));
     return;
   }
-  generatePackingListBtn.disabled = true;
-  packingAssistantForm.setAttribute('aria-busy', 'true');
-  packingAssistantStatus.textContent = state.language === 'zh' ? 'Aitinerary 正在整理目的地打包建議…' : 'Aitinerary is preparing destination-specific packing suggestions…';
+  setPackingGenerateButtonBusy(true);
+  setPackingAssistantStatus(state.language === 'zh' ? 'Aitinerary 正在整理目的地打包建議…' : 'Aitinerary is preparing destination-specific packing suggestions…');
   try {
     if (!window.itinerarySync?.isConfigured()) throw new Error('Firebase is not configured');
     await window.itinerarySync.authenticate();
@@ -14541,9 +22135,9 @@ packingAssistantForm.addEventListener('submit', async (event) => {
       mode: 'packing-list',
       destination,
       ...tripDates,
-      passportCountry: packingPassportCountryInput.value.trim(),
-      preferences: packingRequestInput.value.trim(),
-      language: state.language || 'en',
+      passportCountry: '',
+      preferences: '',
+      language: state.language === 'zh' ? 'zh' : 'en',
     });
     setAIUsage(result.data?.usage || {});
     if (!Array.isArray(result.data?.items) || !Array.isArray(result.data?.guidance)) {
@@ -14551,7 +22145,14 @@ packingAssistantForm.addEventListener('submit', async (event) => {
         ? '行李清單 AI 服務需要更新。此功能不需要地圖資料；請部署更新後的 Firebase Function。'
         : 'The packing-list AI function needs an update. Packing suggestions do not use map data; deploy the updated Firebase Function and try again.');
     }
-    const existingByName = new Map(state.packingItems.map((item) => [item.name.trim().toLocaleLowerCase(), item]));
+    state.packingGuidanceDestination = destination;
+    state.tripDestination ||= destination;
+    state.packingGuidance = result.data.guidance;
+    const existingByName = new Map(state.packingItems.flatMap((item) => (
+      [item.name, item.translations?.en?.name, item.translations?.zh?.name]
+        .filter((name) => typeof name === 'string' && name.trim())
+        .map((name) => [name.trim().toLocaleLowerCase(), item])
+    )));
     const suggestions = result.data.items.map((suggestion) => {
       const existing = existingByName.get(suggestion.name.trim().toLocaleLowerCase());
       return {
@@ -14559,44 +22160,142 @@ packingAssistantForm.addEventListener('submit', async (event) => {
         name: suggestion.name,
         category: suggestion.category,
         reason: suggestion.reason,
+        translations: suggestion.translations,
         done: existing?.done || false,
         source: 'ai',
       };
     });
+    const localCurrencyName = getCurrencyNameForDestination(destination);
+    const currencySuggestion = suggestions.find((item) => getItineraryPackingCatalogItemForName(item.name)?.id === 'currency');
+    if (currencySuggestion) {
+      currencySuggestion.catalogId = 'currency';
+      if (localCurrencyName) currencySuggestion.name = localCurrencyName;
+    }
+    const transitCard = getDestinationTransitCard(destination);
+    if (transitCard) {
+      const transitCardLabel = getItineraryPackingItemLabel(itineraryPackingCatalog.find((item) => item.id === 'travel-card'));
+      const cardItem = suggestions.find((item) => item.name.toLocaleLowerCase().includes(transitCard.name.toLocaleLowerCase())
+        || /(?:transit|transport|travel|metro)\s+(?:card|pass)|(?:card|pass)\s+(?:for|in|to)\s+/i.test(item.name));
+      if (cardItem) {
+        cardItem.name = transitCardLabel;
+        cardItem.catalogId = 'travel-card';
+      } else {
+        const existing = existingByName.get(transitCardLabel.toLocaleLowerCase());
+        suggestions.push({
+          id: existing?.id || `packing-${createTripId()}`,
+          name: transitCardLabel,
+          category: 'Essentials',
+          reason: state.language === 'zh'
+            ? '常見的當地大眾運輸付款方式；請確認路線適用範圍。'
+            : 'A common local transit payment option; check coverage for your route.',
+          done: existing?.done || false,
+          source: 'ai',
+          catalogId: 'travel-card',
+          translations: {
+            en: { name: `${transitCard.name} card`, reason: 'A common local transit payment option; check coverage for your route.' },
+            zh: { name: `${transitCard.name} 交通卡`, reason: '常見的當地大眾運輸付款方式；請確認路線適用範圍。' },
+          },
+        });
+      }
+    }
+    const adapterTypes = window.packingAdapterUtils.getTravelAdapterTypes(
+      destination,
+      state.packingGuidance.find((tip) => getPackingGuidanceType(tip) === 'electric'),
+    );
+    if (adapterTypes.length) {
+      const adapterLabel = getItineraryPackingItemLabel(itineraryPackingCatalog.find((item) => item.id === 'adapter'));
+      const adapterItem = suggestions.find((item) => getItineraryPackingCatalogItemForName(item.name)?.id === 'adapter');
+      if (adapterItem) {
+        adapterItem.name = adapterLabel;
+        adapterItem.catalogId = 'adapter';
+      } else {
+        const existing = existingByName.get(adapterLabel.toLocaleLowerCase());
+        suggestions.push({
+          id: existing?.id || `packing-${createTripId()}`,
+          name: adapterLabel,
+          category: 'Electronics',
+          reason: state.language === 'zh'
+            ? `符合目的地常見的 ${adapterTypes.join('/')} 型插頭；請確認裝置電壓相容。`
+            : `Matches common Type ${adapterTypes.join('/')} plugs at the destination; confirm device voltage compatibility.`,
+          done: existing?.done || false,
+          source: 'ai',
+          catalogId: 'adapter',
+          translations: {
+            en: { name: `Type ${adapterTypes.join('/')} adapter`, reason: `Matches common Type ${adapterTypes.join('/')} plugs at the destination; confirm device voltage compatibility.` },
+            zh: { name: `${adapterTypes.join('/')} 型轉接頭`, reason: `符合目的地常見的 ${adapterTypes.join('/')} 型插頭；請確認裝置電壓相容。` },
+          },
+        });
+      }
+    }
     const suggestionNames = new Set(suggestions.map((item) => item.name.trim().toLocaleLowerCase()));
     const customItems = state.packingItems.filter((item) => item.source !== 'ai' && !suggestionNames.has(item.name.trim().toLocaleLowerCase()));
     state.packingItems = [...suggestions, ...customItems];
-    state.packingGuidance = result.data.guidance;
-    state.packingGuidanceDestination = destination;
-    state.tripDestination ||= destination;
+    const boardItemsAdded = addPackingSuggestionIconsToBoard();
     saveState();
     renderPackingSuggestions();
-    packingAssistantStatus.textContent = state.language === 'zh'
-      ? `已為 ${destination} 產生 ${suggestions.length} 個建議。簽證與入境資訊請以官方公告為準。`
-      : `Created ${suggestions.length} suggestions for ${destination}. Verify entry and visa details with official sources.`;
+    const creditStatus = result.data?.usage?.unlimited
+      ? state.language === 'zh' ? '測試帳號不扣除 AI 額度。' : 'No credit was charged for this test account.'
+      : state.language === 'zh' ? '已使用 1 點 AI 額度。' : 'Used 1 AI credit.';
+    setPackingAssistantStatus(state.language === 'zh'
+      ? `${creditStatus}為 ${destination} 產生 ${suggestions.length} 個建議，並將 ${boardItemsAdded} 個圖示加入打包板。簽證與入境資訊請以官方公告為準。`
+      : `${creditStatus} Created ${suggestions.length} suggestions for ${destination} and added ${boardItemsAdded} icons to the packing board. Verify visa and entry details with official sources.`);
   } catch (error) {
     console.error('Packing list generation failed', error);
-    packingAssistantStatus.textContent = state.language === 'zh'
-      ? `無法產生行李清單：${error.message || '請稍後再試。'}`
-      : `Could not create the packing list: ${error.message || 'Please try again.'}`;
+    setPackingAssistantStatus(state.language === 'zh'
+      ? '無法產生行李清單，請稍後再試。'
+      : 'Could not create the packing list. Please try again.');
   } finally {
-    generatePackingListBtn.disabled = false;
-    packingAssistantForm.setAttribute('aria-busy', 'false');
+    setPackingGenerateButtonBusy(false);
   }
-});
+}
+
+function addPackingChecklistItem(name, statusElement) {
+  if (state.packingItems.length >= 100) {
+    statusElement.textContent = state.language === 'zh' ? '清單最多可有 100 個項目。' : 'The packing checklist can contain up to 100 items.';
+    return false;
+  }
+  state.packingItems.push({ id: `packing-${createTripId()}`, name, category: state.language === 'zh' ? '自訂' : 'Custom', reason: '', done: false, source: 'custom' });
+  statusElement.textContent = '';
+  saveState();
+  renderPackingSuggestions();
+  return true;
+}
 
 packingItemForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const name = packingNewItemInput.value.trim();
-  if (!name) return;
-  if (state.packingItems.length >= 100) {
-    packingAssistantStatus.textContent = state.language === 'zh' ? '清單最多可有 100 個項目。' : 'The packing checklist can contain up to 100 items.';
+  if (!name || !addPackingChecklistItem(name, packingAssistantStatus)) return;
+  packingNewItemInput.value = '';
+});
+
+itineraryPackingItemInput.addEventListener('input', () => {
+  itineraryPackingStatus.textContent = '';
+  renderItineraryPackingSuggestions();
+});
+
+itineraryPackingItemInput.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowDown') {
+    const firstSuggestion = itineraryPackingSuggestions.querySelector('button');
+    if (firstSuggestion) {
+      event.preventDefault();
+      firstSuggestion.focus();
+    }
+  }
+  if (event.key === 'Escape') {
+    itineraryPackingSuggestions.hidden = true;
+    itineraryPackingItemInput.setAttribute('aria-expanded', 'false');
+  }
+});
+
+itineraryPackingItemForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const [match] = getItineraryPackingMatches(itineraryPackingItemInput.value);
+  if (match) {
+    addItineraryPackingCatalogItem(match);
     return;
   }
-  state.packingItems.push({ id: `packing-${createTripId()}`, name, category: state.language === 'zh' ? '自訂' : 'Custom', reason: '', done: false, source: 'custom' });
-  packingNewItemInput.value = '';
-  saveState();
-  renderPackingSuggestions();
+  itineraryPackingStatus.textContent = getItineraryPackingCopy().noResults;
+  renderItineraryPackingSuggestions();
 });
 
 shoppingHaulForm.addEventListener('submit', async (event) => {
@@ -14613,7 +22312,16 @@ shoppingHaulForm.addEventListener('submit', async (event) => {
     });
   }
   const name = shoppingHaulName.value.trim();
-  if ((!activity && !editingShoppingActivity) || !name) return;
+  if (!activity && !editingShoppingActivity) {
+    if (cartTutorialActive && cartTutorialCurrentStep === 'cart-save') showCartTutorialStep('cart-stop');
+    return;
+  }
+  if (!name) {
+    if (cartTutorialActive && cartTutorialCurrentStep === 'cart-save') {
+      showCartTutorialStep('cart-name', 'cartTutorialNameRequired');
+    }
+    return;
+  }
   const targetActivity = editingShoppingActivity || activity;
   if (editingShoppingItem) {
     editingShoppingItem.name = name;
@@ -14636,6 +22344,7 @@ shoppingHaulForm.addEventListener('submit', async (event) => {
   shoppingHaulSubmitBtn.textContent = 'Add item';
   shoppingHaulModal.classList.add('hidden');
   render();
+  if (cartTutorialActive) completeCartTutorial();
 });
 
 openShoppingHaulFormBtn.addEventListener('click', () => {
@@ -14673,7 +22382,10 @@ removeShoppingHaulItemBtn.addEventListener('click', () => {
 
 closeShoppingHaulFormBtn.addEventListener('click', () => shoppingHaulModal.classList.add('hidden'));
 shoppingHaulModal.addEventListener('click', (event) => {
-  if (event.target === shoppingHaulModal) shoppingHaulModal.classList.add('hidden');
+  if (event.target === shoppingHaulModal) {
+    shoppingHaulModal.classList.add('hidden');
+    if (cartTutorialActive && cartTutorialCurrentStep.startsWith('cart-')) finishCartTutorial();
+  }
 });
 
 function renderProfile(days) {
@@ -14724,10 +22436,10 @@ function getExplicitAirportCode(airportName) {
 
 function renderProfileTripQr() {
   if (!profileTripQr || typeof QRCode === 'undefined' || !state.activeTripId) return;
-  const shareUrl = getActiveTripShareUrl();
+  const joinUrl = getActiveTripJoinUrl();
   profileTripQr.replaceChildren();
   new QRCode(profileTripQr, {
-    text: shareUrl.toString(),
+    text: joinUrl.toString(),
     width: 152,
     height: 152,
     colorDark: '#0b3695',
@@ -14736,7 +22448,7 @@ function renderProfileTripQr() {
   });
   profileTripQrLarge.replaceChildren();
   new QRCode(profileTripQrLarge, {
-    text: shareUrl.toString(),
+    text: joinUrl.toString(),
     width: 496,
     height: 496,
     colorDark: '#0b3695',
@@ -14816,11 +22528,18 @@ function renderTripLibrary() {
     button.type = 'button';
     button.className = 'profile-trip-select';
     button.disabled = trip.id === state.activeTripId;
+    const selectionMark = document.createElement('span');
+    selectionMark.className = 'profile-trip-selection-mark';
+    selectionMark.setAttribute('aria-hidden', 'true');
+    const folderIcon = document.createElement('span');
+    folderIcon.className = 'profile-trip-file-icon';
+    folderIcon.setAttribute('aria-hidden', 'true');
+    folderIcon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3.5 6.75h6l2 2h9a1.75 1.75 0 0 1 1.75 1.75v7A1.75 1.75 0 0 1 20.5 19.25h-17A1.75 1.75 0 0 1 1.75 17.5v-9A1.75 1.75 0 0 1 3.5 6.75Z"/><path d="M2.25 10h19.5"/></svg>';
     const tripName = document.createElement('strong');
     tripName.textContent = tripData.tripName || (state.language === 'zh' ? '未命名行程' : 'Untitled trip');
-    const passLabel = document.createElement('small');
-    passLabel.className = 'profile-trip-pass-label';
-    passLabel.textContent = state.language === 'zh' ? '行程資料夾' : 'TRIP FOLDER';
+    const tripHeading = document.createElement('span');
+    tripHeading.className = 'profile-trip-heading';
+    tripHeading.appendChild(tripName);
     const tripMeta = document.createElement('span');
     tripMeta.className = 'profile-trip-meta';
     const destination = document.createElement('span');
@@ -14833,10 +22552,52 @@ function renderTripLibrary() {
       current.textContent = t('currentTrip');
       tripMeta.appendChild(current);
     }
-    button.append(passLabel, tripName, tripMeta);
+    button.append(selectionMark, folderIcon, tripHeading, tripMeta);
     entry.appendChild(button);
     const actions = document.createElement('div');
     actions.className = 'profile-trip-actions';
+    const likeSummary = tripLikeSummaries.get(trip.id);
+    if (likeSummary?.isMember === true) {
+      const likeButton = document.createElement('button');
+      likeButton.type = 'button';
+      likeButton.className = 'profile-trip-like-toggle';
+      likeButton.innerHTML = '<svg viewBox="0 0 170 166" aria-hidden="true"><path d="M89.1 10.6C86 12.8 84 17.9 84 23.7c-.1 6-3.5 16.2-8 23.7a120 120 0 0 1-21.2 23c-3.3 2.5-3.7 2.5-6.4 1.1C46.2 70.4 42 70 31.2 70 16 70 11.1 71.1 9.1 74.8c-1.5 2.9-1.5 75.2 0 78.5 1.8 4 4.9 4.7 21.7 4.7 17.4 0 20.1-.7 21.6-5.5 1.3-4 1.3-4 2.9-2.6.8.6 4.8 2.3 8.8 3.8 7.3 2.6 7.8 2.7 38.9 3 31.3.4 31.5.4 36-1.9q9-4.5 9-14.3c0-4.5.4-5.5 3.4-8.4a16 16 0 0 0 4.5-15.5c-.9-3.3-.8-4.1.9-6 4.6-5 5.8-12.7 2.8-18.6-1.3-2.8-1.3-3.4.4-7.3 3.2-6.9 2-13.7-3.1-18.4-3.9-3.5-9.4-4.3-29-4.3h-18.6l2.3-9.8c3.8-15.5 3.1-27.9-1.9-35.3S94.9 6.6 89.1 10.6m13.4 5.6c7.1 5.5 8.4 18.5 3.9 37a50 50 0 0 0-2.1 12.2c.6 1.4 3.5 1.6 21.7 1.6 22.6 0 26.2.6 29.4 5.1.9 1.3 1.6 3.6 1.6 5.2 0 3.4-2.4 8.2-4.5 9s-1.9 3 .5 5.2c1 .9 2.4 3.3 3 5.1 1 2.8.8 4-.7 7.1-1 2.1-2.9 4.3-4.1 4.9-4.1 2-4.4 2.9-2 5.9 3.2 4.1 2.9 9.7-.8 13.6-1.5 1.6-3.6 2.9-4.6 2.9-2.3 0-3.5 2.7-1.9 4.3s1.4 8.9-.5 11.5c-3.4 4.9-5.2 5.2-36.1 5.2-15.9 0-30.8-.5-33.2-1.1-2.5-.5-7.7-2.4-11.8-4l-7.3-3.1V78.1l7.3-6c17.3-14.3 26.4-29.3 28.6-47.2.6-4.5 1.6-8.8 2.2-9.5 1.8-2.2 8.2-1.7 11.4.8M46.8 75.8c.9.7 1.2 9.1 1 38.8l-.3 37.9-15.9.3q-16 .3-17.2-.9c-1.9-1.6-2.1-73.8-.2-75.7 1.4-1.4 30.5-1.7 32.6-.4"/></svg>';
+      const likeCount = document.createElement('span');
+      likeCount.className = 'profile-trip-like-count';
+      likeButton.appendChild(likeCount);
+      updateTripLikeButton(likeButton, trip, likeSummary);
+      likeButton.addEventListener('click', async () => {
+        likeButton.disabled = true;
+        try {
+          const result = await window.itinerarySync.toggleTripLike(trip.id);
+          if (typeof result?.liked !== 'boolean' || !Number.isFinite(Number(result.likesCount))) {
+            throw new Error('The like update returned an invalid response.');
+          }
+          setTripLikeSummary(trip.id, {
+            isMember: true,
+            liked: result.liked,
+            likesCount: result.likesCount,
+          });
+        } catch (error) {
+          console.error('Could not update trip like', error);
+          let status = entry.querySelector('.profile-trip-like-status');
+          if (!status) {
+            status = document.createElement('span');
+            status.className = 'profile-trip-like-status';
+            status.setAttribute('role', 'status');
+            status.setAttribute('aria-live', 'polite');
+            entry.appendChild(status);
+          }
+          status.textContent = state.language === 'zh'
+            ? '無法更新讚好，請重試。'
+            : 'Could not update the like. Please try again.';
+          status.hidden = false;
+        } finally {
+          if (likeButton.isConnected) likeButton.disabled = false;
+        }
+      });
+      actions.appendChild(likeButton);
+    }
     const dragHandle = document.createElement('button');
     dragHandle.type = 'button';
     dragHandle.className = 'profile-trip-drag-handle';
@@ -14856,37 +22617,253 @@ function renderTripLibrary() {
       }
     });
     actions.appendChild(dragHandle);
-    if (trip.id !== state.activeTripId) {
+    const isCurrentTrip = trip.id === state.activeTripId;
+    if (!isCurrentTrip) {
       button.addEventListener('click', () => loadTripFromLibrary(trip.id, button));
-      const removeButton = document.createElement('button');
-      removeButton.type = 'button';
-      removeButton.className = 'profile-trip-remove';
-      removeButton.innerHTML = '<span class="cross-glyph" aria-hidden="true">×</span>';
-      const ownedTrip = ownedTripIds.has(trip.id);
-      removeButton.title = ownedTrip
+    }
+    const removeButton = document.createElement('button');
+    removeButton.type = 'button';
+    removeButton.className = 'profile-trip-remove';
+    removeButton.innerHTML = '<span class="cross-glyph" aria-hidden="true">×</span>';
+    const ownedTrip = ownedTripIds.has(trip.id);
+    removeButton.disabled = isCurrentTrip;
+    removeButton.title = isCurrentTrip
+      ? t('currentTripCannotRemove')
+      : ownedTrip
         ? t('removeSavedTrip')
         : (state.language === 'zh' ? '關閉共享行程' : 'Close shared trip');
-      removeButton.setAttribute('aria-label', removeButton.title);
+    removeButton.setAttribute('aria-label', removeButton.title);
+    if (!isCurrentTrip) {
       removeButton.addEventListener('click', () => {
         openTripRemoveDialog(trip, removeButton, ownedTrip);
       });
-      actions.appendChild(removeButton);
     }
+    actions.appendChild(removeButton);
     entry.appendChild(actions);
     profileTripLibrary.appendChild(entry);
   });
   initTripFolderDragging();
   renderSavedRoutePanel();
+  renderTravelerProfileSummary();
+  renderFreeTripPlanLimitNotice();
 }
 
-function reorderTripFolder(entry, targetIndex) {
+function getFreeTripPlanCount() {
+  const account = window.itinerarySync?.getCurrentUser?.();
+  if (account && !account.anonymous && tripLibraryCloudResolved) {
+    return [...tripLikeSummaries.values()].filter((summary) => summary.isMember).length;
+  }
+  const tripIds = new Set((state.tripLibrary || []).map((trip) => trip.id).filter(Boolean));
+  const activeTrip = tripLikeSummaries.get(state.activeTripId);
+  if (state.activeTripId && (!account || account.anonymous || ownedTripIds.has(state.activeTripId) || activeTrip?.isMember)) {
+    tripIds.add(state.activeTripId);
+  }
+  return tripIds.size;
+}
+
+function renderFreeTripPlanLimitNotice(minimumCount = 0) {
+  const notice = document.getElementById('freeTripPlanLimitNotice');
+  if (!notice) return;
+  const count = Math.max(getFreeTripPlanCount(), minimumCount);
+  document.getElementById('freeTripPlanLimitCount').textContent = `${count} / ${FREE_TRIP_PLAN_LIMIT}`;
+  notice.hidden = count < FREE_TRIP_PLAN_LIMIT;
+  if (!notice.hidden) {
+    document.getElementById('freeTripPlanLimitMessage').textContent = t('freeTripPlanLimitReached');
+  }
+  updateSubscriptionPlanUsage();
+}
+
+function updateSubscriptionPlanUsage() {
+  const usage = document.getElementById('subscriptionPlanUsageCount');
+  if (usage) usage.textContent = `${getFreeTripPlanCount()} / ${FREE_TRIP_PLAN_LIMIT}`;
+}
+
+let accountStorageTier = 'free';
+
+function formatStorageBytes(value) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1).replace(/\.0$/, '')} GB`;
+  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1).replace(/\.0$/, '')} MB`;
+  if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} KB`;
+  return `${Math.floor(bytes)} B`;
+}
+
+function updateSubscriptionStoragePlan(tier) {
+  accountStorageTier = tier === 'pro' ? 'pro' : 'free';
+  const isPro = accountStorageTier === 'pro';
+  const planKey = isPro ? 'proTier' : 'freeTier';
+  const planLabel = t(planKey);
+  const currentTier = document.getElementById('subscriptionCurrentTier');
+  const mobilePlanBadge = document.getElementById('mobileSettingsPlanBadge');
+  if (currentTier) {
+    currentTier.dataset.i18n = planKey;
+    currentTier.textContent = planLabel;
+  }
+  if (mobilePlanBadge) {
+    mobilePlanBadge.dataset.i18n = planKey;
+    mobilePlanBadge.textContent = planLabel;
+  }
+  document.querySelectorAll('[data-plan-current="free"]').forEach((badge) => {
+    badge.hidden = isPro;
+  });
+  document.querySelectorAll('[data-plan-current="pro"]').forEach((badge) => {
+    badge.hidden = !isPro;
+  });
+  const comingSoonBadge = document.querySelector('[data-plan-coming-soon]');
+  if (comingSoonBadge) comingSoonBadge.hidden = isPro;
+  const proStatus = document.querySelector('[data-pro-status]');
+  if (proStatus) {
+    proStatus.dataset.i18n = isPro ? 'proActive' : 'proComingSoon';
+    proStatus.textContent = t(isPro ? 'proActive' : 'proComingSoon');
+  }
+}
+
+async function updateSubscriptionStorageUsage() {
+  const usageElement = document.getElementById('subscriptionStorageUsageCount');
+  if (!usageElement) return;
+  usageElement.textContent = '…';
+  if (!window.itinerarySync?.isConfigured?.()) {
+    usageElement.textContent = t('storageUsageUnavailable');
+    return;
+  }
+  try {
+    await window.itinerarySync.authenticate();
+    const result = await getFriendCallable('getStorageUsage', { timeout: 300000 })();
+    const usage = result.data || {};
+    if (!Number.isFinite(Number(usage.usedBytes)) || !Number.isFinite(Number(usage.quotaBytes))) {
+      throw new Error('Storage usage response is invalid');
+    }
+    updateSubscriptionStoragePlan(usage.tier);
+    usageElement.textContent = `${formatStorageBytes(usage.usedBytes)} / ${formatStorageBytes(usage.quotaBytes)}`;
+  } catch (error) {
+    console.error('Storage usage lookup failed', error);
+    usageElement.textContent = t('storageUsageUnavailable');
+  }
+}
+
+let subscriptionAIUsageRequest = 0;
+
+async function updateSubscriptionAIUsage() {
+  const usageElement = document.getElementById('subscriptionAIUsageCount');
+  if (!usageElement) return;
+  const requestId = ++subscriptionAIUsageRequest;
+  usageElement.textContent = '…';
+  try {
+    if (!window.itinerarySync?.isConfigured?.()) throw new Error('Firebase is not configured');
+    const uid = await window.itinerarySync.authenticate();
+    const result = await getFriendCallable('getAIUsageStatus')();
+    if (requestId !== subscriptionAIUsageRequest) return;
+    if (!uid || uid !== window.itinerarySync.getUid()) throw new Error('Account changed while loading AI usage');
+    const usage = result.data;
+    if (usage?.unlimited === true) {
+      usageElement.textContent = t('subscriptionAIUnlimited');
+    } else {
+      if (!Number.isInteger(usage?.limit) || usage.limit < 0
+        || !Number.isInteger(usage.remaining) || usage.remaining < 0 || usage.remaining > usage.limit) {
+        throw new Error('AI usage response is invalid');
+      }
+      usageElement.textContent = `${usage.limit - usage.remaining} / ${usage.limit}`;
+    }
+  } catch (error) {
+    if (requestId !== subscriptionAIUsageRequest) return;
+    console.error('AI usage lookup failed', error);
+    usageElement.textContent = t('storageUsageUnavailable');
+  }
+}
+
+function canAddFreeTripPlan() {
+  const count = getFreeTripPlanCount();
+  if (count < FREE_TRIP_PLAN_LIMIT) return true;
+  renderFreeTripPlanLimitNotice();
+  return false;
+}
+
+document.getElementById('freeTripPlanPlansBtn').addEventListener('click', () => openSubscriptionDialog(true));
+
+function normalizeTripLikesCount(value) {
+  const count = Number(value);
+  return Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+}
+
+function updateTripLikeButton(button, trip, summary) {
+  const liked = summary.liked === true;
+  const likesCount = normalizeTripLikesCount(summary.likesCount);
+  const tripName = trip.data?.tripName || (state.language === 'zh' ? '未命名行程' : 'Untitled trip');
+  button.classList.toggle('is-liked', liked);
+  button.setAttribute('aria-pressed', String(liked));
+  button.setAttribute('aria-label', state.language === 'zh'
+    ? `${liked ? '取消讚好' : '讚好'}${tripName}，${likesCount} 個讚`
+    : `${liked ? 'Unlike' : 'Like'} ${tripName}, ${likesCount} likes`);
+  button.title = state.language === 'zh'
+    ? `${liked ? '取消讚好' : '讚好'} · ${likesCount}`
+    : `${liked ? 'Unlike' : 'Like'} · ${likesCount}`;
+  button.querySelector('.profile-trip-like-count').textContent = String(likesCount);
+}
+
+function setTripLikeSummary(tripId, updates) {
+  const previous = tripLikeSummaries.get(tripId) || { isMember: false, liked: false, likesCount: 0 };
+  const summary = {
+    ...previous,
+    ...updates,
+    likesCount: normalizeTripLikesCount(updates.likesCount ?? previous.likesCount),
+  };
+  tripLikeSummaries.set(tripId, summary);
+
+  const entry = [...profileTripLibrary.children].find((item) => item.dataset.tripId === tripId);
+  if (!entry) {
+    renderTravelerProfileSummary();
+    return;
+  }
+  const button = entry.querySelector('.profile-trip-like-toggle');
+  if (summary.isMember && !button) {
+    renderTripLibrary();
+    return;
+  }
+  if (!summary.isMember) {
+    button?.remove();
+  } else {
+    const trip = (state.tripLibrary || []).find((item) => item.id === tripId);
+    if (trip && button) updateTripLikeButton(button, trip, summary);
+  }
+  const status = entry.querySelector('.profile-trip-like-status');
+  if (status) {
+    status.textContent = '';
+    status.hidden = true;
+  }
+  renderTravelerProfileSummary();
+}
+
+function reorderTripFolder(entry, targetIndex, draggable = null) {
   const entries = [...profileTripLibrary.children];
   const currentIndex = entries.indexOf(entry);
   if (currentIndex < 0 || targetIndex < 0 || targetIndex >= entries.length || targetIndex === currentIndex) return false;
-  const siblings = entries.filter((item) => item !== entry);
-  const flipState = window.Flip && !prefersReducedMotion() ? window.Flip.getState(siblings) : null;
-  profileTripLibrary.insertBefore(entry, siblings[targetIndex] || null);
-  if (flipState) window.Flip.from(flipState, { duration: 0.2, ease: 'power2.out', absolute: false });
+
+  const { gsap, Flip } = window;
+  const targetEntry = entries[targetIndex];
+  if (draggable && gsap) {
+    gsap.set(entry, { clearProps: 'transform' });
+    draggable.x = 0;
+    draggable.y = 0;
+    draggable.update();
+  }
+  const sourceTop = entry.getBoundingClientRect().top;
+  const targetTop = targetEntry.getBoundingClientRect().top;
+  const targetTravel = targetTop - sourceTop;
+  const flipState = !draggable && Flip && !prefersReducedMotion() ? Flip.getState(entries) : null;
+
+  [entries[currentIndex], entries[targetIndex]] = [entries[targetIndex], entries[currentIndex]];
+  profileTripLibrary.append(...entries);
+  if (flipState) {
+    Flip.from(flipState, { duration: 0.24, ease: 'power2.inOut' });
+  } else if (draggable && gsap && !prefersReducedMotion()) {
+    gsap.set(targetEntry, { y: targetTravel, zIndex: 19 });
+    gsap.to(targetEntry, {
+      y: 0,
+      duration: 0.24,
+      ease: 'power2.inOut',
+      onComplete: () => gsap.set(targetEntry, { clearProps: 'transform,zIndex' }),
+    });
+  }
   [...profileTripLibrary.children].forEach((item, index) => item.setAttribute('aria-posinset', String(index + 1)));
   return true;
 }
@@ -14900,56 +22877,87 @@ function saveTripFolderOrder() {
 }
 
 function initTripFolderDragging() {
-  const { gsap, Draggable, Flip } = window;
-  if (!gsap || !Draggable || !Flip) {
-    console.error('Trip folder dragging requires GSAP Draggable and Flip plugins.');
+  const { gsap, Draggable } = window;
+  if (!gsap || !Draggable) {
+    console.error('Trip folder dragging requires GSAP and the Draggable plugin.');
     return;
   }
-  gsap.registerPlugin(Draggable, Flip);
+  gsap.registerPlugin(Draggable);
   const entries = [...profileTripLibrary.children];
   tripFolderDraggables = entries.flatMap((entry) => {
+    const dragHandle = entry.querySelector('.profile-trip-drag-handle');
+    if (!dragHandle) return [];
+
+    let hasMoved = false;
     let startingOrder = [];
+    let dropEntries = [];
+    let dropTarget = null;
+    const settleDrag = (draggable) => {
+      entry.classList.remove('is-dragging');
+      draggable.x = 0;
+      draggable.y = 0;
+      draggable.update();
+      gsap.set(entry, { clearProps: 'transform,zIndex' });
+    };
+
     return Draggable.create(entry, {
-      type: 'x,y',
-      trigger: entry.querySelector('.profile-trip-drag-handle'),
+      type: 'y',
+      trigger: dragHandle,
       dragClickables: true,
       minimumMovement: 4,
+      autoScroll: 1,
       onPress() {
+        hasMoved = false;
+        dropTarget = null;
         startingOrder = [...profileTripLibrary.children].map((item) => item.dataset.tripId);
+        dropEntries = [...profileTripLibrary.children];
         this.target.classList.add('is-dragging');
-        gsap.to(this.target, { scale: 1.03, duration: 0.16, ease: 'power2.out' });
       },
-      onDrag() {
-        const dragged = this.target;
-        const rect = dragged.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
-        const target = [...profileTripLibrary.children].find((item) => {
-          if (item === dragged) return false;
-          const bounds = item.getBoundingClientRect();
-          return centerX >= bounds.left && centerX <= bounds.right
-            && centerY >= bounds.top && centerY <= bounds.bottom;
-        });
-        if (!target) return;
-        const entriesNow = [...profileTripLibrary.children];
-        const fromIndex = entriesNow.indexOf(dragged);
-        const targetIndex = entriesNow.indexOf(target);
-        const nextIndex = targetIndex + (fromIndex < targetIndex ? 1 : 0);
-        reorderTripFolder(dragged, nextIndex);
+      onDrag(event) {
+        hasMoved = true;
+        const pointerY = event?.clientY
+          ?? event?.touches?.[0]?.clientY
+          ?? event?.changedTouches?.[0]?.clientY
+          ?? this.pointerY;
+        dropTarget = dropEntries
+          .filter((candidate) => candidate !== entry)
+          .reduce((closest, candidate) => {
+            const bounds = candidate.getBoundingClientRect();
+            const distance = Math.abs(pointerY - (bounds.top + bounds.height / 2));
+            return !closest || distance < closest.distance
+              ? { entry: candidate, distance }
+              : closest;
+          }, null)?.entry || null;
       },
       onRelease() {
         const draggable = this;
-        const draggedEntry = this.target;
+        const targetEntry = hasMoved ? dropTarget : null;
+        const targetBounds = targetEntry?.getBoundingClientRect();
+        const entryBounds = entry.getBoundingClientRect();
+        const entryCenterY = entryBounds.top + entryBounds.height / 2;
+        const targetCenterY = targetBounds
+          ? targetBounds.top + targetBounds.height / 2
+          : entryCenterY - draggable.y;
+        const settleY = targetEntry
+          ? draggable.y + targetCenterY - entryCenterY
+          : 0;
+
         gsap.to(draggable, {
-          x: 0,
-          y: 0,
-          duration: 0.22,
+          y: settleY,
+          duration: prefersReducedMotion() ? 0 : targetEntry ? 0.28 : 0.22,
           ease: 'power3.out',
           onUpdate: () => draggable.update(),
           onComplete: () => {
             draggable.update();
-            draggedEntry.classList.remove('is-dragging');
-            gsap.set(draggedEntry, { clearProps: 'transform,zIndex' });
+            const targetIndex = targetEntry
+              ? [...profileTripLibrary.children].indexOf(targetEntry)
+              : -1;
+            if (targetEntry && reorderTripFolder(entry, targetIndex, draggable)) {
+              entry.classList.remove('is-dragging');
+              saveTripFolderOrder();
+              return;
+            }
+            settleDrag(draggable);
             const finalOrder = [...profileTripLibrary.children].map((item) => item.dataset.tripId);
             if (finalOrder.some((tripId, index) => tripId !== startingOrder[index])) saveTripFolderOrder();
           },
@@ -15054,8 +23062,13 @@ async function loadTripFromLibrary(tripId, triggerButton) {
   triggerButton.disabled = true;
   try {
     const previousTripId = state.activeTripId;
-    saveState();
+    saveState({ scheduleCloudSave: false });
+    if (legacyAttachmentConflictTrips.has(previousTripId)) {
+      showLegacyAttachmentConflict();
+      throw new Error('Trip sync is paused to protect a local attachment.');
+    }
     if (collaborationStarted && window.itinerarySync?.isConfigured()) {
+      await cloudSavePromise;
       const saved = await window.itinerarySync.save(previousTripId, createTripSnapshot());
       if (!saved) throw new Error('The active trip could not be synced before switching.');
     }
@@ -15065,7 +23078,7 @@ async function loadTripFromLibrary(tripId, triggerButton) {
     Object.keys(state).forEach((key) => delete state[key]);
     Object.assign(state, selected.data, { tripLibrary, activeTripId: tripId });
     activeAccessMembers = {};
-    saveState();
+    saveState({ scheduleCloudSave: false });
 
     const tripUrl = new URL(window.location.href);
     tripUrl.searchParams.set('trip', tripId);
@@ -15073,9 +23086,13 @@ async function loadTripFromLibrary(tripId, triggerButton) {
     window.location.reload();
   } catch (error) {
     console.error('Could not switch trips', error);
-    profileAccountError.textContent = state.language === 'zh'
-      ? '切換前無法同步目前行程，請檢查網路後重試。'
-      : 'Could not sync the current trip before switching. Check your connection and try again.';
+    profileAccountError.textContent = legacyAttachmentConflictTrips.has(state.activeTripId)
+      ? (state.language === 'zh'
+        ? '為保護本機附件，已暫停同步。請先匯出行程備份。'
+        : 'Sync is paused to protect a local attachment. Export a trip backup first.')
+      : (state.language === 'zh'
+        ? '切換前無法同步目前行程，請檢查網路後重試。'
+        : 'Could not sync the current trip before switching. Check your connection and try again.');
     triggerButton.disabled = false;
   }
 }
@@ -15099,8 +23116,8 @@ async function removeTripFromLibrary(tripId, removeButton) {
 
 let pendingTripRemoval = null;
 let tripRemoveDialogAnimation = null;
-let tripRemoveSliderThumbTo = null;
-let tripRemoveSliderFillTo = null;
+let tripRemoveHoldTimer = null;
+let tripRemoveHoldCompleted = false;
 
 function openTripRemoveDialog(trip, removeButton, ownedTrip) {
   pendingTripRemoval = { tripId: trip.id, removeButton, ownedTrip };
@@ -15108,57 +23125,76 @@ function openTripRemoveDialog(trip, removeButton, ownedTrip) {
   tripRemoveTitle.textContent = t('removeTripTitle');
   tripRemoveMessage.textContent = t(ownedTrip ? 'removeTripOwnedMessage' : 'removeTripSharedMessage')
     .replace('{name}', tripName);
-  tripRemoveSliderLabel.textContent = t(ownedTrip ? 'slideToDeleteTrip' : 'slideToLeaveTrip');
-  tripRemoveSlider.setAttribute('aria-label', tripRemoveSliderLabel.textContent);
-  tripRemoveSlider.value = '0';
-  tripRemoveSlider.disabled = false;
-  tripRemoveStatus.textContent = '';
   cancelTripRemove.textContent = t('cancel');
+  resetTripRemoveHold();
   tripRemoveDialog.showModal();
-  resetTripRemoveSliderAnimation();
   animateTripRemoveDialogIn();
-  tripRemoveSlider.focus();
+  cancelTripRemove.focus();
 }
 
 function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function resetTripRemoveSliderAnimation() {
-  const gsap = window.gsap;
-  if (gsap) {
-    gsap.killTweensOf([tripRemoveSliderThumb, tripRemoveSliderFill]);
-    gsap.set(tripRemoveSliderThumb, { x: 0 });
-    gsap.set(tripRemoveSliderFill, { scaleX: 0, transformOrigin: 'left center' });
-    tripRemoveSliderThumbTo = prefersReducedMotion()
-      ? null
-      : gsap.quickTo(tripRemoveSliderThumb, 'x', { duration: 0.1, ease: 'power2.out' });
-    tripRemoveSliderFillTo = prefersReducedMotion()
-      ? null
-      : gsap.quickTo(tripRemoveSliderFill, 'scaleX', { duration: 0.1, ease: 'power2.out' });
-    return;
-  }
-  tripRemoveSliderThumb.style.transform = 'translateX(0)';
-  tripRemoveSliderFill.style.transform = 'scaleX(0)';
-  tripRemoveSliderThumbTo = null;
-  tripRemoveSliderFillTo = null;
+function getTripRemoveHoldDurationMs() {
+  const duration = Number.parseFloat(
+    getComputedStyle(tripRemoveHoldButton).getPropertyValue('--trip-remove-hold-duration'),
+  );
+  return Number.isFinite(duration) && duration > 0 ? duration : 1500;
 }
 
-function updateTripRemoveSliderAnimation() {
-  const progress = Number(tripRemoveSlider.value) / 100;
-  const distance = Math.max(0, tripRemoveSlider.closest('.trip-remove-slider').clientWidth - tripRemoveSliderThumb.offsetWidth - 8);
-  if (tripRemoveSliderThumbTo && tripRemoveSliderFillTo) {
-    tripRemoveSliderThumbTo(distance * progress);
-    tripRemoveSliderFillTo(progress);
-    return;
+function setTripRemoveHoldLabel(text) {
+  tripRemoveHoldLabel.textContent = text;
+  tripRemoveHoldFillLabel.textContent = text;
+}
+
+function resetTripRemoveHold(preserveStatus = false) {
+  if (tripRemoveHoldTimer !== null) {
+    clearTimeout(tripRemoveHoldTimer);
+    tripRemoveHoldTimer = null;
   }
-  if (window.gsap) {
-    window.gsap.set(tripRemoveSliderThumb, { x: distance * progress });
-    window.gsap.set(tripRemoveSliderFill, { scaleX: progress, transformOrigin: 'left center' });
-    return;
-  }
-  tripRemoveSliderThumb.style.transform = `translateX(${distance * progress}px)`;
-  tripRemoveSliderFill.style.transform = `scaleX(${progress})`;
+  tripRemoveHoldCompleted = false;
+  tripRemoveHoldButton.classList.remove('is-holding', 'is-complete');
+  tripRemoveHoldButton.disabled = false;
+  tripRemoveHoldButton.removeAttribute('aria-busy');
+  setTripRemoveHoldLabel(t(pendingTripRemoval?.ownedTrip ? 'holdToDeleteTrip' : 'holdToLeaveTrip'));
+  tripRemoveHoldHint.textContent = t('holdToConfirmHint')
+    .replace('{seconds}', String(getTripRemoveHoldDurationMs() / 1000));
+  tripRemoveStatus.classList.remove('visually-hidden');
+  if (!preserveStatus) tripRemoveStatus.textContent = '';
+}
+
+function cancelTripRemoveHold() {
+  if (tripRemoveHoldTimer === null) return;
+  clearTimeout(tripRemoveHoldTimer);
+  tripRemoveHoldTimer = null;
+  tripRemoveHoldButton.classList.remove('is-holding', 'is-complete');
+  setTripRemoveHoldLabel(t(pendingTripRemoval?.ownedTrip ? 'holdToDeleteTrip' : 'holdToLeaveTrip'));
+  tripRemoveStatus.textContent = '';
+  tripRemoveStatus.classList.remove('visually-hidden');
+}
+
+function startTripRemoveHold(event) {
+  if (event.type === 'pointerdown' && event.button !== 0) return;
+  if (tripRemoveHoldTimer !== null || tripRemoveHoldCompleted || tripRemoveHoldButton.disabled) return;
+
+  event.preventDefault();
+  tripRemoveHoldButton.classList.add('is-holding');
+  setTripRemoveHoldLabel(t('keepHolding'));
+  tripRemoveStatus.textContent = t('keepHolding');
+  tripRemoveStatus.classList.add('visually-hidden');
+  tripRemoveHoldTimer = window.setTimeout(() => {
+    tripRemoveHoldTimer = null;
+    tripRemoveHoldCompleted = true;
+    tripRemoveHoldButton.classList.remove('is-holding');
+    tripRemoveHoldButton.classList.add('is-complete');
+    tripRemoveHoldButton.disabled = true;
+    tripRemoveHoldButton.setAttribute('aria-busy', 'true');
+    setTripRemoveHoldLabel(t('removingTrip'));
+    tripRemoveStatus.textContent = t('removingTrip');
+    tripRemoveStatus.classList.add('visually-hidden');
+    void completeTripRemoval();
+  }, getTripRemoveHoldDurationMs());
 }
 
 function animateTripRemoveDialogIn() {
@@ -15166,7 +23202,7 @@ function animateTripRemoveDialogIn() {
   if (!gsap || prefersReducedMotion()) return;
   tripRemoveDialogAnimation?.kill();
   tripRemoveDialog.style.transition = 'none';
-  const contents = tripRemoveDialog.querySelectorAll('.trip-remove-warning, h2, #tripRemoveMessage, .trip-remove-slider, .trip-remove-cancel');
+  const contents = tripRemoveDialog.querySelectorAll('.trip-remove-warning, h2, #tripRemoveMessage, .trip-remove-hold-button, .trip-remove-cancel');
   tripRemoveDialogAnimation = gsap.timeline({
     onComplete: () => {
       tripRemoveDialog.style.removeProperty('transition');
@@ -15188,6 +23224,7 @@ function animateTripRemoveDialogIn() {
 
 function closeTripRemoveDialog() {
   if (!tripRemoveDialog.open) return;
+  cancelTripRemoveHold();
   tripRemoveDialogAnimation?.kill();
   tripRemoveDialogAnimation = null;
   const gsap = window.gsap;
@@ -15217,34 +23254,37 @@ tripRemoveDialog.addEventListener('cancel', (event) => {
   event.preventDefault();
   closeTripRemoveDialog();
 });
-tripRemoveSlider.addEventListener('pointerdown', (event) => {
-  const bounds = tripRemoveSlider.getBoundingClientRect();
-  const thumbWidth = 52;
-  const thumbCenter = bounds.left + thumbWidth / 2
-    + (bounds.width - thumbWidth) * (Number(tripRemoveSlider.value) / 100);
-  if (Math.abs(event.clientX - thumbCenter) > thumbWidth / 2) event.preventDefault();
+tripRemoveHoldButton.addEventListener('pointerdown', startTripRemoveHold);
+tripRemoveHoldButton.addEventListener('pointerup', cancelTripRemoveHold);
+tripRemoveHoldButton.addEventListener('pointercancel', cancelTripRemoveHold);
+tripRemoveHoldButton.addEventListener('pointerleave', cancelTripRemoveHold);
+tripRemoveHoldButton.addEventListener('blur', cancelTripRemoveHold);
+tripRemoveHoldButton.addEventListener('contextmenu', (event) => event.preventDefault());
+tripRemoveHoldButton.addEventListener('keydown', (event) => {
+  if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) startTripRemoveHold(event);
+});
+tripRemoveHoldButton.addEventListener('keyup', (event) => {
+  if (event.key === ' ' || event.key === 'Enter') cancelTripRemoveHold();
+});
+window.addEventListener('pointerup', cancelTripRemoveHold);
+window.addEventListener('blur', cancelTripRemoveHold);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') cancelTripRemoveHold();
 });
 tripRemoveDialog.addEventListener('close', () => {
   tripRemoveDialogAnimation?.kill();
   tripRemoveDialogAnimation = null;
   if (window.gsap) {
-    window.gsap.killTweensOf([tripRemoveDialog, tripRemoveSliderThumb, tripRemoveSliderFill]);
+    window.gsap.killTweensOf(tripRemoveDialog);
     window.gsap.set(tripRemoveDialog, { clearProps: 'opacity,visibility,transform' });
   }
   tripRemoveDialog.style.removeProperty('transition');
+  resetTripRemoveHold();
   pendingTripRemoval = null;
-  tripRemoveSlider.value = '0';
-  tripRemoveSlider.disabled = false;
-  resetTripRemoveSliderAnimation();
-  tripRemoveStatus.textContent = '';
 });
-tripRemoveSlider.addEventListener('input', async () => {
-  updateTripRemoveSliderAnimation();
-  if (Number(tripRemoveSlider.value) < 100 || !pendingTripRemoval) return;
-
+async function completeTripRemoval() {
+  if (!pendingTripRemoval) return;
   const { tripId, removeButton, ownedTrip } = pendingTripRemoval;
-  tripRemoveSlider.disabled = true;
-  tripRemoveStatus.textContent = t('removingTrip');
   try {
     if (ownedTrip) {
       if (!await removeTripFromLibrary(tripId, removeButton)) throw new Error('Could not delete trip');
@@ -15261,12 +23301,10 @@ tripRemoveSlider.addEventListener('input', async () => {
       console.error('Could not close shared trip', error);
       removeButton.disabled = false;
     }
+    resetTripRemoveHold(true);
     tripRemoveStatus.textContent = t('tripRemoveError');
-    tripRemoveSlider.value = '0';
-    updateTripRemoveSliderAnimation();
-    tripRemoveSlider.disabled = false;
   }
-});
+}
 
 function getBillEntries() {
   return state.activities
@@ -15290,24 +23328,85 @@ function renderBillTabs() {
   const members = (state.members || []).filter(Boolean);
   if (selectedBillMember !== 'all' && !members.includes(selectedBillMember)) selectedBillMember = 'all';
   billTabs.innerHTML = '';
+  billTabs.setAttribute('aria-label', state.language === 'zh' ? '按旅伴篩選帳單' : 'Filter bills by traveler');
   if (!members.length) return;
-  const label = document.createElement('label');
-  label.className = 'bill-member-filter';
+  const filter = document.createElement('div');
+  filter.className = 'bill-member-filter';
   const caption = document.createElement('span');
   caption.textContent = state.language === 'zh' ? '旅伴' : 'Traveler';
-  const select = document.createElement('select');
-  select.setAttribute('aria-label', state.language === 'zh' ? '按旅伴篩選帳單' : 'Filter bills by traveler');
-  select.add(new Option(state.language === 'zh' ? '所有人' : 'Everyone', 'all'));
-  members.forEach((member) => select.add(new Option(member, member)));
-  select.value = selectedBillMember;
-  select.addEventListener('change', () => {
-    selectedBillMember = select.value;
-    highlightedOwedMember = '';
-    isDebtSetoffActive = false;
-    renderExpenseList();
+  const picker = document.createElement('span');
+  picker.className = 'bill-member-filter-picker';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'billMemberFilterBtn';
+  button.className = 'bill-member-picker-trigger bill-member-filter-trigger';
+  button.setAttribute('aria-haspopup', 'listbox');
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-controls', 'billMemberFilterSuggestions');
+  const selection = document.createElement('span');
+  selection.className = 'bill-member-picker-selection';
+  if (selectedBillMember !== 'all') {
+    selection.appendChild(createTripMemberAvatar(selectedBillMember, 'bill-member-picker-avatar'));
+  }
+  const selectedName = document.createElement('span');
+  selectedName.textContent = selectedBillMember === 'all'
+    ? (state.language === 'zh' ? '所有人' : 'Everyone')
+    : selectedBillMember;
+  selection.appendChild(selectedName);
+  button.appendChild(selection);
+  button.setAttribute('aria-label', `${state.language === 'zh' ? '按旅伴篩選帳單' : 'Filter bills by traveler'}: ${selectedName.textContent}`);
+  const chevron = document.createElement('span');
+  chevron.className = 'bill-member-picker-chevron';
+  chevron.setAttribute('aria-hidden', 'true');
+  button.appendChild(chevron);
+  const suggestions = document.createElement('span');
+  suggestions.id = 'billMemberFilterSuggestions';
+  suggestions.className = 'bill-member-suggestions bill-member-filter-suggestions place-suggestions';
+  suggestions.setAttribute('role', 'listbox');
+  suggestions.setAttribute('aria-label', state.language === 'zh' ? '旅伴建議' : 'Traveler suggestions');
+  suggestions.hidden = true;
+  [{ name: state.language === 'zh' ? '所有人' : 'Everyone', value: 'all' }, ...members.map((member) => ({ name: member, value: member }))].forEach(({ name, value }) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'place-suggestion-option bill-member-suggestion';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', String(value === selectedBillMember));
+    if (value !== 'all') {
+      option.appendChild(createTripMemberAvatar(value, 'bill-member-suggestion-avatar'));
+    }
+    const optionName = document.createElement('strong');
+    optionName.textContent = name;
+    option.appendChild(optionName);
+    option.addEventListener('click', () => {
+      selectedBillMember = value;
+      highlightedOwedMember = '';
+      isDebtSetoffActive = false;
+      renderExpenseList();
+    });
+    suggestions.appendChild(option);
   });
-  label.append(caption, select);
-  billTabs.appendChild(label);
+  button.addEventListener('click', () => {
+    const isOpen = suggestions.hidden;
+    suggestions.hidden = !isOpen;
+    button.setAttribute('aria-expanded', String(isOpen));
+    if (isOpen) suggestions.querySelector('[aria-selected="true"]')?.focus();
+  });
+  button.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    suggestions.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    suggestions.querySelector('[aria-selected="true"]')?.focus();
+  });
+  suggestions.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    suggestions.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    button.focus();
+  });
+  picker.append(button, suggestions);
+  filter.append(caption, picker);
+  billTabs.appendChild(filter);
 }
 
 function renderBillDateTabs(expenses) {
@@ -15392,7 +23491,131 @@ function renderBillDateTabs(expenses) {
 function populateBillMemberOptions() {
   populateMemberOptions(billMemberInput, billMemberInput.value);
   populatePayerOptions(billPaidByInput, billPaidByInput.value);
+  renderBillMemberPicker();
 }
+
+function getTripMemberAvatarId(member) {
+  const memberName = String(member || '').trim();
+  if (memberName.toLocaleLowerCase() === String(userProfile.name || '').trim().toLocaleLowerCase()) {
+    return userProfile.avatarId;
+  }
+  const matchingName = Object.keys(state.memberProfiles || {}).find((name) => (
+    name.trim().toLocaleLowerCase() === memberName.toLocaleLowerCase()
+  ));
+  return state.memberProfiles?.[matchingName] || getDefaultAvatarId(memberName);
+}
+
+function createTripMemberAvatar(member, className, avatarId = '') {
+  const memberName = String(member || '').trim();
+  const avatar = document.createElement('span');
+  avatar.className = className;
+  const initials = document.createElement('span');
+  initials.className = 'trip-member-picker-initials';
+  initials.textContent = memberName.split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
+  avatar.appendChild(initials);
+  const image = document.createElement('img');
+  image.alt = '';
+  image.addEventListener('load', () => avatar.classList.add('has-image'), { once: true });
+  image.addEventListener('error', () => image.remove(), { once: true });
+  image.src = getTravelerAvatarDataUri(avatarId || getTripMemberAvatarId(memberName), memberName);
+  avatar.appendChild(image);
+  return avatar;
+}
+
+function renderBillMemberPicker() {
+  billMemberSuggestions.hidden = true;
+  billMemberPickerBtn.setAttribute('aria-expanded', 'false');
+  const selectedOption = [...billMemberInput.options].find((option) => option.value === billMemberInput.value)
+    || billMemberInput.options[0];
+  billMemberPickerSelection.replaceChildren();
+  if (selectedOption?.value) {
+    billMemberPickerSelection.appendChild(createTripMemberAvatar(selectedOption.value, 'bill-member-picker-avatar'));
+  }
+  const selectedName = document.createElement('span');
+  selectedName.textContent = selectedOption?.textContent || t('sharedAllMembers');
+  billMemberPickerSelection.appendChild(selectedName);
+  billMemberPickerBtn.setAttribute('aria-label', `${t('billMemberLabel')}: ${selectedOption?.textContent || t('sharedAllMembers')}`);
+
+  billMemberSuggestions.replaceChildren();
+  [...billMemberInput.options].forEach((option) => {
+    const suggestion = document.createElement('button');
+    suggestion.type = 'button';
+    suggestion.className = 'place-suggestion-option bill-member-suggestion';
+    suggestion.setAttribute('role', 'option');
+    suggestion.setAttribute('aria-selected', String(option.value === billMemberInput.value));
+    if (option.value) {
+      suggestion.appendChild(createTripMemberAvatar(option.value, 'bill-member-suggestion-avatar'));
+    }
+    const name = document.createElement('strong');
+    name.textContent = option.textContent;
+    suggestion.appendChild(name);
+    suggestion.addEventListener('click', () => {
+      billMemberInput.value = option.value;
+      billMemberInput.dispatchEvent(new Event('change', { bubbles: true }));
+      renderBillMemberPicker();
+      billMemberSuggestions.hidden = true;
+      billMemberPickerBtn.setAttribute('aria-expanded', 'false');
+      billMemberPickerBtn.focus();
+    });
+    billMemberSuggestions.appendChild(suggestion);
+  });
+}
+
+function updateSplitBillLanguage() {
+  document.getElementById('splitBillModalTitle').textContent = t('splitBillTitle');
+  document.getElementById('splitBillModalHint').textContent = t('splitBillHint');
+  document.querySelector('.split-bill-mode').setAttribute('aria-label', t('splitModeLabel'));
+  document.getElementById('splitModeEvenLabel').textContent = t('splitModeEven');
+  document.getElementById('splitModeSpecificLabel').textContent = t('splitModeSpecific');
+  document.getElementById('splitServiceChargeField').setAttribute('aria-label', t('splitServiceCharge'));
+  document.getElementById('splitServiceChargeLabel').textContent = t('splitServiceCharge');
+  document.getElementById('splitServiceChargeHint').textContent = t('splitServiceChargeHint');
+  document.getElementById('splitServiceChargePercent').setAttribute('aria-label', t('splitServiceChargeAria'));
+  document.getElementById('cancelSplitBillBtn').textContent = t('splitCancel');
+  document.getElementById('applySplitBillBtn').textContent = t('splitApply');
+  document.getElementById('closeSplitBillModalBtn').setAttribute('aria-label', t('splitClose'));
+  billMemberSuggestions.setAttribute('aria-label', t('splitMemberSuggestions'));
+  splitBillMemberOptions.querySelectorAll('.split-bill-amount').forEach((input) => {
+    input.placeholder = t('splitAmountPlaceholder');
+  });
+}
+
+billMemberPickerBtn.addEventListener('click', () => {
+  const isOpen = billMemberSuggestions.hidden;
+  billMemberSuggestions.hidden = !isOpen;
+  billMemberPickerBtn.setAttribute('aria-expanded', String(isOpen));
+  if (isOpen) {
+    billMemberSuggestions.querySelector('[aria-selected="true"]')?.focus();
+  }
+});
+
+billMemberPickerBtn.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  billMemberSuggestions.hidden = false;
+  billMemberPickerBtn.setAttribute('aria-expanded', 'true');
+  billMemberSuggestions.querySelector('[aria-selected="true"]')?.focus();
+});
+
+billMemberSuggestions.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  billMemberSuggestions.hidden = true;
+  billMemberPickerBtn.setAttribute('aria-expanded', 'false');
+  billMemberPickerBtn.focus();
+});
+
+document.addEventListener('pointerdown', (event) => {
+  if (!event.target.closest('.bill-member-picker')) {
+    billMemberSuggestions.hidden = true;
+    billMemberPickerBtn.setAttribute('aria-expanded', 'false');
+  }
+  if (!event.target.closest('.bill-member-filter-picker')) {
+    const filterSuggestions = document.getElementById('billMemberFilterSuggestions');
+    const filterButton = document.getElementById('billMemberFilterBtn');
+    if (filterSuggestions) filterSuggestions.hidden = true;
+    filterButton?.setAttribute('aria-expanded', 'false');
+  }
+});
 
 function populatePayerOptions(select, currentValue = '') {
   select.innerHTML = '';
@@ -15751,9 +23974,10 @@ function openSplitBillModal(id) {
   const bill = getBillEntries().find((entry) => entry.id === id);
   const members = (state.members || []).filter(Boolean);
   if (!bill || !members.length) {
-    if (!members.length) alert(state.language === 'zh' ? '請先新增同行成員。' : 'Add trip members before splitting a bill.');
+    if (!members.length) alert(t('splitMembersRequired'));
     return;
   }
+  updateSplitBillLanguage();
   splittingBillId = id;
   const selectedMembers = Array.isArray(bill.splitMembers) && bill.splitMembers.length
     ? new Set(bill.splitMembers)
@@ -15792,7 +24016,9 @@ function openSplitBillModal(id) {
     label.className = 'split-bill-member-option';
     const avatar = document.createElement('span');
     avatar.className = 'split-bill-member-avatar';
-    avatar.textContent = member
+    const initials = document.createElement('span');
+    initials.className = 'split-bill-member-initials';
+    initials.textContent = member
       .split(/\s+/)
       .filter(Boolean)
       .map((part) => part[0])
@@ -15800,6 +24026,13 @@ function openSplitBillModal(id) {
       .slice(0, 2)
       .toUpperCase();
     avatar.setAttribute('aria-hidden', 'true');
+    avatar.appendChild(initials);
+    const avatarImage = document.createElement('img');
+    avatarImage.alt = '';
+    avatarImage.addEventListener('load', () => avatar.classList.add('has-image'), { once: true });
+    avatarImage.addEventListener('error', () => avatarImage.remove(), { once: true });
+    avatarImage.src = getTravelerAvatarDataUri(getTripMemberAvatarId(member), member);
+    avatar.appendChild(avatarImage);
     label.appendChild(avatar);
     const name = document.createElement('span');
     name.className = 'split-bill-member-name';
@@ -15817,7 +24050,7 @@ function openSplitBillModal(id) {
     amount.min = '0';
     amount.step = '0.01';
     amount.inputMode = 'decimal';
-    amount.placeholder = 'Amount';
+    amount.placeholder = t('splitAmountPlaceholder');
     amount.value = bill.splitBaseAmounts?.[member] ?? bill.splitAmounts?.[member] ?? '';
     amount.disabled = !checkbox.checked;
     checkbox.addEventListener('change', () => {
@@ -15828,7 +24061,7 @@ function openSplitBillModal(id) {
     label.appendChild(amount);
     splitBillMemberOptions.appendChild(label);
   });
-  serviceChargePercent.addEventListener('input', updateServiceChargePreview);
+  serviceChargePercent.oninput = updateServiceChargePreview;
   updateServiceChargePreview();
   splitBillModalOverlay.classList.remove('hidden');
 }
@@ -15859,7 +24092,7 @@ function applyBillSplit() {
     const baseTotal = Object.values(splitBaseAmounts).reduce((sum, amount) => sum + amount, 0);
     const serviceCharge = baseTotal * splitServiceChargePercent / 100;
     if (Object.values(splitBaseAmounts).some((amount) => !isFinite(amount) || amount < 0) || !isFinite(splitServiceChargePercent) || splitServiceChargePercent < 0) {
-      alert(state.language === 'zh' ? '請輸入有效的指定金額與服務費百分比。' : 'Enter valid specific amounts and a service charge percentage.');
+      alert(t('splitAmountsInvalid'));
       return;
     }
     const evenServiceCharge = serviceCharge / selectedMembers.length;
@@ -15887,6 +24120,7 @@ function renderExpenseList() {
   syncRouteBills();
   renderSpendingSummary();
   expenseList.innerHTML = '';
+  expenseList.classList.remove('is-empty');
   expenseList.classList.toggle('all-dates-scroll', selectedBillDate === 'all');
   expenseTotalBar.classList.toggle('hidden', false);
   expenseTotalLabel.textContent = state.language === 'zh' ? '總計' : 'Total';
@@ -15921,7 +24155,29 @@ function renderExpenseList() {
   ));
   if (expenses.length === 0) {
     expenseList.replaceChildren();
-    if (searchTerm) {
+    if (!allExpenses.length && !searchTerm) {
+      const emptyState = document.createElement('section');
+      emptyState.className = 'bill-empty-state';
+      emptyState.setAttribute('aria-labelledby', 'billEmptyTitle');
+      const illustration = document.createElement('img');
+      illustration.src = 'assets/wallet-notes.svg?v=20261105-2';
+      illustration.alt = '';
+      illustration.setAttribute('aria-hidden', 'true');
+      const title = document.createElement('h3');
+      title.id = 'billEmptyTitle';
+      title.textContent = t('billEmptyTitle');
+      const description = document.createElement('p');
+      description.textContent = t('billEmptyDescription');
+      const addButton = document.createElement('button');
+      addButton.type = 'button';
+      addButton.className = 'btn-primary';
+      addButton.textContent = t('billEmptyAction');
+      addButton.addEventListener('click', () => addExpenseBtn.click());
+      emptyState.append(illustration, title, description, addButton);
+      expenseList.appendChild(emptyState);
+      expenseList.classList.remove('hidden');
+      expenseList.classList.add('is-empty');
+    } else if (searchTerm) {
       const emptyState = document.createElement('p');
       emptyState.className = 'bill-search-empty';
       emptyState.textContent = state.language === 'zh' ? '找不到符合的帳單。' : 'No matching bills found.';
@@ -16530,8 +24786,6 @@ function commitActivityCardReorder(dayGroup, activity, targetId, draggable, anim
 }
 
 function initCollapsedActivitySorting(item, itemCard, titleButton, activity, dayGroup, onSortComplete) {
-  if (activity.category === 'flight' || activity.category === 'hotel') return;
-
   const { gsap, Draggable } = window;
   if (!gsap || !Draggable) {
     console.error('Itinerary card sorting requires GSAP and the Draggable plugin.');
@@ -16837,6 +25091,7 @@ function renderScheduleConflictAlerts(activities) {
 }
 
 function renderItineraryForSelectedDay(days) {
+  renderTravelerProfileSummary();
   itineraryActivityDraggables.forEach((draggable) => draggable.kill());
   itineraryActivityDraggables = [];
   itineraryDays.innerHTML = '';
@@ -16861,9 +25116,9 @@ function renderItineraryForSelectedDay(days) {
     return;
   }
 
-  const activities = state.activities
-    .filter((a) => isActivityOnDate(a, selectedDate))
-    .sort((a, b) => (a.time || (a.category === 'hotel' ? '08:00' : '')).localeCompare(b.time || (b.category === 'hotel' ? '08:00' : '')));
+  const activities = sortItineraryDayActivities(
+    state.activities.filter((a) => isActivityOnDate(a, selectedDate)),
+  );
   renderScheduleConflictAlerts(activities);
 
   if (activities.length === 0) {
@@ -16920,6 +25175,8 @@ function renderItineraryForSelectedDay(days) {
     const itemCard = document.createElement('div');
     itemCard.className = 'item-card';
     itemCard.dataset.activityId = activity.id;
+    itemCard.classList.toggle('is-completed', Boolean(activity.completed));
+    item.classList.toggle('is-completed', Boolean(activity.completed));
 
     const categoryMeta = getCategoryMeta(activity.category, activity.categoryHue);
     const tagsRow = document.createElement('div');
@@ -16939,8 +25196,7 @@ function renderItineraryForSelectedDay(days) {
     titleEl.className = 'item-title item-title-button';
     titleEl.textContent = activity.title;
     let suppressSortClick = false;
-    const canSortActivity = activity.category !== 'flight' && activity.category !== 'hotel';
-    itemCard.dataset.sortable = String(canSortActivity);
+    itemCard.dataset.sortable = 'true';
     const sortHintTitle = state.language === 'zh'
       ? '點擊展開；拖曳握把以重新排序'
       : 'Tap to expand; drag the grip to reorder';
@@ -16951,8 +25207,8 @@ function renderItineraryForSelectedDay(days) {
       const isExpanded = itemCard.classList.toggle('is-expanded');
       titleEl.setAttribute('aria-expanded', String(isExpanded));
       titleEl.title = isExpanded ? (state.language === 'zh' ? '編輯項目' : 'Edit item')
-        : canSortActivity ? sortHintTitle : (state.language === 'zh' ? '展開項目' : 'Expand item');
-      if (isExpanded || !canSortActivity) {
+        : sortHintTitle;
+      if (isExpanded) {
         titleEl.removeAttribute('aria-keyshortcuts');
         titleEl.removeAttribute('aria-description');
       } else {
@@ -16963,11 +25219,9 @@ function renderItineraryForSelectedDay(days) {
     const isCompact = document.body.classList.contains('itinerary-compact');
     if (isCompact) {
       titleEl.setAttribute('aria-expanded', 'false');
-      titleEl.title = canSortActivity ? sortHintTitle : (state.language === 'zh' ? '展開項目' : 'Expand item');
-      if (canSortActivity) {
-        titleEl.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
-        titleEl.setAttribute('aria-description', sortHintDescription);
-      }
+      titleEl.title = sortHintTitle;
+      titleEl.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+      titleEl.setAttribute('aria-description', sortHintDescription);
     } else {
       titleEl.title = state.language === 'zh' ? '編輯項目' : 'Edit item';
     }
@@ -16996,17 +25250,72 @@ function renderItineraryForSelectedDay(days) {
       toggleItemCard();
     });
     itemCard.appendChild(titleEl);
-    if (canSortActivity) {
-      const sortHandle = document.createElement('button');
-      sortHandle.type = 'button';
-      sortHandle.className = 'activity-sort-handle';
-      sortHandle.setAttribute('aria-label', state.language === 'zh'
-        ? `拖曳「${activity.title}」卡片以重新排序；使用 Alt 加方向鍵移動。`
-        : `Drag the ${activity.title} card to reorder; use Alt plus an arrow key to move.`);
-      sortHandle.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
-      sortHandle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="4" r="1"/><circle cx="11" cy="4" r="1"/><circle cx="5" cy="8" r="1"/><circle cx="11" cy="8" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="11" cy="12" r="1"/></svg>';
-      itemCard.appendChild(sortHandle);
-    }
+    const completionToggle = document.createElement('button');
+    completionToggle.type = 'button';
+    completionToggle.className = 'activity-completion-toggle';
+    completionToggle.dataset.activityId = activity.id;
+    completionToggle.setAttribute('aria-pressed', String(Boolean(activity.completed)));
+    completionToggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
+    const updateCompletionToggleLabel = () => {
+      completionToggle.setAttribute('aria-label', state.language === 'zh'
+        ? activity.completed ? `取消「${activity.title}」完成狀態` : `標記「${activity.title}」為已完成`
+        : activity.completed ? `Mark ${activity.title} as not done` : `Mark ${activity.title} as done`);
+    };
+    updateCompletionToggleLabel();
+    completionToggle.addEventListener('click', () => {
+      const wasCompleted = Boolean(activity.completed);
+      const unlockedCountryCodesBefore = wasCompleted
+        ? new Set()
+        : new Set(collectVisitedCountries().map(({ code }) => code));
+      activity.completed = !wasCompleted;
+      itemCard.classList.toggle('is-completed', activity.completed);
+      item.classList.toggle('is-completed', activity.completed);
+      completionToggle.classList.toggle('is-completed', activity.completed);
+      completionToggle.setAttribute('aria-pressed', String(activity.completed));
+      updateCompletionToggleLabel();
+
+      const rowsByActivityId = new Map([...dayGroup.children].map((row) => [
+        row.querySelector('.item-card')?.dataset.activityId,
+        row,
+      ]));
+      sortItineraryDayActivities(activities.slice()).forEach((dayActivity) => {
+        const row = rowsByActivityId.get(dayActivity.id);
+        if (row) dayGroup.appendChild(row);
+      });
+
+      saveState();
+      updateTravelerProfileCountryCount();
+      renderTripPlanningProgress(getTripDays());
+      if (!wasCompleted) {
+        const completedCount = activities.filter((dayActivity) => dayActivity.completed).length;
+        const tripDestinations = state.multipleCities
+          ? (Array.isArray(state.cities) ? state.cities : []).map((city) => city.destination)
+          : [state.tripDestination || state.cities?.[0]?.destination];
+        const tripDestinationCodes = [...new Set(tripDestinations
+          .map((destination) => getDestinationCountryCode(destination))
+          .filter(Boolean))];
+        const newTripStampCodes = areTripActivitiesComplete(state.activities)
+          ? tripDestinationCodes.filter((code) => !unlockedCountryCodesBefore.has(code))
+          : [];
+        showItineraryDayCompleteToast(
+          completedCount,
+          activities.length - completedCount,
+          newTripStampCodes.length > 0,
+          newTripStampCodes.length > 1,
+        );
+      }
+    });
+    completionToggle.classList.toggle('is-completed', Boolean(activity.completed));
+    itemCard.appendChild(completionToggle);
+    const sortHandle = document.createElement('button');
+    sortHandle.type = 'button';
+    sortHandle.className = 'activity-sort-handle';
+    sortHandle.setAttribute('aria-label', state.language === 'zh'
+      ? `拖曳「${activity.title}」卡片以重新排序；使用 Alt 加方向鍵移動。`
+      : `Drag the ${activity.title} card to reorder; use Alt plus an arrow key to move.`);
+    sortHandle.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+    sortHandle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="4" r="1"/><circle cx="11" cy="4" r="1"/><circle cx="5" cy="8" r="1"/><circle cx="11" cy="8" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="11" cy="12" r="1"/></svg>';
+    itemCard.appendChild(sortHandle);
     initCollapsedActivitySorting(item, itemCard, titleEl, activity, dayGroup, () => {
       suppressSortClick = true;
       window.setTimeout(() => { suppressSortClick = false; }, 0);
@@ -17036,7 +25345,6 @@ function renderItineraryForSelectedDay(days) {
     if (activity.category === 'flight') {
       const flightEl = document.createElement('div');
       flightEl.className = 'flight-card-details';
-      if (activity.checkedIn) flightEl.classList.add('is-torn');
       const airline = getAirlineFromFlightNumber(activity.flightNumber);
       const flightMain = document.createElement('div');
       flightMain.className = 'flight-ticket-main';
@@ -17205,14 +25513,31 @@ function renderItineraryForSelectedDay(days) {
       };
       const toggleDemoCheckIn = () => {
         activity.checkedIn = !activity.checkedIn;
-        flightEl.classList.toggle('is-torn', activity.checkedIn);
         tearButton.setAttribute('aria-pressed', String(activity.checkedIn));
         tearPrompt.textContent = activity.checkedIn
           ? (state.language === 'zh' ? '已報到' : 'Checked in')
           : (state.language === 'zh' ? '撕下' : 'Pull');
+        updateBoardingState(true);
+        if (activity.checkedIn) boardingBoard.querySelector('button').focus({ preventScroll: true });
+        else tearButton.focus({ preventScroll: true });
         animateStubState();
         saveState();
       };
+      const boardingBoard = createFlightBoard({
+        destination: getFlightBoardDestination(activity),
+        gate: activity.departureGate || '',
+        boardingTime: activity.flightBoardingTime || '',
+        language: state.language,
+      }, toggleDemoCheckIn);
+      const updateBoardingState = (animate = false) => {
+        const checkedIn = Boolean(activity.checkedIn);
+        flightEl.classList.toggle('is-boarding', checkedIn);
+        flightMain.hidden = checkedIn;
+        flightStub.hidden = checkedIn;
+        boardingBoard.hidden = !checkedIn;
+        boardingBoard.classList.toggle('go', checkedIn && animate);
+      };
+      updateBoardingState();
       let activePullPointerId = null;
       let pullStartX = 0;
       let pullDistance = 0;
@@ -17286,52 +25611,12 @@ function renderItineraryForSelectedDay(days) {
         toggleDemoCheckIn();
       });
       flightStub.appendChild(tearButton);
-      flightEl.append(flightMain, flightStub);
+      flightEl.append(flightMain, flightStub, boardingBoard);
       itemCard.appendChild(flightEl);
     }
 
     if (activity.category === 'shopping') {
-      const shoppingCard = document.createElement('div');
-      shoppingCard.className = 'shopping-card-details';
-      const shoppingHeading = document.createElement('div');
-      shoppingHeading.className = 'shopping-card-heading';
-      const completedItems = activity.shoppingItems?.filter((entry) => entry.done).length || 0;
-      const itemCount = activity.shoppingItems?.length || 0;
-      shoppingHeading.textContent = state.language === 'zh'
-        ? `🛒 ${completedItems}/${itemCount} 個項目`
-        : `🛒 ${completedItems}/${itemCount} items`;
-      shoppingCard.appendChild(shoppingHeading);
-      (activity.shoppingItems || []).forEach((entry) => {
-        const itemRow = document.createElement('div');
-        itemRow.className = `shopping-card-item${entry.done ? ' done' : ''}`;
-        if (entry.image) {
-          const image = document.createElement('img');
-          image.src = entry.image;
-          image.alt = entry.name;
-          itemRow.appendChild(image);
-        }
-        const itemName = entry.url ? document.createElement('a') : document.createElement('span');
-        if (entry.url) {
-          itemName.href = entry.url;
-          itemName.target = '_blank';
-          itemName.rel = 'noopener noreferrer';
-        }
-        itemName.textContent = entry.name;
-        itemRow.appendChild(itemName);
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.checked = Boolean(entry.done);
-        checkbox.setAttribute('aria-label', `Mark ${entry.name} as purchased`);
-        checkbox.addEventListener('click', (event) => event.stopPropagation());
-        checkbox.addEventListener('change', () => {
-          entry.done = checkbox.checked;
-          saveState();
-          render();
-        });
-        itemRow.appendChild(checkbox);
-        shoppingCard.appendChild(itemRow);
-      });
-      itemCard.appendChild(shoppingCard);
+      itemCard.appendChild(createShoppingCartChecklist(activity));
     }
 
     if (activity.rating) {
@@ -17424,7 +25709,8 @@ function renderItineraryForSelectedDay(days) {
       itemCard.appendChild(placeReasonEl);
     }
 
-    if (activity.location || activity.contactDetails || activity.expense) {
+    if (activity.location || activity.contactDetails || activity.expense || activity.attachmentBase64
+      || activity.recoveredAttachments?.length) {
       const footerRow = document.createElement('div');
       footerRow.className = 'item-footer-row';
 
@@ -17508,33 +25794,43 @@ function renderItineraryForSelectedDay(days) {
             else if (showText.toLowerCase() === 'open 24 hours') showText = '24小時營業';
             else showText = showText.replace(/closed/i, '已關門').replace(/open 24 hours/i, '24小時營業');
           }
-          
+
           // Setup standardized clock icon SVG for the pill
           hoursEl.innerHTML = `<svg class="hours-badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><span>${showText}</span>`;
           footerRow.appendChild(hoursEl);
         }
       }
 
-      if (activity.attachmentBase64) {
+      const attachments = [
+        ...(activity.attachmentBase64 ? [{
+          url: activity.attachmentBase64, fileType: activity.attachmentFileType, fileName: activity.attachmentFileName,
+        }] : []),
+        ...(Array.isArray(activity.recoveredAttachments)
+          ? activity.recoveredAttachments.map((item) => ({ ...item, recovered: true })) : []),
+      ];
+      attachments.filter((item) => item?.url).forEach((attachment) => {
         const attachPill = document.createElement('button');
         attachPill.type = 'button';
         attachPill.className = 'item-contact-pill item-attachment-pill';
         attachPill.style.cursor = 'pointer';
-        
-        let labelText = activity.attachmentFileName || 'Attachment';
+
+        let labelText = attachment.fileName || (attachment.recovered
+          ? recoveryText('Recovered attachment', '已恢復附件') : recoveryText('Attachment', '附件'));
+        if (attachment.recovered) attachPill.title = recoveryText('Recovered attachment', '已恢復附件');
         if (labelText.length > 20) {
           labelText = labelText.substring(0, 17) + '...';
         }
-        
+
         // Setup standardized vector paperclip SVG icon
         const paperclipSvg = `<svg class="attachment-badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 0 1 5.65 5.66l-9.2 9.19a2 2 0 0 1-2.82-2.83l8.49-8.48"></path></svg>`;
-        attachPill.innerHTML = `${paperclipSvg}<span>${labelText}</span>`;
+        attachPill.innerHTML = `${paperclipSvg}<span></span>`;
+        attachPill.querySelector('span').textContent = labelText;
         attachPill.addEventListener('click', (e) => {
           e.stopPropagation();
-          enlargeAttachment(activity.attachmentBase64, activity.attachmentFileType, activity.attachmentFileName);
+          enlargeAttachment(attachment.url, attachment.fileType, attachment.fileName);
         });
         footerRow.appendChild(attachPill);
-      }
+      });
 
       if (activity.expense) {
         const expenseEl = document.createElement('span');
@@ -17548,7 +25844,7 @@ function renderItineraryForSelectedDay(days) {
 
     const deleteBtn = document.createElement('button');
     deleteBtn.className = 'delete-btn';
-    deleteBtn.innerHTML = '<span class="cross-glyph" aria-hidden="true">&times;</span>';
+    deleteBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg>';
     deleteBtn.title = 'Delete item';
     deleteBtn.addEventListener('click', () => deleteActivity(activity.id));
     itemCard.appendChild(deleteBtn);
@@ -17558,6 +25854,14 @@ function renderItineraryForSelectedDay(days) {
   }
 
   itineraryDays.appendChild(dayGroup);
+}
+
+function sortItineraryDayActivities(activities) {
+  return activities.sort((a, b) => (
+    Number(Boolean(a.completed)) - Number(Boolean(b.completed))
+    || (a.time || (a.category === 'hotel' ? '08:00' : ''))
+      .localeCompare(b.time || (b.category === 'hotel' ? '08:00' : ''))
+  ));
 }
 
 // Maps a stored category value to a display label and tag color class.
@@ -17691,6 +25995,95 @@ function formatFlightDateTime(date, time) {
   return [date, formatTime(time)].filter(Boolean).join(' · ');
 }
 
+function getFlightBoardDestination(activity) {
+  const destinationCity = String(activity.flightDestinationCity || '').trim();
+  if (destinationCity) return destinationCity;
+  const arrival = String(activity.flightArrival || '').trim();
+  const hasAirportCode = /^[a-z]{3}$/i.test(arrival) || /\([a-z]{3}\)/i.test(arrival);
+  const code = hasAirportCode ? getExplicitAirportCode(arrival) : '';
+  if (!code) return arrival || '—';
+  const airportCities = {
+    KIX: 'Osaka', ITM: 'Osaka', NRT: 'Tokyo', HND: 'Tokyo',
+    FUK: 'Fukuoka', NGO: 'Nagoya', CTS: 'Sapporo', OKA: 'Naha', UKB: 'Kobe',
+    HKG: 'Hong Kong', MFM: 'Macau', TPE: 'Taipei', TSA: 'Taipei', KHH: 'Kaohsiung',
+    ICN: 'Seoul', GMP: 'Seoul', PUS: 'Busan', CJU: 'Jeju',
+    PEK: 'Beijing', PKX: 'Beijing', PVG: 'Shanghai', SHA: 'Shanghai',
+    CAN: 'Guangzhou', SZX: 'Shenzhen', SIN: 'Singapore',
+    BKK: 'Bangkok', DMK: 'Bangkok', HKT: 'Phuket', CNX: 'Chiang Mai',
+    KUL: 'Kuala Lumpur', PEN: 'Penang', SGN: 'Ho Chi Minh City', HAN: 'Hanoi',
+    DAD: 'Da Nang', MNL: 'Manila', CEB: 'Cebu', DPS: 'Denpasar', CGK: 'Jakarta',
+    LHR: 'London', LGW: 'London', LCY: 'London', CDG: 'Paris', ORY: 'Paris',
+    BCN: 'Barcelona', MAD: 'Madrid', LIS: 'Lisbon', KEF: 'Reykjavik',
+    AMS: 'Amsterdam', FCO: 'Rome', MXP: 'Milan', FRA: 'Frankfurt', IST: 'Istanbul',
+    JFK: 'New York', LGA: 'New York', EWR: 'New York', LAX: 'Los Angeles',
+    SFO: 'San Francisco', SEA: 'Seattle', ORD: 'Chicago', HNL: 'Honolulu',
+    YVR: 'Vancouver', YYZ: 'Toronto', SYD: 'Sydney', MEL: 'Melbourne',
+    AKL: 'Auckland', DXB: 'Dubai', DOH: 'Doha', DEL: 'Delhi', BOM: 'Mumbai',
+  };
+  return airportCities[code] || (state.language === 'zh' ? '目的地未設定' : 'Destination not set');
+}
+
+function createFlightBoard({ destination = 'Barcelona', gate = '', boardingTime = '', language = 'en' } = {}, onUndo) {
+  const zh = language === 'zh';
+  const root = document.createElement('section');
+  root.className = 'uvq14-flap';
+  const board = document.createElement('button');
+  board.type = 'button';
+  board.className = 'bd';
+  board.setAttribute('aria-pressed', 'true');
+  const gateText = `${zh ? '登機閘口' : 'Gate'} ${gate || (zh ? '待定' : 'TBA')}`;
+  const timeText = `${zh ? '登機時間' : 'Boarding time'}: ${boardingTime || (zh ? '未設定' : 'Not set')}`;
+  const summary = `${destination}. ${gateText}. ${timeText}.`;
+  board.setAttribute('aria-label', `${zh ? '已報到' : 'Checked in'}: ${summary} ${zh
+    ? '按下以取消示範報到，不會聯絡航空公司。'
+    : 'Activate to undo demo check-in; this does not contact the airline.'}`);
+  const header = document.createElement('span');
+  header.className = 'hd';
+  const heading = document.createElement('span');
+  heading.textContent = zh ? '離境航班' : 'Departures';
+  const gateValue = document.createElement('span');
+  gateValue.textContent = gateText;
+  header.append(heading, gateValue);
+  const row = document.createElement('span');
+  row.className = 'row';
+  row.setAttribute('aria-hidden', 'true');
+  row.setAttribute('translate', 'no');
+  Array.from(destination.toLocaleUpperCase()).forEach((character, index) => {
+    const tile = document.createElement('b');
+    tile.className = 'tl';
+    tile.style.setProperty('--delay', `${(index * 0.05).toFixed(3)}s`);
+    ['h u', 'h v', 'h u fa', 'h v fb'].forEach((className) => {
+      const half = document.createElement('span');
+      half.className = className;
+      const letter = document.createElement('s');
+      letter.textContent = className === 'h u fa' ? '\u00a0' : character;
+      half.appendChild(letter);
+      tile.appendChild(half);
+    });
+    row.appendChild(tile);
+  });
+  const footer = document.createElement('span');
+  footer.className = 'ft';
+  const status = document.createElement('span');
+  status.className = 'st';
+  status.textContent = zh ? '登機' : 'Boarding';
+  const time = document.createElement('span');
+  time.textContent = timeText;
+  footer.append(status, time);
+  board.append(header, row, footer);
+  board.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (onUndo) onUndo();
+  });
+  const announcement = document.createElement('span');
+  announcement.className = 'sr';
+  announcement.setAttribute('role', 'status');
+  announcement.setAttribute('aria-live', 'polite');
+  announcement.textContent = summary;
+  root.append(board, announcement);
+  return root;
+}
+
 function formatFlightMeta(terminal, gate, label) {
   const details = [terminal && `Terminal ${terminal}`, gate && `Gate ${gate}`].filter(Boolean).join(' · ');
   return details || label;
@@ -17755,7 +26148,12 @@ function getMapUrl(provider, query, city = '', location = '', coordinates = null
 }
 
 function getCategoryMeta(category, storedHue) {
-  if (CATEGORY_META[category]) return CATEGORY_META[category];
+  if (CATEGORY_META[category]) {
+    const meta = CATEGORY_META[category];
+    return state.language === 'zh'
+      ? { ...meta, label: COPY_TRANSLATIONS[meta.label] || meta.label }
+      : meta;
+  }
   const customCategory = (state.customCategories || []).find((item) => (
     item.name.toLocaleLowerCase() === String(category || '').trim().toLocaleLowerCase()
   ));
@@ -17764,8 +26162,9 @@ function getCategoryMeta(category, storedHue) {
     ? numericHue
     : Array.from(String(category || '')).reduce((hash, character) => (hash * 31 + character.codePointAt(0)) >>> 0, 7) % 360;
   const colors = getCustomCategoryColors(hue);
+  const label = String(category || '').trim() || CATEGORY_META.other.label;
   return {
-    label: String(category || '').trim() || CATEGORY_META.other.label,
+    label: state.language === 'zh' ? COPY_TRANSLATIONS[label] || label : label,
     className: 'cat-custom',
     background: colors.background,
     foreground: colors.foreground,
@@ -17846,9 +26245,19 @@ const DESTINATION_CURRENCIES = [
 ];
 
 function getCurrencyForDestination(destination) {
-  const value = String(destination || '').toLowerCase();
-  const match = DESTINATION_CURRENCIES.find((entry) => entry.keywords.some((keyword) => value.includes(keyword)));
+  const match = getDestinationCurrencyEntry(destination);
   return match?.currency || 'USD';
+}
+
+function getDestinationCurrencyEntry(destination) {
+  const value = String(destination || '').toLocaleLowerCase();
+  return DESTINATION_CURRENCIES.find((entry) => entry.keywords.some((keyword) => value.includes(keyword))) || null;
+}
+
+function getCurrencyNameForDestination(destination) {
+  const currency = getDestinationCurrencyEntry(destination)?.currency;
+  if (!currency) return '';
+  return new Intl.DisplayNames([state.language === 'zh' ? 'zh-Hant' : 'en'], { type: 'currency' }).of(currency) || currency;
 }
 
 function getExpenseCurrency(expense) {
@@ -17950,6 +26359,9 @@ currencySwapBtn.addEventListener('click', () => {
 
 addExpenseBtn.addEventListener('click', () => {
   openExpenseModal(null, selectedBillDate === 'all' ? '' : selectedBillDate);
+  if (cartTutorialActive && cartTutorialCurrentStep === 'wallet-add') {
+    showCartTutorialStep('wallet-name');
+  }
 });
 
 function chooseReceiptImage() {
@@ -18057,6 +26469,7 @@ splitBillModalOverlay.addEventListener('click', (event) => {
 expenseModalOverlay.addEventListener('click', (e) => {
   if (e.target === expenseModalOverlay) {
     closeExpenseModal();
+    if (cartTutorialActive && cartTutorialCurrentStep.startsWith('wallet-')) finishCartTutorial();
   }
 });
 
@@ -18265,6 +26678,7 @@ function openExpenseModal(bill = null, dateOverride = '') {
     billSettledInput.checked = false;
     document.getElementById('billDate').value = selectedDate;
   }
+  renderBillMemberPicker();
   toggleCardFields(billPaymentMethodInput, billCardNetworkField, billCardMarkupField, billCardRateHint);
   expenseModalOverlay.classList.remove('hidden');
 }
@@ -18330,6 +26744,7 @@ expenseForm.addEventListener('submit', (e) => {
   expenseForm.reset();
   editingBillId = null;
   closeExpenseModal();
+  if (cartTutorialActive && cartTutorialCurrentStep === 'wallet-save') completeWalletTutorial();
 });
 
 // helper to avoid HTML injection into details area
@@ -18342,3 +26757,32 @@ destinationClockTimer = setInterval(refreshDestinationClock, 60 * 1000);
 init();
 renderUserProfile();
 initializeAccountGate();
+scheduleBrandGreeting();
+
+async function runBrandGreetingTyping() {
+  const wordmarks = document.querySelectorAll('.topbar-brand-wordmark-live');
+  if (!wordmarks.length) return;
+  const update = (text) => wordmarks.forEach((wordmark) => { wordmark.textContent = text; });
+  const pause = (duration = 80) => new Promise((resolve) => window.setTimeout(resolve, duration));
+  const original = 'Mytinerary';
+  const greeting = 'Welcome!';
+  let current = original;
+  while (true) {
+    const next = current === original ? greeting : original;
+    for (let length = current.length - 1; length >= 0; length -= 1) {
+      update(current.slice(0, length));
+      await pause();
+    }
+    for (let length = 1; length <= next.length; length += 1) {
+      update(next.slice(0, length));
+      await pause();
+    }
+    current = next;
+    await pause(5 * 60 * 1000);
+  }
+}
+
+function scheduleBrandGreeting() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  window.setTimeout(() => { void runBrandGreetingTyping(); }, 30000);
+}

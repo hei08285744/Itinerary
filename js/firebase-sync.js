@@ -1,16 +1,22 @@
 (function () {
   const googleRedirectKey = 'mytinerary-google-redirect';
+  const guestMembershipTokenKey = 'mytinerary-guest-membership-token';
+  const guestMembershipProfileKey = 'mytinerary-guest-membership-profile';
+  const userProfileKey = 'mytinerary-user-profile';
+  const userProfilesKey = 'mytinerary-user-profiles';
   const clientId = `client-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`;
   let firestore = null;
   let currentTripId = '';
   let currentDocument = null;
   let unsubscribe = null;
+  let tripLibraryUnsubscribe = null;
   let remoteStateHandler = null;
   let statusHandler = null;
   let initializationPromise = null;
   let presenceUnsubscribe = null;
   let presenceInterval = null;
   let authStateListenerBound = false;
+  let connectionGeneration = 0;
 
   function updateStatus(status, message) {
     if (statusHandler) statusHandler(status, message);
@@ -25,33 +31,11 @@
     return JSON.parse(JSON.stringify(value));
   }
 
-  function normalizeReceiptNumbers(bills) {
-    const normalizedBills = Array.isArray(bills) ? bills.slice() : [];
-    const receiptBills = normalizedBills
-      .map((bill, index) => ({ bill, index, number: Number(bill?.receiptNumber) }))
-      .filter(({ number }) => Number.isSafeInteger(number) && number > 0)
-      .sort((a, b) => a.number - b.number || a.index - b.index);
-    const receiptNumbers = [];
-
-    receiptBills.forEach(({ bill, index }, receiptIndex) => {
-      const receiptNumber = receiptIndex + 1;
-      if (Number(bill.receiptNumber) !== receiptNumber) {
-        normalizedBills[index] = { ...bill, receiptNumber };
-      }
-      if (bill.id) receiptNumbers.push({ id: bill.id, receiptNumber });
-    });
-
-    return { bills: normalizedBills, receiptNumbers, count: receiptBills.length };
-  }
-
-  async function initializeFirebase() {
+  async function initializeFirebase(createGuest = false) {
     if (firestore) return firebase.auth().currentUser?.uid || '';
     if (initializationPromise) return initializationPromise;
-    if (!isConfigured()) throw new Error('Firebase is not configured');
-    if (!window.firebase) throw new Error('Firebase SDK did not load');
-    if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
+    const auth = initializeFirebaseApp();
     initializationPromise = (async () => {
-      const auth = firebase.auth();
       if (!authStateListenerBound) {
         authStateListenerBound = true;
         auth.onAuthStateChanged((user) => {
@@ -99,7 +83,7 @@
       } catch (error) {
         console.warn('Could not read Google redirect state from local storage', error);
       }
-      if (!user && !hasActiveRedirect) {
+      if (!user && !hasActiveRedirect && (!window.itineraryNative?.isIOS || createGuest)) {
         const anonResult = await auth.signInAnonymously();
         user = anonResult.user;
       }
@@ -113,10 +97,11 @@
   }
 
   function getUid() {
+    if (!window.firebase?.apps?.length) return '';
     return window.firebase?.auth().currentUser?.uid || '';
   }
 
-  function getCurrentUser() {
+  function getCurrentUser(additionalUserInfo = null) {
     if (!window.firebase?.apps?.length) return null;
     const user = window.firebase?.auth().currentUser;
     if (!user) return null;
@@ -125,24 +110,91 @@
       anonymous: user.isAnonymous,
       displayName: user.displayName || user.email?.split('@')[0] || '',
       email: user.email || '',
+      providerId: additionalUserInfo?.providerId || user.providerData?.find((provider) => provider.providerId !== 'firebase')?.providerId || '',
+      isNewUser: additionalUserInfo?.isNewUser === true,
     };
+  }
+
+  function readMembershipProfile(uid) {
+    try {
+      const profiles = JSON.parse(localStorage.getItem(userProfilesKey) || '{}');
+      if (uid && profiles[uid] && typeof profiles[uid] === 'object') return profiles[uid];
+      const activeProfile = JSON.parse(localStorage.getItem(userProfileKey) || '{}');
+      return !uid || !activeProfile.uid || activeProfile.uid === uid ? activeProfile : {};
+    } catch (error) {
+      console.warn('Could not read the cached profile for trip migration', error);
+      return {};
+    }
+  }
+
+  function readPendingGuestProfile() {
+    try {
+      const profile = JSON.parse(sessionStorage.getItem(guestMembershipProfileKey) || '{}');
+      return profile && typeof profile === 'object' ? profile : {};
+    } catch (error) {
+      console.warn('Could not read the pending guest profile for trip migration', error);
+      return {};
+    }
+  }
+
+  async function loadAccountProfile() {
+    await initializeFirebase();
+    const user = firebase.auth().currentUser;
+    if (!user) return null;
+    const snapshot = await firestore.collection('userProfiles').doc(user.uid).get();
+    return snapshot.exists ? snapshot.data() : null;
+  }
+
+  async function saveAccountProfile(profile) {
+    await initializeFirebase();
+    const user = firebase.auth().currentUser;
+    if (!user) throw new Error('A signed-in account is required to save its profile.');
+    const accountProfile = {
+      name: profile.name,
+      avatarId: profile.avatarId,
+      travelerPersonality: profile.travelerPersonality,
+      coverPalette: profile.coverPalette,
+      planningHabit: profile.planningHabit,
+      setupComplete: profile.setupComplete,
+      updatedAt: Number.isFinite(profile.updatedAt) ? profile.updatedAt : 0,
+    };
+    if (Array.isArray(profile.travelInterests)) {
+      accountProfile.travelInterests = profile.travelInterests;
+    }
+    if (Array.isArray(profile.passportStampPlacements)) {
+      accountProfile.passportStampPlacements = profile.passportStampPlacements;
+    }
+    if (Array.isArray(profile.passportStampAutoPlacementHandledCodes)) {
+      accountProfile.passportStampAutoPlacementHandledCodes = profile.passportStampAutoPlacementHandledCodes;
+    }
+    if (Array.isArray(profile.passportStampAchievementIds)) {
+      accountProfile.passportStampAchievementIds = profile.passportStampAchievementIds;
+    }
+    if (Array.isArray(profile.passportStampCountryCodes)) {
+      accountProfile.passportStampCountryCodes = profile.passportStampCountryCodes;
+    }
+    await firestore.collection('userProfiles').doc(user.uid).set(accountProfile, { merge: true });
   }
 
   function initializeFirebaseApp() {
     if (!isConfigured()) throw new Error('Firebase is not configured');
     if (!window.firebase) throw new Error('Firebase SDK did not load');
-    if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
+    const config = { ...window.FIREBASE_CONFIG };
+    if (window.itineraryNative?.isIOS) {
+      if (!window.itineraryNative.firebaseApiKey) {
+        throw Object.assign(new Error('Configure the iOS Firebase API key in native/config.local.json, then rebuild the app.'), {
+          code: 'native/not-configured',
+        });
+      }
+      config.apiKey = window.itineraryNative.firebaseApiKey;
+    }
+    if (!firebase.apps.length) firebase.initializeApp(config);
     return firebase.auth();
   }
 
   function requiresGoogleRedirect() {
-    const userAgent = navigator.userAgent || '';
-    const isSafari = /Safari/i.test(userAgent) && !/(Chrome|CriOS|FxiOS|EdgiOS|OPiOS|Android)/i.test(userAgent);
     const isStandalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
-    // Standard Safari (desktop and mobile) runs 100% first-party auth via our aligned custom domain (mytinerary.site).
-    // Built-in Safari popups are highly reliable and bypass any sessionStorage partition or redirect errors.
-    // We only enforce redirect for Standalone/PWA home-screen installs where child window popups are OS-blocked.
-    return isSafari && isStandalone;
+    return Boolean(isStandalone);
   }
 
   async function completeGoogleRedirect() {
@@ -153,6 +205,9 @@
       console.warn('localStorage is disabled', e);
     }
     const auth = initializeFirebaseApp();
+    if (window.itineraryNative?.isIOS) {
+      return completeGuestTripMembershipMerge(auth.currentUser ? getCurrentUser() : null);
+    }
     let result = null;
     
     try {
@@ -169,14 +224,14 @@
         window.__IS_AUTHENTICATED__ = true;
         firestore = firebase.firestore();
         initializationPromise = Promise.resolve(auth.currentUser.uid);
-        return getCurrentUser();
+        return completeGuestTripMembershipMerge(getCurrentUser());
       }
       throw redirectErr;
     }
 
     // Force redirect detection check on Safari/Google redirect flow if we have stored state
     if (!result?.user && !redirectUrl) {
-      return auth.currentUser ? getCurrentUser() : null;
+      return completeGuestTripMembershipMerge(auth.currentUser ? getCurrentUser() : null);
     }
 
     // Wait explicitly for onAuthStateChanged to resolve if auth is in mid-recovery
@@ -212,11 +267,79 @@
     }
     firestore = firebase.firestore();
     initializationPromise = Promise.resolve(user.uid);
-    return getCurrentUser();
+    return completeGuestTripMembershipMerge(getCurrentUser(result?.additionalUserInfo));
+  }
+
+  function captureGuestSession(auth) {
+    const guestUser = auth.currentUser?.isAnonymous ? auth.currentUser : null;
+    const guestProfile = guestUser ? readMembershipProfile(guestUser.uid) : {};
+    let guestIdTokenPromise = null;
+    if (guestUser) {
+      try {
+        guestIdTokenPromise = guestUser.getIdToken().then(
+          (token) => ({ token }),
+          (error) => ({ error }),
+        );
+      } catch (error) {
+        guestIdTokenPromise = Promise.resolve({ error });
+      }
+    }
+    return { guestProfile, guestIdTokenPromise };
+  }
+
+  async function finishProviderSignIn(result, guestIdTokenPromise, guestProfile) {
+    firestore = firebase.firestore();
+    initializationPromise = Promise.resolve(firebase.auth().currentUser?.uid || '');
+    const account = getCurrentUser(result?.additionalUserInfo);
+    if (guestIdTokenPromise) {
+      const guestTokenResult = await guestIdTokenPromise;
+      if (guestTokenResult.error) {
+        console.error('Could not capture the guest session for trip migration', guestTokenResult.error);
+        if (account) account.guestTripMembershipMergeError = true;
+      } else {
+        const mergeResult = await mergeGuestTripMemberships(guestTokenResult.token, guestProfile);
+        if (account) account.guestTripMembershipMergeError = Boolean(mergeResult.error);
+      }
+    }
+    return account;
+  }
+
+  async function signInWithNativeProvider(providerId, auth) {
+    if (initializationPromise) await initializationPromise;
+    const { guestProfile, guestIdTokenPromise } = captureGuestSession(auth);
+    if (guestIdTokenPromise) {
+      const guestTokenResult = await guestIdTokenPromise;
+      if (guestTokenResult.error) throw guestTokenResult.error;
+    }
+    const nativeResult = await window.itineraryNative.signIn(providerId);
+    let credential;
+    if (providerId === 'apple') {
+      if (!nativeResult.rawNonce) throw new Error('Apple sign-in did not return a nonce.');
+      credential = new firebase.auth.OAuthProvider('apple.com').credential({
+        idToken: nativeResult.idToken, rawNonce: nativeResult.rawNonce,
+      });
+    } else {
+      credential = firebase.auth.GoogleAuthProvider.credential(nativeResult.idToken);
+    }
+    const result = await auth.signInWithCredential(credential);
+    return finishProviderSignIn(result, guestIdTokenPromise, guestProfile);
+  }
+
+  async function signInWithApple() {
+    if (!window.itineraryNative?.isIOS) throw new Error('Sign in with Apple is only available in the iOS app.');
+    const auth = initializeFirebaseApp();
+    return signInWithNativeProvider('apple', auth);
   }
 
   function signInWithGoogle() {
-    const auth = initializeFirebaseApp();
+    let auth;
+    try {
+      auth = initializeFirebaseApp();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    if (window.itineraryNative?.isIOS) return signInWithNativeProvider('google', auth);
+    const { guestProfile, guestIdTokenPromise } = captureGuestSession(auth);
     const provider = new firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     if (requiresGoogleRedirect()) {
@@ -225,21 +348,35 @@
       } catch (e) {
         console.warn('localStorage is disabled or full, redirect might not return to correct trip', e);
       }
-      return auth.signInWithRedirect(provider).then(() => null);
+      return Promise.resolve(guestIdTokenPromise).then(async (guestTokenResult) => {
+        if (guestTokenResult) {
+          if (guestTokenResult.error) throw guestTokenResult.error;
+          try {
+            sessionStorage.setItem(guestMembershipTokenKey, guestTokenResult.token);
+            sessionStorage.setItem(guestMembershipProfileKey, JSON.stringify({
+              name: guestProfile.name || '',
+              avatarId: guestProfile.avatarId || '',
+            }));
+          } catch (error) {
+            console.error('Could not retain the guest session for trip migration', error);
+            throw error;
+          }
+        }
+        return auth.signInWithRedirect(provider);
+      }).then(() => null);
     }
     
     // We execute signInWithPopup synchronously within the call stack of the user click thread.
     // This strictly ensures Safari and Chrome recognize it as a human-initiated action and NEVER block it.
-    const promise = auth.signInWithPopup(provider).then(() => {
-      firestore = firebase.firestore();
-      initializationPromise = Promise.resolve(auth.currentUser?.uid || '');
-      return getCurrentUser();
-    });
+    const promise = auth.signInWithPopup(provider).then((result) => finishProviderSignIn(result, guestIdTokenPromise, guestProfile));
     return promise;
   }
 
   async function signOut() {
     disconnect();
+    if (window.itineraryNative?.isIOS && getCurrentUser()?.providerId === 'google.com') {
+      await window.itineraryNative.logoutGoogle();
+    }
     await firebase.auth().signOut();
     firestore = null;
     initializationPromise = null;
@@ -248,17 +385,72 @@
   async function startFreshGuestSession() {
     initializeFirebaseApp();
     await signOut();
-    await initializeFirebase();
+    await initializeFirebase(true);
     return getCurrentUser();
   }
 
-  function getCallable(name) {
-    return firebase.app().functions('asia-east2').httpsCallable(name);
+  function getCallable(name, options) {
+    return firebase.app().functions('asia-east2').httpsCallable(name, options);
   }
 
-  async function prepareTrip(tripId, initialState, memberName) {
+  async function mergeGuestTripMemberships(guestIdToken, guestProfile = null) {
+    try {
+      sessionStorage.setItem(guestMembershipTokenKey, guestIdToken);
+    } catch (error) {
+      console.error('Could not retain the guest session for trip migration', error);
+    }
+    try {
+      await initializeFirebase();
+      const account = getCurrentUser();
+      const accountProfile = account ? readMembershipProfile(account.uid) : {};
+      const guestProfileHints = guestProfile || readPendingGuestProfile();
+      const response = await getCallable('mergeGuestTripMemberships')({
+        guestIdToken,
+        guestName: guestProfileHints.name || '',
+        guestAvatarId: guestProfileHints.avatarId || '',
+        accountName: accountProfile.name || account?.displayName || '',
+        accountAvatarId: accountProfile.avatarId || '',
+      });
+      try {
+        sessionStorage.removeItem(guestMembershipTokenKey);
+        sessionStorage.removeItem(guestMembershipProfileKey);
+      } catch (error) {
+        console.error('Could not clear the merged guest session token', error);
+      }
+      return { data: response.data, error: null };
+    } catch (error) {
+      console.error('Could not merge guest trip memberships', error);
+      return { data: null, error };
+    }
+  }
+
+  async function mergePendingGuestTripMemberships() {
+    if (getCurrentUser()?.anonymous) return null;
+    let guestIdToken = '';
+    try {
+      guestIdToken = sessionStorage.getItem(guestMembershipTokenKey) || '';
+    } catch (error) {
+      console.error('Could not read the pending guest session token', error);
+      return { data: null, error };
+    }
+    return guestIdToken ? mergeGuestTripMemberships(guestIdToken) : null;
+  }
+
+  async function completeGuestTripMembershipMerge(account) {
+    if (!account || account.anonymous) return account;
+    const result = await mergePendingGuestTripMemberships();
+    if (result?.error) account.guestTripMembershipMergeError = true;
+    return account;
+  }
+
+  async function prepareTrip(tripId, initialState, memberName, memberAvatarId) {
     await initializeFirebase();
-    const response = await getCallable('prepareTrip')({ tripId, initialState: cleanState(initialState), memberName });
+    const response = await getCallable('prepareTrip', { timeout: 300000 })({
+      tripId,
+      initialState: cleanState(initialState),
+      memberName,
+      memberAvatarId,
+    });
     return response.data;
   }
 
@@ -286,6 +478,18 @@
     return response.data;
   }
 
+  async function sendTripInvitation(tripId, recipientUid) {
+    await initializeFirebase();
+    const response = await getCallable('sendTripInvitation')({ tripId, recipientUid });
+    return response.data;
+  }
+
+  async function respondToTripInvitation(invitationId, accept, pin = '') {
+    await initializeFirebase();
+    const response = await getCallable('respondToTripInvitation')({ invitationId, accept, pin });
+    return response.data;
+  }
+
   async function getOwnedTrips(tripIds) {
     await initializeFirebase();
     const response = await getCallable('getOwnedTrips')({ tripIds });
@@ -298,6 +502,35 @@
     return { ...response.data, uid: getUid() };
   }
 
+  async function watchAccessibleTrips(onUpdate, onError) {
+    await initializeFirebase();
+    if (tripLibraryUnsubscribe) tripLibraryUnsubscribe();
+    const uid = getUid();
+    if (!uid || getCurrentUser()?.anonymous) throw new Error('Sign in to watch shared trip likes.');
+    tripLibraryUnsubscribe = firestore.collection('trips')
+      .where('memberUids', 'array-contains', uid)
+      .limit(50)
+      .onSnapshot((snapshot) => {
+        snapshot.docChanges().forEach((change) => {
+          const trip = change.doc.data();
+          onUpdate(change.doc.id, {
+            isMember: change.type !== 'removed',
+            likesCount: trip.likesCount,
+          });
+        });
+      }, (error) => {
+        console.error('Shared trip likes listener failed', error);
+        if (onError) onError(error);
+      });
+    return tripLibraryUnsubscribe;
+  }
+
+  async function toggleTripLike(tripId) {
+    await initializeFirebase();
+    const response = await getCallable('toggleTripLike')({ tripId });
+    return response.data;
+  }
+
   async function deleteTrip(tripId) {
     await initializeFirebase();
     const response = await getCallable('deleteTrip')({ tripId });
@@ -305,8 +538,11 @@
   }
 
   function disconnect() {
+    connectionGeneration += 1;
     if (unsubscribe) unsubscribe();
     unsubscribe = null;
+    if (tripLibraryUnsubscribe) tripLibraryUnsubscribe();
+    tripLibraryUnsubscribe = null;
     if (presenceUnsubscribe) {
       try {
         presenceUnsubscribe();
@@ -329,7 +565,8 @@
     statusHandler = null;
   }
 
-  async function connect({ tripId, initialState, memberName, onRemoteState, onStatus, onPresence, onAccessRequired, onAccessResolved, onAccessRevoked, onConnectionError }) {
+  async function connect({ tripId, initialState, memberName, memberAvatarId, onRemoteState, onStatus, onPresence, onAccessRequired, onAccessResolved, onAccessRevoked, onConnectionError, onTripMetadata }) {
+    const generation = ++connectionGeneration;
     remoteStateHandler = onRemoteState;
     statusHandler = onStatus;
     if (!isConfigured()) {
@@ -339,9 +576,16 @@
 
     try {
       await initializeFirebase();
-      const access = await prepareTrip(tripId, initialState, memberName);
+      if (generation !== connectionGeneration) return false;
+      const access = await prepareTrip(tripId, initialState, memberName, memberAvatarId);
+      if (generation !== connectionGeneration) return false;
       if (onAccessResolved) onAccessResolved({ ...access, uid: getUid() });
       if (!access.access) {
+        if (access.revoked) {
+          updateStatus('locked', 'Access removed');
+          if (onAccessRevoked) onAccessRevoked();
+          return false;
+        }
         updateStatus('locked', 'PIN required');
         if (onAccessRequired) onAccessRequired(access);
         return false;
@@ -354,21 +598,30 @@
       if (unsubscribe) unsubscribe();
       currentTripId = tripId;
       currentDocument = firestore.collection('trips').doc(tripId);
+      let receivedInitialRemoteState = false;
       unsubscribe = currentDocument.onSnapshot(async (snapshot) => {
         if (!snapshot.exists) {
-          await currentDocument.set({
-            state: cleanState(initialState),
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-            updatedBy: clientId,
-          });
-          updateStatus('online', 'Synced');
+          updateStatus('locked', 'Trip no longer exists');
+          if (onAccessRevoked) onAccessRevoked();
           return;
         }
 
         updateStatus('online', 'Synced');
         const remoteDocument = snapshot.data();
-        if (snapshot.metadata.hasPendingWrites || remoteDocument.updatedBy === clientId) return;
-        if (remoteDocument.state && remoteStateHandler) remoteStateHandler(cleanState(remoteDocument.state));
+        if (onTripMetadata) onTripMetadata({
+          likesCount: remoteDocument.likesCount,
+          memberUids: remoteDocument.memberUids,
+          accessMembers: remoteDocument.accessMembers,
+          ownerUid: remoteDocument.ownerUid,
+        });
+        if (snapshot.metadata.hasPendingWrites || remoteDocument.updatedBy === clientId) {
+          receivedInitialRemoteState = true;
+          return;
+        }
+        if (remoteDocument.state && remoteStateHandler) {
+          remoteStateHandler(cleanState(remoteDocument.state), !receivedInitialRemoteState);
+        }
+        receivedInitialRemoteState = true;
       }, (error) => {
         console.error('Firebase sync listener failed', error);
         if (error?.code === 'permission-denied') {
@@ -437,6 +690,7 @@
 
       return true;
     } catch (error) {
+      if (generation !== connectionGeneration) return false;
       console.error('Firebase connection failed', error);
       updateStatus('error', 'Sync unavailable');
       if (onConnectionError) onConnectionError(error);
@@ -448,33 +702,22 @@
     if (!isConfigured() || !currentDocument || currentTripId !== tripId) return false;
     try {
       updateStatus('saving', 'Saving…');
-      await firestore.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(currentDocument);
-        if (!snapshot.exists) throw new Error('Trip document no longer exists');
-        const currentState = snapshot.data()?.state || {};
-        const stateToSave = cleanState(nextState);
-        const normalized = normalizeReceiptNumbers(stateToSave.bills);
-        const currentReceiptCount = normalizeReceiptNumbers(currentState.bills).count;
-        stateToSave.bills = normalized.bills;
-        stateToSave.receiptSequence = Math.max(
-          Number(stateToSave.receiptSequence) || 0,
-          Number(currentState.receiptSequence) || 0,
-          currentReceiptCount,
-          normalized.count,
-        );
-        transaction.update(currentDocument, {
-          state: stateToSave,
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          updatedBy: clientId,
-        });
-      });
+      await getCallable('saveTripState', { timeout: 300000 })({ tripId, state: cleanState(nextState), clientId });
       updateStatus('online', 'Synced');
       return true;
     } catch (error) {
       console.error('Firebase save failed', error);
-      updateStatus('error', 'Not synced');
+      updateStatus(error?.details?.reason === 'storage-quota-exceeded' ? 'quota' : 'error', 'Not synced');
       return false;
     }
+  }
+
+  async function saveRecoveredTrip(tripId, nextState, expectedRevision) {
+    await initializeFirebase();
+    const response = await getCallable('saveTripState', { timeout: 300000 })({
+      tripId, state: cleanState(nextState), clientId, expectedRevision,
+    });
+    return response.data;
   }
 
   async function reserveReceiptNumber(tripId, localState) {
@@ -482,37 +725,10 @@
       throw new Error('Trip sync is not connected; cannot reserve a unique receipt number');
     }
     try {
-      return await firestore.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(currentDocument);
-        if (!snapshot.exists) throw new Error('Trip document no longer exists');
-        const tripState = snapshot.data()?.state || {};
-        const normalized = normalizeReceiptNumbers(tripState.bills);
-        const localReceiptNumbers = (localState?.bills || []).map((bill) => Number(bill?.receiptNumber));
-        const highestLocalReceiptNumber = localReceiptNumbers.reduce(
-          (highest, number) => Math.max(highest, Number.isSafeInteger(number) ? number : 0),
-          0,
-        );
-        const localReceiptCount = localReceiptNumbers.filter(
-          (number) => Number.isSafeInteger(number) && number > 0,
-        ).length;
-        const receiptSequence = Math.max(
-          Number(tripState.receiptSequence) || 0,
-          Number(localState?.receiptSequence) || 0,
-          highestLocalReceiptNumber,
-          normalized.count,
-          localReceiptCount,
-        ) + 1;
-        transaction.update(currentDocument, {
-          'state.bills': normalized.bills,
-          'state.receiptSequence': receiptSequence,
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          updatedBy: clientId,
-        });
-        return {
-          receiptNumber: receiptSequence,
-          receiptNumbers: normalized.receiptNumbers,
-        };
+      const response = await getCallable('reserveTripReceiptNumber', { timeout: 300000 })({
+        tripId, localState: cleanState(localState), clientId,
       });
+      return response.data;
     } catch (error) {
       console.error('Receipt number reservation failed', error);
       throw error;
@@ -558,19 +774,28 @@
     deleteTrip,
     disconnect,
     getAccessibleTrips,
+    loadAccountProfile,
     getCurrentUser,
     getOwnedTrips,
     getUid,
     isConfigured,
     joinTrip,
     leaveTrip,
+    mergePendingGuestTripMemberships,
     removeTripMember,
     reserveReceiptNumber,
+    respondToTripInvitation,
     save,
+    saveRecoveredTrip,
+    saveAccountProfile,
     sendPresenceEmoji,
+    sendTripInvitation,
     signInWithGoogle,
+    signInWithApple,
     signOut,
     startFreshGuestSession,
     setTripPin,
+    toggleTripLike,
+    watchAccessibleTrips,
   };
 }());
