@@ -2,6 +2,59 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function validUserProfile(profile) {
+      return profile.keys().hasOnly([
+          'name',
+          'avatarId',
+          'travelerPersonality',
+          'coverPalette',
+          'planningHabit',
+          'setupComplete',
+          'updatedAt',
+          'travelInterests',
+          'passportStampPlacements',
+          'passportStampAutoPlacementHandledCodes',
+          'passportStampAchievementIds',
+          'passportStampCountryCodes'
+        ])
+        && profile.keys().hasAll([
+          'name',
+          'avatarId',
+          'travelerPersonality',
+          'coverPalette',
+          'planningHabit',
+          'setupComplete',
+          'updatedAt',
+          'travelInterests',
+          'passportStampPlacements',
+          'passportStampAutoPlacementHandledCodes',
+          'passportStampAchievementIds',
+          'passportStampCountryCodes'
+        ])
+        && profile.name is string
+        && profile.name.size() <= 40
+        && profile.avatarId is string
+        && profile.avatarId.size() <= 2048
+        && profile.travelerPersonality is string
+        && profile.coverPalette is string
+        && profile.planningHabit is string
+        && profile.setupComplete is bool
+        && profile.updatedAt is number
+        && profile.travelInterests is list
+        && profile.passportStampPlacements is list
+        && profile.passportStampAutoPlacementHandledCodes is list
+        && profile.passportStampAchievementIds is list
+        && profile.passportStampCountryCodes is list;
+    }
+
+    match /userProfiles/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && validUserProfile(request.resource.data);
+      allow delete: if false;
+    }
+
     match /trips/{tripId} {
       function isMember() {
         return request.auth != null

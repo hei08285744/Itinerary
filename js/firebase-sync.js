@@ -1,9 +1,5 @@
 (function () {
   const googleRedirectKey = 'mytinerary-google-redirect';
-  const guestMembershipTokenKey = 'mytinerary-guest-membership-token';
-  const guestMembershipProfileKey = 'mytinerary-guest-membership-profile';
-  const userProfileKey = 'mytinerary-user-profile';
-  const userProfilesKey = 'mytinerary-user-profiles';
   const clientId = `client-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`;
   let firestore = null;
   let currentTripId = '';
@@ -115,28 +111,6 @@
     };
   }
 
-  function readMembershipProfile(uid) {
-    try {
-      const profiles = JSON.parse(localStorage.getItem(userProfilesKey) || '{}');
-      if (uid && profiles[uid] && typeof profiles[uid] === 'object') return profiles[uid];
-      const activeProfile = JSON.parse(localStorage.getItem(userProfileKey) || '{}');
-      return !uid || !activeProfile.uid || activeProfile.uid === uid ? activeProfile : {};
-    } catch (error) {
-      console.warn('Could not read the cached profile for trip migration', error);
-      return {};
-    }
-  }
-
-  function readPendingGuestProfile() {
-    try {
-      const profile = JSON.parse(sessionStorage.getItem(guestMembershipProfileKey) || '{}');
-      return profile && typeof profile === 'object' ? profile : {};
-    } catch (error) {
-      console.warn('Could not read the pending guest profile for trip migration', error);
-      return {};
-    }
-  }
-
   async function loadAccountProfile() {
     await initializeFirebase();
     const user = firebase.auth().currentUser;
@@ -157,22 +131,18 @@
       planningHabit: profile.planningHabit,
       setupComplete: profile.setupComplete,
       updatedAt: Number.isFinite(profile.updatedAt) ? profile.updatedAt : 0,
+      travelInterests: Array.isArray(profile.travelInterests) ? profile.travelInterests : [],
+      passportStampPlacements: Array.isArray(profile.passportStampPlacements) ? profile.passportStampPlacements : [],
+      passportStampAutoPlacementHandledCodes: Array.isArray(profile.passportStampAutoPlacementHandledCodes)
+        ? profile.passportStampAutoPlacementHandledCodes
+        : [],
+      passportStampAchievementIds: Array.isArray(profile.passportStampAchievementIds)
+        ? profile.passportStampAchievementIds
+        : [],
+      passportStampCountryCodes: Array.isArray(profile.passportStampCountryCodes)
+        ? profile.passportStampCountryCodes
+        : [],
     };
-    if (Array.isArray(profile.travelInterests)) {
-      accountProfile.travelInterests = profile.travelInterests;
-    }
-    if (Array.isArray(profile.passportStampPlacements)) {
-      accountProfile.passportStampPlacements = profile.passportStampPlacements;
-    }
-    if (Array.isArray(profile.passportStampAutoPlacementHandledCodes)) {
-      accountProfile.passportStampAutoPlacementHandledCodes = profile.passportStampAutoPlacementHandledCodes;
-    }
-    if (Array.isArray(profile.passportStampAchievementIds)) {
-      accountProfile.passportStampAchievementIds = profile.passportStampAchievementIds;
-    }
-    if (Array.isArray(profile.passportStampCountryCodes)) {
-      accountProfile.passportStampCountryCodes = profile.passportStampCountryCodes;
-    }
     await firestore.collection('userProfiles').doc(user.uid).set(accountProfile, { merge: true });
   }
 
@@ -206,7 +176,7 @@
     }
     const auth = initializeFirebaseApp();
     if (window.itineraryNative?.isIOS) {
-      return completeGuestTripMembershipMerge(auth.currentUser ? getCurrentUser() : null);
+      return auth.currentUser ? getCurrentUser() : null;
     }
     let result = null;
     
@@ -224,14 +194,14 @@
         window.__IS_AUTHENTICATED__ = true;
         firestore = firebase.firestore();
         initializationPromise = Promise.resolve(auth.currentUser.uid);
-        return completeGuestTripMembershipMerge(getCurrentUser());
+        return getCurrentUser();
       }
       throw redirectErr;
     }
 
     // Force redirect detection check on Safari/Google redirect flow if we have stored state
     if (!result?.user && !redirectUrl) {
-      return completeGuestTripMembershipMerge(auth.currentUser ? getCurrentUser() : null);
+      return auth.currentUser ? getCurrentUser() : null;
     }
 
     // Wait explicitly for onAuthStateChanged to resolve if auth is in mid-recovery
@@ -267,50 +237,17 @@
     }
     firestore = firebase.firestore();
     initializationPromise = Promise.resolve(user.uid);
-    return completeGuestTripMembershipMerge(getCurrentUser(result?.additionalUserInfo));
+    return getCurrentUser(result?.additionalUserInfo);
   }
 
-  function captureGuestSession(auth) {
-    const guestUser = auth.currentUser?.isAnonymous ? auth.currentUser : null;
-    const guestProfile = guestUser ? readMembershipProfile(guestUser.uid) : {};
-    let guestIdTokenPromise = null;
-    if (guestUser) {
-      try {
-        guestIdTokenPromise = guestUser.getIdToken().then(
-          (token) => ({ token }),
-          (error) => ({ error }),
-        );
-      } catch (error) {
-        guestIdTokenPromise = Promise.resolve({ error });
-      }
-    }
-    return { guestProfile, guestIdTokenPromise };
-  }
-
-  async function finishProviderSignIn(result, guestIdTokenPromise, guestProfile) {
+  async function finishProviderSignIn(result) {
     firestore = firebase.firestore();
     initializationPromise = Promise.resolve(firebase.auth().currentUser?.uid || '');
-    const account = getCurrentUser(result?.additionalUserInfo);
-    if (guestIdTokenPromise) {
-      const guestTokenResult = await guestIdTokenPromise;
-      if (guestTokenResult.error) {
-        console.error('Could not capture the guest session for trip migration', guestTokenResult.error);
-        if (account) account.guestTripMembershipMergeError = true;
-      } else {
-        const mergeResult = await mergeGuestTripMemberships(guestTokenResult.token, guestProfile);
-        if (account) account.guestTripMembershipMergeError = Boolean(mergeResult.error);
-      }
-    }
-    return account;
+    return getCurrentUser(result?.additionalUserInfo);
   }
 
   async function signInWithNativeProvider(providerId, auth) {
     if (initializationPromise) await initializationPromise;
-    const { guestProfile, guestIdTokenPromise } = captureGuestSession(auth);
-    if (guestIdTokenPromise) {
-      const guestTokenResult = await guestIdTokenPromise;
-      if (guestTokenResult.error) throw guestTokenResult.error;
-    }
     const nativeResult = await window.itineraryNative.signIn(providerId);
     let credential;
     if (providerId === 'apple') {
@@ -322,7 +259,7 @@
       credential = firebase.auth.GoogleAuthProvider.credential(nativeResult.idToken);
     }
     const result = await auth.signInWithCredential(credential);
-    return finishProviderSignIn(result, guestIdTokenPromise, guestProfile);
+    return finishProviderSignIn(result);
   }
 
   async function signInWithApple() {
@@ -339,7 +276,6 @@
       return Promise.reject(error);
     }
     if (window.itineraryNative?.isIOS) return signInWithNativeProvider('google', auth);
-    const { guestProfile, guestIdTokenPromise } = captureGuestSession(auth);
     const provider = new firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     if (requiresGoogleRedirect()) {
@@ -348,27 +284,12 @@
       } catch (e) {
         console.warn('localStorage is disabled or full, redirect might not return to correct trip', e);
       }
-      return Promise.resolve(guestIdTokenPromise).then(async (guestTokenResult) => {
-        if (guestTokenResult) {
-          if (guestTokenResult.error) throw guestTokenResult.error;
-          try {
-            sessionStorage.setItem(guestMembershipTokenKey, guestTokenResult.token);
-            sessionStorage.setItem(guestMembershipProfileKey, JSON.stringify({
-              name: guestProfile.name || '',
-              avatarId: guestProfile.avatarId || '',
-            }));
-          } catch (error) {
-            console.error('Could not retain the guest session for trip migration', error);
-            throw error;
-          }
-        }
-        return auth.signInWithRedirect(provider);
-      }).then(() => null);
+      return auth.signInWithRedirect(provider).then(() => null);
     }
     
     // We execute signInWithPopup synchronously within the call stack of the user click thread.
     // This strictly ensures Safari and Chrome recognize it as a human-initiated action and NEVER block it.
-    const promise = auth.signInWithPopup(provider).then((result) => finishProviderSignIn(result, guestIdTokenPromise, guestProfile));
+    const promise = auth.signInWithPopup(provider).then(finishProviderSignIn);
     return promise;
   }
 
@@ -391,56 +312,6 @@
 
   function getCallable(name, options) {
     return firebase.app().functions('asia-east2').httpsCallable(name, options);
-  }
-
-  async function mergeGuestTripMemberships(guestIdToken, guestProfile = null) {
-    try {
-      sessionStorage.setItem(guestMembershipTokenKey, guestIdToken);
-    } catch (error) {
-      console.error('Could not retain the guest session for trip migration', error);
-    }
-    try {
-      await initializeFirebase();
-      const account = getCurrentUser();
-      const accountProfile = account ? readMembershipProfile(account.uid) : {};
-      const guestProfileHints = guestProfile || readPendingGuestProfile();
-      const response = await getCallable('mergeGuestTripMemberships')({
-        guestIdToken,
-        guestName: guestProfileHints.name || '',
-        guestAvatarId: guestProfileHints.avatarId || '',
-        accountName: accountProfile.name || account?.displayName || '',
-        accountAvatarId: accountProfile.avatarId || '',
-      });
-      try {
-        sessionStorage.removeItem(guestMembershipTokenKey);
-        sessionStorage.removeItem(guestMembershipProfileKey);
-      } catch (error) {
-        console.error('Could not clear the merged guest session token', error);
-      }
-      return { data: response.data, error: null };
-    } catch (error) {
-      console.error('Could not merge guest trip memberships', error);
-      return { data: null, error };
-    }
-  }
-
-  async function mergePendingGuestTripMemberships() {
-    if (getCurrentUser()?.anonymous) return null;
-    let guestIdToken = '';
-    try {
-      guestIdToken = sessionStorage.getItem(guestMembershipTokenKey) || '';
-    } catch (error) {
-      console.error('Could not read the pending guest session token', error);
-      return { data: null, error };
-    }
-    return guestIdToken ? mergeGuestTripMemberships(guestIdToken) : null;
-  }
-
-  async function completeGuestTripMembershipMerge(account) {
-    if (!account || account.anonymous) return account;
-    const result = await mergePendingGuestTripMemberships();
-    if (result?.error) account.guestTripMembershipMergeError = true;
-    return account;
   }
 
   async function prepareTrip(tripId, initialState, memberName, memberAvatarId) {
@@ -781,7 +652,6 @@
     isConfigured,
     joinTrip,
     leaveTrip,
-    mergePendingGuestTripMemberships,
     removeTripMember,
     reserveReceiptNumber,
     respondToTripInvitation,

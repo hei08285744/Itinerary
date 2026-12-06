@@ -23,6 +23,10 @@ firebase deploy
 6. Publish the rules from `firestore.rules` in **Firestore Database > Rules**.
 7. Add the deployed site domain under **Authentication > Settings > Authorized domains**.
 
+Google accounts store profile details in a UID-scoped Firestore document.
+Guest sessions remain separate; signing in with Google does not add guest trip
+memberships to that account.
+
 Example configuration:
 
 ```js
