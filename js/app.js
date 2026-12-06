@@ -58,9 +58,8 @@ const CUSTOM_AVATAR_STARTERS = [
   { name: 'Bold', config: { background: '#7dc8c0', skin: '#a96f54', hair: '#171717', style: 'crop', expression: 'smile', glasses: 'square' } },
 ];
 const DICEBEAR_VARIANTS = {
-  hair: ['plain', 'wavy', 'shortCurls', 'parting', 'braid', 'spiky', 'roundBob', 'longCurls', 'longStraight', 'buns', 'bangs', 'fluffy', 'flatTop', 'shaggy'],
+  hair: ['plain', 'wavy', 'longWaves', 'shortCurls', 'parting', 'braid', 'spiky', 'roundBob', 'longCurls', 'longStraight', 'buns', 'bangs', 'fluffy', 'flatTop', 'shaggy', 'softFringe'],
   mood: ['happy', 'superHappy'],
-  headTilt: [-5, -3, 0, 3, 5],
   facialHairProbability: [0, 100],
   faceShape: ['soft', 'round', 'angular', 'oval'],
   glasses: ['none', 'round', 'square'],
@@ -75,7 +74,6 @@ const DICEBEAR_DYLAN_DEFAULTS = {
   hairColor: '171717',
   skinColor: 'f8d9bd',
   mood: 'happy',
-  headTilt: 0,
   facialHairProbability: 0,
   faceShape: 'soft',
   glasses: 'none',
@@ -159,7 +157,6 @@ function getDicebearAvatarConfig(avatarId) {
       ? config.facialHairStyle
       : facialHairProbability > 0 ? 'beard' : DICEBEAR_DYLAN_DEFAULTS.facialHairStyle;
     const earrings = DICEBEAR_VARIANTS.earrings.includes(config.earrings) ? config.earrings : DICEBEAR_DYLAN_DEFAULTS.earrings;
-    const headTilt = Number(config.headTilt);
     return {
       seed: config.seed,
       backgroundColor: color(legacy ? config.background : config.backgroundColor, DICEBEAR_DYLAN_DEFAULTS.backgroundColor),
@@ -168,7 +165,6 @@ function getDicebearAvatarConfig(avatarId) {
       skinColor: color(config.skinColor, DICEBEAR_DYLAN_DEFAULTS.skinColor),
       shirtColor: color(config.shirtColor, DICEBEAR_DYLAN_DEFAULTS.shirtColor),
       mood,
-      headTilt: DICEBEAR_VARIANTS.headTilt.includes(headTilt) ? headTilt : DICEBEAR_DYLAN_DEFAULTS.headTilt,
       faceShape,
       glasses,
       facialHairStyle,
@@ -210,9 +206,23 @@ function getTravelerAvatar(avatarId, name = '') {
 
 function getTravelerAvatarDataUri(avatarId, name = '') {
   const custom = getCustomAvatarConfig(avatarId);
-  if (custom) return AVATAR_RENDERER.renderCustomPng(custom);
+  if (custom) {
+    const style = CUSTOM_AVATAR_STYLES[custom.style];
+    const mouth = {
+      smile: '<path d="M43 63Q50 70 57 63" fill="none" stroke="#241c1a" stroke-width="3" stroke-linecap="round"/>',
+      neutral: '<path d="M44 65H56" fill="none" stroke="#241c1a" stroke-width="3" stroke-linecap="round"/>',
+      grin: '<path d="M42 61Q50 72 58 61L56 68H44Z" fill="#241c1a"/>',
+    }[custom.expression];
+    const glasses = custom.glasses === 'round'
+      ? '<g fill="none" stroke="#241c1a" stroke-width="2.5"><circle cx="41" cy="50" r="8"/><circle cx="59" cy="50" r="8"/><path d="M49 50H51"/></g>'
+      : custom.glasses === 'square'
+        ? '<g fill="none" stroke="#241c1a" stroke-width="2.5"><rect x="32" y="43" width="17" height="14" rx="3"/><rect x="51" y="43" width="17" height="14" rx="3"/><path d="M49 49H51"/></g>'
+        : '';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="${custom.background}"/><path d="${style.back}" fill="${custom.hair}"/><path d="M26 42Q28 21 50 21Q73 21 75 43L71 67Q66 84 50 85Q34 84 29 67Z" fill="${custom.skin}"/><path d="M39 50h5M56 50h5" stroke="#241c1a" stroke-width="3" stroke-linecap="round"/>${mouth}${glasses}<path d="${style.front}" fill="${custom.hair}"/></svg>`;
+    return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+  }
   const dicebear = getDicebearAvatarConfig(avatarId);
-  if (dicebear) return AVATAR_RENDERER.renderPng(dicebear);
+  if (dicebear) return AVATAR_RENDERER.renderSvg(dicebear);
   return getTravelerAvatarDataUri(getDefaultAvatarId(name));
 }
 
@@ -6007,12 +6017,8 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
   };
   const refreshAvatarFeatureTiles = () => {
     loreleiEditor.querySelectorAll('.avatar-feature-tile[data-avatar-feature]').forEach((tile) => {
-      const { avatarFeature, avatarValue } = tile.dataset;
-      const config = getAvatarFeaturePreviewConfig(avatarFeature, avatarValue);
+      const config = getAvatarFeaturePreviewConfig(tile.dataset.avatarFeature, tile.dataset.avatarValue);
       setTravelerAvatarImage(tile.querySelector('img'), createDicebearAvatarId(config));
-      const selected = String(loreleiDraft[avatarFeature]) === avatarValue;
-      tile.classList.toggle('selected', selected);
-      tile.setAttribute('aria-pressed', String(selected));
     });
   };
 
@@ -6020,6 +6026,7 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
   const hairOptionLabels = {
     plain: 'Short crop',
     wavy: 'Long waves',
+    longWaves: 'Long loose waves',
     shortCurls: 'Short curls',
     parting: 'Side part',
     braid: 'Side braid',
@@ -6032,14 +6039,12 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     fluffy: 'Natural curls',
     flatTop: 'Flat top',
     shaggy: 'Shaggy',
+    softFringe: 'Soft side fringe',
   };
   const facialHairSection = createFeatureSection('Facial hair', 'facialHairStyle', DICEBEAR_VARIANTS.facialHairStyle, formatAvatarOption);
   const glassesSection = createFeatureSection('Glasses', 'glasses', DICEBEAR_VARIANTS.glasses, formatAvatarOption);
   const earringsSection = createFeatureSection('Earrings', 'earrings', DICEBEAR_VARIANTS.earrings, formatAvatarOption);
   const faceShapeSection = createFeatureSection('Face shape', 'faceShape', DICEBEAR_VARIANTS.faceShape, formatAvatarOption);
-  const headTiltSection = createFeatureSection('Face angle', 'headTilt', DICEBEAR_VARIANTS.headTilt, (value) => (
-    value === 0 ? 'Straight' : `Tilt ${value > 0 ? 'right' : 'left'} ${Math.abs(value)} deg`
-  ));
   const moodSection = createFeatureSection('Mood', 'mood', DICEBEAR_VARIANTS.mood, (value) => (
     value.replace(/([A-Z])/g, ' $1')
   ));
@@ -6212,7 +6217,7 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     {
       id: 'face',
       label: 'Face',
-      panel: combineFeatureSections(appearanceSection, faceShapeSection, headTiltSection, skinToneSection),
+      panel: combineFeatureSections(appearanceSection, faceShapeSection, skinToneSection),
     },
     { id: 'extras', label: 'Extras', panel: combineFeatureSections(facialHairSection, glassesSection, earringsSection) },
     { id: 'expression', label: 'Mood', panel: moodSection },
@@ -6373,7 +6378,6 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
       : Math.random().toString(36).slice(2, 12);
     loreleiDraft.hair = randomIndex(DICEBEAR_HAIR_PICKER_VARIANTS);
     loreleiDraft.mood = randomIndex(DICEBEAR_VARIANTS.mood);
-    loreleiDraft.headTilt = randomIndex(DICEBEAR_VARIANTS.headTilt);
     loreleiDraft.facialHairStyle = randomIndex(DICEBEAR_VARIANTS.facialHairStyle);
     loreleiDraft.facialHairProbability = loreleiDraft.facialHairStyle === 'none' ? 0 : 100;
     loreleiDraft.faceShape = randomIndex(DICEBEAR_VARIANTS.faceShape);

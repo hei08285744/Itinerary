@@ -8,6 +8,10 @@ const avatarRenderer = (() => {
       back: 'M19 48Q10 35 23 25Q20 11 38 16Q47 7 55 17Q71 9 75 24Q89 29 80 47L76 84H24Z',
       front: 'M19 42Q17 20 34 19Q43 10 52 18Q68 12 78 30L76 44Q67 38 62 29Q49 39 26 34Z',
     },
+    longWaves: {
+      back: 'M18 47Q11 35 20 25Q16 12 34 15Q44 5 54 16Q69 8 77 24Q89 31 81 49L78 95Q70 89 68 80L72 97H28L32 80L22 95Z',
+      front: 'M19 43Q16 18 42 15Q68 11 80 35Q72 38 65 29Q53 40 40 32Q32 40 22 45Z',
+    },
     shortCurls: {
       back: 'M22 44Q13 35 22 28Q19 17 31 16Q37 8 46 15Q55 7 62 16Q76 12 78 27Q88 34 78 46L75 70H25Z',
       front: 'M20 40Q16 22 29 20Q36 11 45 18Q55 10 63 19Q75 16 79 31L74 43Q66 37 61 28Q49 36 27 33Z',
@@ -19,13 +23,7 @@ const avatarRenderer = (() => {
     braid: {
       back: 'M18 48Q11 20 38 14Q67 7 80 29Q88 41 80 51L78 89H22Z',
       front: 'M20 43Q16 18 43 15Q69 12 80 36L75 44Q67 35 60 27Q48 37 25 35Z',
-      accents: [
-        { x: 76, y: 49, rx: 8, ry: 7 },
-        { x: 72, y: 58, rx: 8, ry: 7 },
-        { x: 76, y: 67, rx: 8, ry: 7 },
-        { x: 71, y: 76, rx: 8, ry: 7 },
-        { x: 75, y: 84, rx: 7, ry: 7 },
-      ],
+      accents: '<ellipse cx="76" cy="49" rx="8" ry="7"/><ellipse cx="72" cy="58" rx="8" ry="7"/><ellipse cx="76" cy="67" rx="8" ry="7"/><ellipse cx="71" cy="76" rx="8" ry="7"/><ellipse cx="75" cy="84" rx="7" ry="7"/>',
     },
     spiky: {
       back: 'M23 45Q18 19 50 18Q82 19 77 48L73 68H27Z',
@@ -46,10 +44,7 @@ const avatarRenderer = (() => {
     buns: {
       back: 'M20 48Q14 20 50 18Q86 20 80 48L75 77H25Z',
       front: 'M21 41Q18 19 45 18Q73 17 79 39Q68 36 60 25Q47 35 25 33Z',
-      accents: [
-        { x: 24, y: 21, rx: 11, ry: 11 },
-        { x: 76, y: 21, rx: 11, ry: 11 },
-      ],
+      accents: '<circle cx="24" cy="21" r="11"/><circle cx="76" cy="21" r="11"/>',
     },
     bangs: {
       back: 'M19 48Q14 15 50 14Q86 15 81 48L77 90H23Z',
@@ -67,6 +62,10 @@ const avatarRenderer = (() => {
       back: 'M20 48Q11 19 40 15Q65 7 78 28Q88 42 78 51L74 84H26Z',
       front: 'M19 43Q17 17 43 16Q68 12 80 36L74 44L66 33L60 43L53 31L45 40L38 30L29 43Z',
     },
+    softFringe: {
+      back: 'M20 48Q14 19 42 14Q69 10 80 33Q86 46 77 55L74 72H26Z',
+      front: 'M19 43Q16 18 43 15Q67 12 80 34Q70 39 63 31Q53 39 42 32Q32 41 22 45Z',
+    },
   };
   const faceShapes = {
     soft: 'M27 39Q28 21 50 21Q72 21 73 39L70 64Q66 81 50 84Q34 81 30 64Z',
@@ -82,40 +81,30 @@ const avatarRenderer = (() => {
   };
   const appearanceOptions = {
     female: [
-      { name: 'Long waves', config: { seed: 'female-coral-waves', hair: 'wavy', hairColor: '694433', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f1543f', faceShape: 'soft', mood: 'happy', headTilt: -3, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Curly glasses', config: { seed: 'female-afro-glasses', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', headTilt: 4, facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
-      { name: 'Golden buns', config: { seed: 'female-golden-buns', hair: 'buns', hairColor: 'd6b85c', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: 'f9bd00', faceShape: 'soft', mood: 'happy', headTilt: -4, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Auburn braid', config: { seed: 'female-auburn-braid', hair: 'braid', hairColor: 'a35438', skinColor: 'eebd98', backgroundColor: '10aeb2', shirtColor: 'f8d9bd', faceShape: 'oval', mood: 'happy', headTilt: 3, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Long dark hair', config: { seed: 'female-long-dark', hair: 'longStraight', hairColor: '3b241d', skinColor: 'd89a73', backgroundColor: '7c9e78', shirtColor: 'f8d9bd', faceShape: 'soft', mood: 'happy', headTilt: -2, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Copper bob', config: { seed: 'female-copper-bob', hair: 'roundBob', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f9bd00', faceShape: 'round', mood: 'happy', headTilt: 5, facialHairStyle: 'none', glasses: 'none', earrings: 'studs' } },
+      { name: 'Long waves', config: { seed: 'female-coral-waves', hair: 'longWaves', hairColor: '694433', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f1543f', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Curly glasses', config: { seed: 'female-afro-glasses', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
+      { name: 'Golden buns', config: { seed: 'female-golden-buns', hair: 'buns', hairColor: 'd6b85c', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: 'f9bd00', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Auburn braid', config: { seed: 'female-auburn-braid', hair: 'braid', hairColor: 'a35438', skinColor: 'eebd98', backgroundColor: '10aeb2', shirtColor: 'f8d9bd', faceShape: 'oval', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Long dark hair', config: { seed: 'female-long-dark', hair: 'longStraight', hairColor: '3b241d', skinColor: 'd89a73', backgroundColor: '7c9e78', shirtColor: 'f8d9bd', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Copper bob', config: { seed: 'female-copper-bob', hair: 'roundBob', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f9bd00', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'studs' } },
     ],
     male: [
-      { name: 'Dark crop', config: { seed: 'male-dark-crop', hair: 'plain', hairColor: '171717', skinColor: 'eebd98', backgroundColor: 'f9bd00', shirtColor: '2875d7', faceShape: 'angular', mood: 'happy', headTilt: 3, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Sandy side part', config: { seed: 'male-sandy-part', hair: 'parting', hairColor: '694433', skinColor: 'f8d9bd', backgroundColor: '973bc8', shirtColor: 'f1543f', faceShape: 'oval', mood: 'happy', headTilt: -4, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Copper curls', config: { seed: 'male-copper-curls', hair: 'shortCurls', hairColor: 'a35438', skinColor: 'd89a73', backgroundColor: '2875d7', shirtColor: '7c9e78', faceShape: 'soft', mood: 'happy', headTilt: 2, facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
-      { name: 'Natural curls', config: { seed: 'male-natural-curls', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', headTilt: -3, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Soft fringe', config: { seed: 'male-soft-fringe', hair: 'shaggy', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: '2875d7', faceShape: 'soft', mood: 'happy', headTilt: 4, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Silver waves', config: { seed: 'male-silver-waves', hair: 'wavy', hairColor: '77849b', skinColor: 'eebd98', backgroundColor: '10aeb2', shirtColor: '171717', faceShape: 'round', mood: 'happy', headTilt: -2, facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Dark crop', config: { seed: 'male-dark-crop', hair: 'plain', hairColor: '171717', skinColor: 'eebd98', backgroundColor: 'f9bd00', shirtColor: '2875d7', faceShape: 'angular', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Sandy side part', config: { seed: 'male-sandy-part', hair: 'parting', hairColor: '694433', skinColor: 'f8d9bd', backgroundColor: '973bc8', shirtColor: 'f1543f', faceShape: 'oval', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Copper curls', config: { seed: 'male-copper-curls', hair: 'shortCurls', hairColor: 'a35438', skinColor: 'd89a73', backgroundColor: '2875d7', shirtColor: '7c9e78', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
+      { name: 'Natural curls', config: { seed: 'male-natural-curls', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Soft fringe', config: { seed: 'male-soft-fringe', hair: 'softFringe', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: '2875d7', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Silver waves', config: { seed: 'male-silver-waves', hair: 'wavy', hairColor: '77849b', skinColor: 'eebd98', backgroundColor: '10aeb2', shirtColor: '171717', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
     ],
   };
 
-  const pathCache = new Map();
-  const getPath = (path) => {
-    if (!pathCache.has(path)) pathCache.set(path, new Path2D(path));
-    return pathCache.get(path);
-  };
-  const normalizedColor = (value, fallback) => {
-    const color = typeof value === 'string' ? value.replace(/^#/, '') : '';
-    return /^[a-f\d]{6}$/i.test(color) ? `#${color.toLowerCase()}` : `#${fallback}`;
-  };
-
-  function renderPng(config = {}) {
+  function renderSvg(config = {}) {
     const hair = hairStyles[config.hair] ? config.hair : 'plain';
     const faceShape = faceShapes[config.faceShape] ? config.faceShape : 'soft';
-    const hairColor = normalizedColor(config.hairColor, colors.hair[0]);
-    const skinColor = normalizedColor(config.skinColor, colors.skin[0]);
-    const backgroundColor = normalizedColor(config.backgroundColor, colors.background[0]);
-    const shirtColor = normalizedColor(config.shirtColor, colors.shirt[0]);
+    const hairColor = /^[a-f\d]{6}$/i.test(config.hairColor) ? config.hairColor.toLowerCase() : colors.hair[0];
+    const skinColor = /^[a-f\d]{6}$/i.test(config.skinColor) ? config.skinColor.toLowerCase() : colors.skin[0];
+    const backgroundColor = /^[a-f\d]{6}$/i.test(config.backgroundColor) ? config.backgroundColor.toLowerCase() : colors.background[0];
+    const shirtColor = /^[a-f\d]{6}$/i.test(config.shirtColor) ? config.shirtColor.toLowerCase() : colors.shirt[0];
     const mood = ['neutral', 'superHappy', 'happy', 'angry', 'sad', 'hopeful', 'confused'].includes(config.mood)
       ? config.mood
       : 'happy';
@@ -126,177 +115,41 @@ const avatarRenderer = (() => {
       : Number(config.facialHairProbability) > 0 ? 'beard' : 'none';
     const face = faceShapes[faceShape];
     const hairStyle = hairStyles[hair];
-    const headTilt = Number.isFinite(Number(config.headTilt)) && Math.abs(Number(config.headTilt)) <= 6
-      ? Number(config.headTilt)
-      : 0;
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas 2D context is unavailable');
-    context.scale(2.56, 2.56);
-    context.save();
-    context.beginPath();
-    context.arc(50, 50, 50, 0, Math.PI * 2);
-    context.clip();
-    context.fillStyle = backgroundColor;
-    context.fillRect(0, 0, 100, 100);
-    context.fillStyle = shirtColor;
-    context.fill(getPath('M5 104Q8 82 27 77L40 74Q50 84 60 74L73 77Q92 82 95 104Z'));
-
-    context.save();
-    context.translate(50, 54);
-    context.rotate((headTilt * Math.PI) / 180);
-    context.translate(-50, -54);
-    context.fillStyle = skinColor;
-    context.fill(getPath('M40 63H60V83Q50 89 40 83Z'));
-    context.fillStyle = hairColor;
-    context.fill(getPath(hairStyle.back));
-    context.fillStyle = skinColor;
-    context.beginPath();
-    context.ellipse(27, 54, 5, 8, 0, 0, Math.PI * 2);
-    context.ellipse(73, 54, 5, 8, 0, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = skinColor;
-    context.fill(getPath(face));
-
-    if (earrings === 'hoops' || earrings === 'studs') {
-      context.strokeStyle = '#f4c84a';
-      context.fillStyle = '#f4c84a';
-      context.lineWidth = earrings === 'hoops' ? 2 : 0;
-      context.beginPath();
-      context.arc(27, 63, earrings === 'hoops' ? 4.3 : 2.4, 0, Math.PI * 2);
-      context.arc(73, 63, earrings === 'hoops' ? 4.3 : 2.4, 0, Math.PI * 2);
-      if (earrings === 'hoops') context.stroke();
-      else context.fill();
-    }
-
-    if (facialHairStyle !== 'none') {
-      const facialHairPaths = {
-        stubble: 'M34 68Q39 78 50 79Q61 78 66 68L63 76Q50 84 37 76Z',
-        mustache: 'M39 62Q44 59 49 64Q51 64 53 64Q58 59 63 62Q61 70 53 69L50 67L47 69Q40 70 39 62Z',
-        beard: 'M33 62Q38 70 43 70Q50 75 57 70Q63 69 67 62L64 76Q58 84 50 84Q41 83 36 76Z',
-      };
-      context.fillStyle = '#39231f';
-      context.globalAlpha = facialHairStyle === 'stubble' ? 0.34 : 1;
-      context.fill(getPath(facialHairPaths[facialHairStyle]));
-      context.globalAlpha = 1;
-    }
-
-    context.fillStyle = '#e9877d';
-    context.globalAlpha = 0.18;
-    context.beginPath();
-    context.ellipse(38, 60, 4, 2.3, 0, 0, Math.PI * 2);
-    context.ellipse(62, 60, 4, 2.3, 0, 0, Math.PI * 2);
-    context.fill();
-    context.globalAlpha = 1;
-
-    context.fillStyle = '#241c1a';
-    context.beginPath();
-    context.ellipse(41, 50, 2.3, 3.1, 0, 0, Math.PI * 2);
-    context.ellipse(59, 50, 2.3, 3.1, 0, 0, Math.PI * 2);
-    context.fill();
-    context.strokeStyle = '#241c1a';
-    context.lineWidth = mood === 'angry' ? 2 : 1.7;
-    context.lineCap = 'round';
-    context.beginPath();
-    if (mood === 'angry') {
-      context.moveTo(36, 46);
-      context.lineTo(43, 48);
-      context.moveTo(57, 48);
-      context.lineTo(64, 46);
-    } else if (mood === 'sad') {
-      context.moveTo(37, 47);
-      context.quadraticCurveTo(40, 44, 43, 47);
-      context.moveTo(57, 47);
-      context.quadraticCurveTo(60, 44, 63, 47);
-    }
-    context.stroke();
-
-    context.strokeStyle = '#9d6652';
-    context.lineWidth = 1.4;
-    context.beginPath();
-    context.moveTo(49, 53);
-    context.quadraticCurveTo(47, 57, 50, 59);
-    context.stroke();
-
-    if (mood === 'superHappy') {
-      context.fillStyle = '#783a39';
-      context.fill(getPath('M41 62Q50 76 59 62L57 69Q50 74 43 69Z'));
-    } else {
-      context.strokeStyle = '#783a39';
-      context.lineWidth = 2.8;
-      context.beginPath();
-      if (mood === 'neutral') {
-        context.moveTo(44, 67);
-        context.lineTo(56, 67);
-      } else if (mood === 'sad') {
-        context.moveTo(43, 70);
-        context.quadraticCurveTo(50, 63, 57, 70);
-      } else if (mood === 'angry') {
-        context.moveTo(43, 67);
-        context.quadraticCurveTo(50, 63, 57, 67);
-      } else if (mood === 'confused') {
-        context.moveTo(44, 67);
-        context.quadraticCurveTo(50, 63, 56, 67);
-      } else {
-        context.moveTo(43, 64);
-        context.quadraticCurveTo(50, 71, 57, 64);
-      }
-      context.stroke();
-    }
-
-    if (glasses !== 'none') {
-      context.strokeStyle = '#241c1a';
-      context.lineWidth = 2.5;
-      context.beginPath();
-      if (glasses === 'round') {
-        context.ellipse(41, 50, 8, 8, 0, 0, Math.PI * 2);
-        context.ellipse(59, 50, 8, 8, 0, 0, Math.PI * 2);
-      } else {
-        context.rect(33, 43, 16, 14);
-        context.rect(51, 43, 16, 14);
-      }
-      context.moveTo(49, 50);
-      context.lineTo(51, 50);
-      context.stroke();
-    }
-
-    context.fillStyle = hairColor;
-    context.fill(getPath(hairStyle.front));
-    if (hairStyle.accents) {
-      context.beginPath();
-      hairStyle.accents.forEach(({ x, y, rx, ry }) => {
-        context.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-      });
-      context.fill();
-    }
-    context.restore();
-    context.restore();
-    return canvas.toDataURL('image/png');
+    const mouth = {
+      neutral: '<path d="M44 67H56" fill="none" stroke="#241c1a" stroke-width="2.8" stroke-linecap="round"/>',
+      superHappy: '<path d="M41 62Q50 76 59 62L57 69Q50 74 43 69Z" fill="#783a39"/>',
+      happy: '<path d="M43 64Q50 71 57 64" fill="none" stroke="#783a39" stroke-width="2.8" stroke-linecap="round"/>',
+      hopeful: '<path d="M43 64Q50 71 57 64" fill="none" stroke="#783a39" stroke-width="2.8" stroke-linecap="round"/>',
+      sad: '<path d="M43 70Q50 63 57 70" fill="none" stroke="#783a39" stroke-width="2.8" stroke-linecap="round"/>',
+      angry: '<path d="M43 67Q50 63 57 67" fill="none" stroke="#783a39" stroke-width="2.8" stroke-linecap="round"/>',
+      confused: '<path d="M44 67Q50 63 56 67" fill="none" stroke="#783a39" stroke-width="2.8" stroke-linecap="round"/>',
+    }[mood];
+    const eyes = mood === 'angry'
+      ? '<path d="m36 46 7 2m14 0 7-2" stroke="#241c1a" stroke-width="2" stroke-linecap="round"/><ellipse cx="41" cy="51" rx="2.1" ry="2.8" fill="#241c1a"/><ellipse cx="59" cy="51" rx="2.1" ry="2.8" fill="#241c1a"/>'
+      : mood === 'sad'
+        ? '<path d="M37 47q3-3 6 0m14 0q3-3 6 0" fill="none" stroke="#241c1a" stroke-width="1.7"/><ellipse cx="41" cy="51" rx="2.1" ry="2.8" fill="#241c1a"/><ellipse cx="59" cy="51" rx="2.1" ry="2.8" fill="#241c1a"/>'
+        : '<ellipse cx="41" cy="50" rx="2.3" ry="3.1" fill="#241c1a"/><ellipse cx="59" cy="50" rx="2.3" ry="3.1" fill="#241c1a"/><circle cx="41.7" cy="49.2" r=".7" fill="#fff" opacity=".8"/><circle cx="59.7" cy="49.2" r=".7" fill="#fff" opacity=".8"/>';
+    const facialHair = {
+      none: '',
+      stubble: '<path d="M34 68Q39 78 50 79Q61 78 66 68L63 76Q50 84 37 76Z" fill="#241c1a" opacity=".34"/>',
+      mustache: '<path d="M39 62Q44 59 49 64Q51 64 53 64Q58 59 63 62Q61 70 53 69L50 67L47 69Q40 70 39 62Z" fill="#241c1a"/>',
+      beard: '<path d="M33 62Q38 70 43 70Q50 75 57 70Q63 69 67 62L64 76Q58 84 50 84Q41 83 36 76Z" fill="#241c1a"/>',
+    }[facialHairStyle];
+    const glassesMarkup = glasses === 'round'
+      ? '<g fill="none" stroke="#241c1a" stroke-width="2.5"><circle cx="41" cy="50" r="8"/><circle cx="59" cy="50" r="8"/><path d="M49 50H51"/></g>'
+      : glasses === 'square'
+        ? '<g fill="none" stroke="#241c1a" stroke-width="2.5"><rect x="32" y="43" width="17" height="14" rx="3"/><rect x="51" y="43" width="17" height="14" rx="3"/><path d="M49 49H51"/></g>'
+        : '';
+    const earringsMarkup = earrings === 'hoops'
+      ? '<g fill="none" stroke="#f4c84a" stroke-width="2"><circle cx="27" cy="64" r="4.3"/><circle cx="73" cy="64" r="4.3"/></g>'
+      : earrings === 'studs'
+        ? '<g fill="#f4c84a"><circle cx="27" cy="63" r="2.4"/><circle cx="73" cy="63" r="2.4"/></g>'
+        : '';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><clipPath id="avatar"><circle cx="50" cy="50" r="50"/></clipPath></defs><g clip-path="url(#avatar)"><path fill="#${backgroundColor}" d="M0 0h100v100H0z"/><path fill="#${shirtColor}" d="M5 104Q8 82 27 77L40 74Q50 84 60 74L73 77Q92 82 95 104Z"/><path fill="#${skinColor}" d="M40 63H60V83Q50 89 40 83Z"/><path d="${hairStyle.back}" fill="#${hairColor}"/><ellipse cx="27" cy="54" rx="5" ry="8" fill="#${skinColor}"/><ellipse cx="73" cy="54" rx="5" ry="8" fill="#${skinColor}"/><path d="${face}" fill="#${skinColor}"/>${earringsMarkup}${facialHair}<ellipse cx="38" cy="60" rx="4" ry="2.3" fill="#e9877d" opacity=".18"/><ellipse cx="62" cy="60" rx="4" ry="2.3" fill="#e9877d" opacity=".18"/>${eyes}<path d="M49 53Q47 57 50 59" fill="none" stroke="#9d6652" stroke-width="1.4" stroke-linecap="round"/>${mouth}${glassesMarkup}<path d="${hairStyle.front}" fill="#${hairColor}"/>${hairStyle.accents ? `<g fill="#${hairColor}">${hairStyle.accents}</g>` : ''}</g></svg>`;
+    return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
   }
 
-  function renderCustomPng(config = {}) {
-    const customHairStyles = { curls: 'fluffy', bob: 'roundBob', waves: 'wavy', crop: 'plain', long: 'longCurls' };
-    const customMoods = { smile: 'happy', neutral: 'neutral', grin: 'superHappy' };
-    const toHex = (value, fallback) => (
-      typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value) ? value.slice(1) : fallback
-    );
-    return renderPng({
-      seed: 'custom-avatar',
-      backgroundColor: toHex(config.background, colors.background[0]),
-      hair: customHairStyles[config.style] || 'fluffy',
-      hairColor: toHex(config.hair, colors.hair[0]),
-      skinColor: toHex(config.skin, colors.skin[0]),
-      shirtColor: colors.shirt[0],
-      mood: customMoods[config.expression] || 'happy',
-      faceShape: 'soft',
-      glasses: ['none', 'round', 'square'].includes(config.glasses) ? config.glasses : 'none',
-      facialHairStyle: 'none',
-    });
-  }
-
-  return { appearanceOptions, colors, faceShapes, hairStyles, renderCustomPng, renderPng };
+  return { appearanceOptions, colors, faceShapes, hairStyles, renderSvg };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = avatarRenderer;
