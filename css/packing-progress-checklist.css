@@ -108,7 +108,8 @@
   pointer-events: none;
 }
 
-.uv-cpg .bx {
+.uv-cpg .bx,
+.shopping-haul-check-label .bx {
   display: grid;
   flex: none;
   width: 1.3em;
@@ -119,13 +120,15 @@
   transition: background-color calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.25,.1,.25,1), box-shadow calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.25,.1,.25,1);
 }
 
-.uv-cpg .bx svg {
+.uv-cpg .bx svg,
+.shopping-haul-check-label .bx svg {
   width: .8em;
   height: .8em;
   color: #fff;
 }
 
-.uv-cpg .bx path {
+.uv-cpg .bx path,
+.shopping-haul-check-label .bx path {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   transition: stroke-dashoffset calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.25,.1,.25,1);
@@ -145,12 +148,14 @@
   transition: opacity calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.25,.1,.25,1);
 }
 
-.uv-cpg input:checked + .bx {
+.uv-cpg input:checked + .bx,
+.shopping-haul-check-label input:checked + .bx {
   background: var(--c1);
   box-shadow: inset 0 0 0 1.8px var(--c1);
 }
 
-.uv-cpg input:checked + .bx path {
+.uv-cpg input:checked + .bx path,
+.shopping-haul-check-label input:checked + .bx path {
   stroke-dashoffset: 0;
 }
 
@@ -163,9 +168,40 @@
   text-decoration-thickness: 1.5px;
 }
 
-.uv-cpg input:focus-visible + .bx {
+.uv-cpg input:focus-visible + .bx,
+.shopping-haul-check-label input:focus-visible + .bx {
   outline: 2px solid var(--c1);
   outline-offset: 3px;
+}
+
+.shopping-haul-check-label {
+  --c1: var(--theme-accent);
+  --fg: var(--theme-ink, #1d1d1f);
+  --k: 1;
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  min-width: 0;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.shopping-haul-check-label input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.shopping-haul-check-label .bx {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
 }
 
 .uv-cpg.is-complete .ti {
@@ -189,7 +225,8 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .uv-cpg .checklist-label:hover .bx {
+  .uv-cpg .checklist-label:hover .bx,
+  .shopping-haul-check-label:hover .bx {
     box-shadow: inset 0 0 0 1.8px var(--c1);
   }
 
@@ -263,6 +300,8 @@
   .uv-cpg .br > span,
   .uv-cpg .bx,
   .uv-cpg .bx path,
+  .shopping-haul-check-label .bx,
+  .shopping-haul-check-label .bx path,
   .uv-cpg .tx {
     transition: none;
   }

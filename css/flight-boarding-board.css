@@ -14,8 +14,8 @@
 }
 
 .uvq14-flap {
-  --c1: #f59e0b;
-  --c2: #22c55e;
+  --c1: #3155f5;
+  --c2: #3155f5;
   --s: 16px;
   --k: 1;
   display: grid;
@@ -25,7 +25,7 @@
   gap: 1em;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   font-size: clamp(12px, var(--s), 24px);
-  color: #a1a1aa;
+  color: #696d76;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -39,8 +39,8 @@
   padding: .85em 1em 1em;
   border: 0;
   border-radius: .9em;
-  background: linear-gradient(#2a2b30, #1b1c1f);
-  box-shadow: inset 0 0 0 1px #000, inset 0 1px 0 rgba(255,255,255,.07), 0 0 0 1px rgba(255,255,255,.07), 0 1.4em 2.4em -1.2em rgba(0,0,0,.55);
+  background: var(--theme-page, #f8f0e0);
+  box-shadow: inset 0 0 0 1px var(--theme-border, #e3d6bf), 0 1.4em 2.4em -1.2em rgba(67,49,21,.16);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -65,7 +65,7 @@
   font-weight: 700;
   letter-spacing: .16em;
   text-transform: uppercase;
-  color: #a1a1aa;
+  color: #545963;
 }
 
 .uvq14-flap .hd > span,
@@ -90,9 +90,9 @@
   width: 1.02em;
   height: 1.5em;
   border-radius: .13em;
-  background: #111214;
+  background: #fff;
   perspective: 5em;
-  box-shadow: 0 .1em .14em rgba(0,0,0,.6);
+  box-shadow: inset 0 0 0 1px rgba(121,98,57,.1), 0 .1em .14em rgba(37,43,59,.12);
 }
 
 .uvq14-flap .tl::after {
@@ -104,7 +104,7 @@
   z-index: 4;
   height: 2px;
   margin-top: -1px;
-  background: #060607;
+  background: #e2ded5;
 }
 
 .uvq14-flap .h {
@@ -114,21 +114,21 @@
   z-index: 1;
   height: 50%;
   overflow: hidden;
-  color: color-mix(in srgb, var(--c1) 40%, #fff);
+  color: #a87412;
   backface-visibility: hidden;
 }
 
 .uvq14-flap .u {
   top: 0;
   border-radius: .13em .13em 0 0;
-  background: linear-gradient(#26272b, #1e1f22);
+  background: linear-gradient(#fff, #f8f7f3);
   transform-origin: 50% 100%;
 }
 
 .uvq14-flap .v {
   bottom: 0;
   border-radius: 0 0 .13em .13em;
-  background: linear-gradient(#1b1c1f, #161719);
+  background: linear-gradient(#f4f2ec, #eeece6);
   transform-origin: 50% 0;
 }
 
@@ -175,7 +175,7 @@
   gap: .5em;
   padding: .3em .6em;
   border-radius: .3em;
-  color: #0b0b0c;
+  color: #fff;
   background: var(--c2);
 }
 
@@ -184,7 +184,7 @@
   width: .6em;
   height: .6em;
   border-radius: 50%;
-  background: #0b0b0c;
+  background: #fff;
 }
 
 .uvq14-flap.go .st::before {

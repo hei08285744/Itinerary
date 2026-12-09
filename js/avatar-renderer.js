@@ -77,37 +77,72 @@ const avatarRenderer = (() => {
   const eyeStyles = ['dot', 'soft', 'wide'];
   const noseStyles = ['tiny', 'dot', 'none'];
   const colors = {
-    background: ['f9bd00', 'f1543f', '10a58b', '2875d7', '973bc8', 'e6426c'],
+    background: ['f1543f', '10a58b', '2875d7', '973bc8', 'e6426c', 'ad82fa', '52c4f1', '15c4ce'],
     skin: ['f8d9bd', 'eebd98', 'd89a73', 'a96f54'],
-    hair: ['171717', '694433', 'c17d43', 'd6b85c', '77849b', 'a35454'],
+    hair: ['171717', '3b241d', '694433', 'c17d43', 'd6b85c', '77849b', 'a35438', 'a35454'],
     shirt: ['f1543f', '2875d7', '10a58b', 'f9bd00', '973bc8', 'e6426c'],
   };
   const appearanceOptions = {
     female: [
-      { name: 'Long waves', config: { seed: 'female-coral-waves', hair: 'longWaves', hairColor: '694433', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f1543f', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Curly glasses', config: { seed: 'female-afro-glasses', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
-      { name: 'Golden buns', config: { seed: 'female-golden-buns', hair: 'buns', hairColor: 'd6b85c', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: 'f9bd00', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Auburn braid', config: { seed: 'female-auburn-braid', hair: 'braid', hairColor: 'a35438', skinColor: 'eebd98', backgroundColor: '10aeb2', shirtColor: 'f8d9bd', faceShape: 'oval', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Long dark hair', config: { seed: 'female-long-dark', hair: 'longStraight', hairColor: '3b241d', skinColor: 'd89a73', backgroundColor: '7c9e78', shirtColor: 'f8d9bd', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Copper bob', config: { seed: 'female-copper-bob', hair: 'roundBob', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f9bd00', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'studs' } },
+      { name: 'Long waves', config: { seed: 'female-coral-waves', hair: 'longWaves', hairColor: '694433', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f1543f', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none', hairLayer: 32 } },
+      { name: 'Curly glasses', config: { seed: 'female-afro-glasses', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none', hairLayer: 33 } },
+      { name: 'Golden buns', config: { seed: 'female-golden-buns', hair: 'buns', hairColor: 'd6b85c', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: 'f9bd00', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none', hairLayer: 36 } },
+      { name: 'Auburn braid', config: { seed: 'female-auburn-braid', hair: 'braid', hairColor: 'a35438', skinColor: 'eebd98', backgroundColor: '15c4ce', shirtColor: 'f8d9bd', faceShape: 'oval', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none', hairLayer: 37 } },
+      { name: 'Long dark hair', config: { seed: 'female-long-dark', hair: 'longStraight', hairColor: '3b241d', skinColor: 'd89a73', backgroundColor: '7c9e78', shirtColor: 'f8d9bd', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none', hairLayer: 34 } },
+      { name: 'Copper bob', config: { seed: 'female-copper-bob', hair: 'roundBob', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f9bd00', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'studs', hairLayer: 35 } },
     ],
     male: [
-      { name: 'Dark crop', config: { seed: 'male-dark-crop', hair: 'plain', hairColor: '171717', skinColor: 'eebd98', backgroundColor: 'f9bd00', shirtColor: '2875d7', faceShape: 'angular', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Sandy side part', config: { seed: 'male-sandy-part', hair: 'parting', hairColor: '694433', skinColor: 'f8d9bd', backgroundColor: '973bc8', shirtColor: 'f1543f', faceShape: 'oval', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Dark crop', config: { seed: 'male-dark-crop', hair: 'plain', hairColor: '171717', skinColor: 'eebd98', backgroundColor: '2875d7', shirtColor: '2875d7', faceShape: 'angular', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none', hairLayer: 0 } },
+      { name: 'Sandy side part', config: { seed: 'male-sandy-part', hair: 'parting', hairColor: '694433', skinColor: 'f8d9bd', backgroundColor: 'f1543f', shirtColor: 'f8ead2', faceShape: 'oval', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none', hairLayer: 21, eyeLayer: 1, mouthLayer: 1, extrasLayer: 3 } },
       { name: 'Copper curls', config: { seed: 'male-copper-curls', hair: 'shortCurls', hairColor: 'a35438', skinColor: 'd89a73', backgroundColor: '2875d7', shirtColor: '7c9e78', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
       { name: 'Natural curls', config: { seed: 'male-natural-curls', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Soft fringe', config: { seed: 'male-soft-fringe', hair: 'softFringe', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: '2875d7', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
-      { name: 'Silver waves', config: { seed: 'male-silver-waves', hair: 'wavy', hairColor: '77849b', skinColor: 'eebd98', backgroundColor: '10aeb2', shirtColor: '171717', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Soft fringe', config: { seed: 'male-soft-fringe', hair: 'softFringe', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: '2875d7', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none', hairLayer: 38 } },
+      { name: 'Silver waves', config: { seed: 'male-silver-waves', hair: 'wavy', hairColor: '77849b', skinColor: 'eebd98', backgroundColor: '10aeb2', shirtColor: '171717', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none', hairLayer: 39 } },
+      { name: 'Modern side part', config: { seed: 'male-modern-side-part', hair: 'parting', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: '2875d7', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Rounded afro', config: { seed: 'male-rounded-afro', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: 'f1543f', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'studs' } },
+      { name: 'Textured fringe', config: { seed: 'male-textured-fringe', hair: 'softFringe', hairColor: '3b241d', skinColor: 'eebd98', backgroundColor: '7c9e78', shirtColor: 'f9bd00', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Copper curls and glasses', config: { seed: 'male-copper-glasses', hair: 'shortCurls', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '10aeb2', shirtColor: 'f8d9bd', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
+      { name: 'Soft mustache', config: { seed: 'male-soft-mustache', hair: 'shaggy', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: 'f9bd00', shirtColor: '2875d7', faceShape: 'soft', mood: 'happy', facialHairStyle: 'mustache', glasses: 'none', earrings: 'none' } },
+      { name: 'Curly hoops', config: { seed: 'male-curly-hoops', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: '973bc8', shirtColor: 'f1543f', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'hoops' } },
+      { name: 'Auburn curls and glasses', config: { seed: 'male-auburn-glasses', hair: 'longCurls', hairColor: 'a35438', skinColor: 'eebd98', backgroundColor: '2875d7', shirtColor: '7c9e78', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
+      { name: 'Full beard', config: { seed: 'male-full-beard', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', facialHairStyle: 'beard', glasses: 'none', earrings: 'studs' } },
+      { name: 'Tousled crop', config: { seed: 'male-tousled-crop', hair: 'shaggy', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: '7c9e78', shirtColor: 'f8d9bd', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Auburn quiff', config: { seed: 'male-auburn-quiff', hair: 'spiky', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: 'f9bd00', faceShape: 'oval', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Curly mustache', config: { seed: 'male-curly-mustache', hair: 'shortCurls', hairColor: '3b241d', skinColor: 'd89a73', backgroundColor: '973bc8', shirtColor: 'f1543f', faceShape: 'round', mood: 'happy', facialHairStyle: 'mustache', glasses: 'none', earrings: 'none' } },
+      { name: 'Silver waves and hoops', config: { seed: 'male-silver-hoops', hair: 'wavy', hairColor: '77849b', skinColor: 'f8d9bd', backgroundColor: '10aeb2', shirtColor: '171717', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'studs' } },
+      { name: 'Short beard', config: { seed: 'male-short-beard', hair: 'spiky', hairColor: '3b241d', skinColor: 'eebd98', backgroundColor: '2875d7', shirtColor: 'f1543f', faceShape: 'soft', mood: 'happy', facialHairStyle: 'stubble', glasses: 'none', earrings: 'none' } },
+      { name: 'Bookish frames', config: { seed: 'male-bookish-frames', hair: 'plain', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: 'f9bd00', shirtColor: '973bc8', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'square', earrings: 'none' } },
+      { name: 'Rich curls', config: { seed: 'male-rich-curls', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f1543f', shirtColor: '10a58b', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Soft waves and stud', config: { seed: 'male-soft-waves-stud', hair: 'softFringe', hairColor: '694433', skinColor: 'eebd98', backgroundColor: '973bc8', shirtColor: 'f9bd00', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'studs' } },
+      { name: 'Blue frames', config: { seed: 'male-blue-frames', hair: 'parting', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: 'f1543f', shirtColor: 'f8d9bd', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
+      { name: 'Curly beard', config: { seed: 'male-curly-beard', hair: 'fluffy', hairColor: '171717', skinColor: 'a96f54', backgroundColor: 'f9bd00', shirtColor: '10a58b', faceShape: 'round', mood: 'happy', facialHairStyle: 'beard', glasses: 'none', earrings: 'none' } },
+      { name: 'Chestnut side sweep', config: { seed: 'male-chestnut-side-sweep', hair: 'parting', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: '10a58b', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Curly round frames', config: { seed: 'male-curly-round-frames', hair: 'fluffy', hairColor: '171717', skinColor: 'eebd98', backgroundColor: '973bc8', shirtColor: '973bc8', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
+      { name: 'Copper beard', config: { seed: 'male-copper-beard', hair: 'shaggy', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '10a58b', shirtColor: '2875d7', faceShape: 'soft', mood: 'happy', facialHairStyle: 'beard', glasses: 'none', earrings: 'none' } },
+      { name: 'Neat dark crop', config: { seed: 'male-neat-dark-crop', hair: 'plain', hairColor: '171717', skinColor: 'eebd98', backgroundColor: '2875d7', shirtColor: '77849b', faceShape: 'angular', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Long locs', config: { seed: 'male-long-locs', hair: 'longCurls', hairColor: '171717', skinColor: 'a96f54', backgroundColor: '973bc8', shirtColor: 'f9bd00', faceShape: 'round', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Silver scholar', config: { seed: 'male-silver-scholar', hair: 'wavy', hairColor: '77849b', skinColor: 'f8d9bd', backgroundColor: 'f1543f', shirtColor: '10a58b', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
+      { name: 'Clean-shaven crop', config: { seed: 'male-clean-shaven-crop', hair: 'plain', hairColor: '3b241d', skinColor: 'd89a73', backgroundColor: '973bc8', shirtColor: 'f1543f', faceShape: 'angular', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Chestnut mustache', config: { seed: 'male-chestnut-mustache', hair: 'shaggy', hairColor: 'a35438', skinColor: 'f8d9bd', backgroundColor: '2875d7', shirtColor: '10a58b', faceShape: 'soft', mood: 'happy', facialHairStyle: 'mustache', glasses: 'none', earrings: 'none' } },
+      { name: 'Curly frames and stubble', config: { seed: 'male-curly-frames-stubble', hair: 'fluffy', hairColor: '3b241d', skinColor: 'eebd98', backgroundColor: 'e6426c', shirtColor: '2875d7', faceShape: 'round', mood: 'happy', facialHairStyle: 'stubble', glasses: 'round', earrings: 'none' } },
+      { name: 'Shaved beard', config: { seed: 'male-shaved-beard', hair: 'plain', hairColor: '171717', skinColor: 'a96f54', backgroundColor: '10a58b', shirtColor: 'f8d9bd', faceShape: 'angular', mood: 'happy', facialHairStyle: 'beard', glasses: 'none', earrings: 'none' } },
+      { name: 'Wavy blue frames', config: { seed: 'male-wavy-blue-frames', hair: 'wavy', hairColor: '3b241d', skinColor: 'f8d9bd', backgroundColor: '973bc8', shirtColor: '2875d7', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'round', earrings: 'none' } },
+      { name: 'Short goatee', config: { seed: 'male-short-goatee', hair: 'shortCurls', hairColor: '171717', skinColor: 'a96f54', backgroundColor: '10a58b', shirtColor: 'f1543f', faceShape: 'round', mood: 'happy', facialHairStyle: 'stubble', glasses: 'none', earrings: 'none' } },
+      { name: 'Silver quiff', config: { seed: 'male-silver-quiff', hair: 'spiky', hairColor: '77849b', skinColor: 'f8d9bd', backgroundColor: 'f9bd00', shirtColor: '973bc8', faceShape: 'oval', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
+      { name: 'Auburn crop', config: { seed: 'male-auburn-crop', hair: 'shortCurls', hairColor: 'a35438', skinColor: 'eebd98', backgroundColor: 'f1543f', shirtColor: '973bc8', faceShape: 'soft', mood: 'happy', facialHairStyle: 'none', glasses: 'none', earrings: 'none' } },
     ],
   };
   const generatedPortraits = {};
   const appearanceAssetIndexes = {
     female: [1, 2, 3, 4, 5, 6],
-    male: [1, 2, 3, 4, 5, 6],
+    male: Array.from({ length: 38 }, (_, index) => index + 1),
   };
   Object.entries(appearanceOptions).forEach(([presentation, appearances]) => {
     appearances.forEach((appearance, index) => {
-      generatedPortraits[appearance.config.seed] = `assets/avatar-presets/appearance-${presentation}-${appearanceAssetIndexes[presentation][index]}.png`;
+      const asset = `assets/avatar-presets/appearance-${presentation}-${appearanceAssetIndexes[presentation][index]}.png`;
+      generatedPortraits[appearance.config.seed] = appearance.config.seed === 'female-auburn-braid'
+        ? `${asset}?v=20261208-1`
+        : asset;
     });
   });
   [
@@ -125,12 +160,67 @@ const avatarRenderer = (() => {
     name,
     config: { ...config, seed },
   });
+  const hairAssetBaseColors = {
+    0: '171717',
+    21: '694433',
+    32: '694433',
+    33: '171717',
+    34: '3b241d',
+    35: 'a35438',
+    36: 'd6b85c',
+    37: 'a35438',
+    38: '3b241d',
+    39: '77849b',
+  };
+  const hairAssetPreviewConfigs = {
+    0: appearanceOptions.male[0].config,
+    21: appearanceOptions.male[1].config,
+    32: appearanceOptions.female[0].config,
+    33: appearanceOptions.female[1].config,
+    34: appearanceOptions.female[4].config,
+    35: appearanceOptions.female[5].config,
+    36: appearanceOptions.female[2].config,
+    37: appearanceOptions.female[3].config,
+    38: appearanceOptions.male[4].config,
+    39: appearanceOptions.male[5].config,
+  };
+  const faceLayerRepresentatives = [0, 1, 2, 3, 4, 5, 0, 7, 8, 9, 1, 2, 9, 0, 7, 2];
+  const visibleFaceLayerIndexes = new Set([0, 1, 2, 3, 4, 5, 7, 9]);
   const layerOptions = {
-    face: Array.from({ length: 16 }, (_, index) => ({ index, name: `Skin tone ${index + 1}` })),
+    face: Array.from({ length: 16 }, (_, index) => ({
+      index,
+      name: `Skin tone ${index + 1}`,
+      visible: visibleFaceLayerIndexes.has(index),
+    })),
     hair: [
-      'Long waves', 'Side-part crop', 'Golden bob', 'Center part', 'Copper waves', 'Rounded afro',
-      'Top bun', 'Twin buns', 'Shoulder waves', 'Braided pigtails', 'Curly waves', 'Spiky crop',
-      'Curly bob', 'Headband bob', 'Golden waves', 'Top-knot bun',
+      'Dark crop', 'Soft bob', 'Long straight', 'Auburn waves',
+      'Short curls', 'Rounded afro', 'Curly crop', 'Twin buns',
+      'Top bun', 'Side braid', 'Wavy bob', 'Long curls',
+      'Textured crop', 'Curly crop', 'Silver waves', 'Auburn curls',
+      'Textured side crop', 'Curly high fade', 'Rounded curl crop', 'Tapered rounded curls',
+      'Brushed-back crop', 'Sandy side part', 'Flat top', 'Locs',
+      'Braided rows', 'Textured quiff', 'Spiky crop', 'Wavy side part',
+      'Silver waves', 'Auburn curls', 'Short rounded crop', 'Loose waves',
+      'Long waves', 'Curly glasses', 'Long dark hair', 'Copper bob',
+      'Golden buns', 'Auburn braid', 'Soft fringe', 'Silver waves',
+    ].map((name, index) => ({
+      index,
+      name,
+      visible: [0, 21, 32, 33, 34, 35, 36, 37, 38, 39].includes(index),
+      baseColor: hairAssetBaseColors[index],
+      previewConfig: hairAssetPreviewConfigs[index],
+    })),
+    eye: [
+      'Open eyes', 'Bright eyes', 'Relaxed eyes', 'Sleepy eyes',
+      'Round eyes', 'Soft eyes', 'Closed eyes', 'Side glance',
+      'Happy eyes', 'Wide eyes', 'Gentle eyes', 'Curious eyes',
+      'Calm eyes', 'Winking eyes', 'Smiling eyes', 'Playful eyes',
+    ].map((name, index) => ({ index, name })),
+    mouth: [
+      'Soft smile', 'Open smile', 'Big laugh', 'Wide smile',
+      'Small smile', 'Neutral', 'Surprised', 'Playful',
+      'Joyful', 'Gentle smile', 'Laughing', 'Kiss',
+      'Relaxed smile', 'Open laugh', 'Calm smile', 'Pucker',
     ].map((name, index) => ({ index, name })),
     expression: [
       'Soft smile', 'Open smile', 'Closed-eye smile', 'Laughing',
@@ -144,82 +234,119 @@ const avatarRenderer = (() => {
       { index: 2, name: 'No nose' },
     ],
     extras: [
-      { index: 0, name: 'None' },
-      { index: 1, name: 'Black frames' },
-      { index: 2, name: 'Heart frames' },
-      { index: 3, name: 'Round frames' },
-      { index: 4, name: 'Oversized frames' },
-      { index: 5, name: 'Freckles' },
-      { index: 6, name: 'Soft freckles' },
-      { index: 7, name: 'Cheek dots' },
-      { index: 8, name: 'Freckles' },
-      { index: 9, name: 'Gold studs' },
-      { index: 10, name: 'Pearl studs' },
-      { index: 11, name: 'Gold hoops' },
-      { index: 12, name: 'Flower earrings' },
-      { index: 13, name: 'Hair clips' },
-      { index: 14, name: 'Dotted headband' },
-      { index: 15, name: 'Gold headband' },
-      { index: 16, name: 'Facial hair' },
+      { index: 0, name: 'None', visible: true },
+      { index: 1, name: 'Legacy gold round glasses' },
+      { index: 2, name: 'Legacy square glasses' },
+      { index: 3, name: 'Legacy blue round glasses' },
+      { index: 4, name: 'Legacy gold studs' },
+      { index: 5, name: 'Legacy gold hoops' },
+      { index: 6, name: 'Legacy pearl studs' },
+      { index: 7, name: 'Legacy flower earrings' },
+      { index: 8, name: 'Legacy freckles' },
+      { index: 9, name: 'Legacy hair clips' },
+      { index: 10, name: 'Legacy pink headband' },
+      { index: 11, name: 'Legacy gold headband' },
+      { index: 12, name: 'Legacy heart glasses' },
+      { index: 13, name: 'Legacy soft freckles' },
+      { index: 14, name: 'Legacy cheek dots' },
+      { index: 15, name: 'Legacy silver glasses' },
+      { index: 16, name: 'Legacy facial hair' },
+      { index: 33, name: 'Gold round glasses', visible: true },
+      { index: 34, name: 'Blue round glasses', visible: true },
+      { index: 35, name: 'Dark square glasses', visible: false },
+      { index: 36, name: 'Pearl studs', visible: true },
+      { index: 37, name: 'Gold hoops', visible: true },
+      { index: 38, name: 'Gold studs', visible: true },
+      { index: 39, name: 'Soft mustache', visible: true },
+      { index: 40, name: 'Curly beard', visible: true },
     ],
   };
   const layerCounts = {
     face: layerOptions.face.length,
     hair: layerOptions.hair.length,
+    eye: layerOptions.eye.length,
+    mouth: layerOptions.mouth.length,
     expression: layerOptions.expression.length,
     nose: layerOptions.nose.length,
-    extras: layerOptions.extras.length,
+    extras: Math.max(...layerOptions.extras.map((option) => option.index)) + 1,
   };
   const legacyLayerIndexes = {
     hair: {
-      plain: 1, wavy: 10, longWaves: 0, shortCurls: 4, parting: 1, braid: 9,
-      spiky: 11, roundBob: 2, longCurls: 4, longStraight: 3, buns: 7,
-      bangs: 13, fluffy: 5, flatTop: 11, shaggy: 12, softFringe: 13,
+      plain: 0, wavy: 28, longWaves: 3, shortCurls: 6, parting: 21, braid: 9,
+      spiky: 26, roundBob: 1, longCurls: 11, longStraight: 2, buns: 7,
+      bangs: 1, fluffy: 5, flatTop: 22, shaggy: 25, softFringe: 16,
     },
-    face: { f8d9bd: 0, eebd98: 1, d89a73: 6, a96f54: 4 },
     expression: { happy: 0, superHappy: 1, neutral: 4, wink: 15, angry: 2, sad: 3, hopeful: 0, confused: 9 },
   };
-  const imageCache = new Map();
-  const faceToneCache = new Map();
-  const hairVariantCache = new Map();
-  const avatarSize = 256;
-  const layerAssetVersion = '20261207-2';
-  const portraitScale = 1.15;
-  const portraitOffsetX = avatarSize * (1 - portraitScale) / 2;
-  const portraitOffsetY = -12;
-  // Each sprite sheet has its own drift correction; keep these offsets independent.
-  const faceXOffsets = [-11, -2, 4, 7];
-  const faceYOffsets = [-6, -2, 0, 6];
-  const hairXOffsets = [-9, -2, 4, 8, -9, -4, 5, 8, 4, 0, 6, 7, -11, -1, 4, 4];
-  const expressionLayerOffsets = [
-    [-17, -23], [-7, -25], [3, -24], [15, -23],
-    [-17, -4], [-5, 0], [4, -1], [14, 0],
-    [-18, 8], [-7, 10], [3, 7], [14, 12],
-    [-18, 22], [-8, 24], [2, 22], [13, 22],
+  const faceLayerPalette = [
+    ['f9b78a', 'fb6661'], ['ac673d', 'b088f8'], ['fbc098', 'fabc2f'], ['d79061', 'f5ebdb'],
+    ['eebd98', '2875d7'], ['8e5233', 'fb6965'], ['f9ba8f', '73a170'], ['bf7648', 'b38bf7'],
+    ['f8d9bd', 'f8ead2'], ['ca8354', 'f9bc2f'], ['aa6740', 'fa6862'], ['fac299', '234b91'],
+    ['ca875d', '2f6ef8'], ['f8b98e', 'a77ff8'], ['bc764e', '1ab9c0'], ['fac199', '3acbdd'],
   ];
+  const imageCache = new Map();
+  const tintedHairCache = new Map();
+  const alignedFaceCache = new Map();
+  const avatarSize = 256;
+  const layerAssetVersion = '20261209-2';
+  const faceScaleX = 1;
+  const faceScaleY = 1;
+  const faceOffsetX = avatarSize * (1 - faceScaleX) / 2;
+  const faceOffsetY = 0;
+  const hairScaleX = 1;
+  const hairScaleY = 1;
+  const hairOffsetX = avatarSize * (1 - hairScaleX) / 2;
+  const hairOffsetY = 0;
+  const eyeScaleX = 1;
+  const eyeScaleY = 1;
+  const eyeOffsetY = 0;
+  const eyeAnchorX = avatarSize / 2;
+  const eyeAnchorY = 97;
+  const mouthScale = 0.55;
+  const mouthCenterX = avatarSize / 2;
+  const mouthCenterY = 159;
+  const portraitScale = 1;
+  const portraitOffsetX = avatarSize * (1 - portraitScale) / 2;
+  const portraitOffsetY = 0;
 
   function getLayerSelections(config = {}) {
-    const indexOrFallback = (key, fallback) => (
-      Number.isInteger(config[`${key}Layer`])
-        && config[`${key}Layer`] >= 0
-        && config[`${key}Layer`] < layerCounts[key]
-        ? config[`${key}Layer`]
-        : fallback
-    );
-    const faceFallback = legacyLayerIndexes.face[String(config.skinColor || '').toLowerCase()] ?? 0;
+    const colorDistance = (first, second) => {
+      const red = Number.parseInt(first.slice(0, 2), 16) - Number.parseInt(second.slice(0, 2), 16);
+      const green = Number.parseInt(first.slice(2, 4), 16) - Number.parseInt(second.slice(2, 4), 16);
+      const blue = Number.parseInt(first.slice(4, 6), 16) - Number.parseInt(second.slice(4, 6), 16);
+      return red * red + green * green + blue * blue;
+    };
+    const indexOrFallback = (key, fallback) => {
+      const requested = config[`${key}Layer`];
+      const valid = Number.isInteger(requested) && (key === 'extras'
+        ? layerOptions.extras.some((option) => option.index === requested)
+        : requested >= 0 && requested < layerCounts[key]);
+      return valid ? requested : fallback;
+    };
+    const requestedSkin = /^[a-f\d]{6}$/i.test(config.skinColor) ? config.skinColor.toLowerCase() : colors.skin[0];
+    const requestedShirt = /^[a-f\d]{6}$/i.test(config.shirtColor) ? config.shirtColor.toLowerCase() : colors.shirt[0];
+    const faceFallback = faceLayerPalette.reduce((bestIndex, palette, index) => {
+      const distance = colorDistance(requestedSkin, palette[0]) + colorDistance(requestedShirt, palette[1]);
+      return distance < bestIndex.distance ? { index, distance } : bestIndex;
+    }, { index: 0, distance: Number.POSITIVE_INFINITY }).index;
     const hairFallback = legacyLayerIndexes.hair[config.hair] ?? 0;
     const expressionFallback = legacyLayerIndexes.expression[config.mood] ?? 0;
+    const expressionLayer = indexOrFallback('expression', expressionFallback);
     let extrasFallback = 0;
-    if (['stubble', 'mustache', 'beard'].includes(config.facialHairStyle)) extrasFallback = 16;
-    else if (config.earrings === 'hoops') extrasFallback = 11;
-    else if (config.earrings === 'studs') extrasFallback = 9;
-    else if (config.glasses === 'round') extrasFallback = 3;
-    else if (config.glasses === 'square') extrasFallback = 1;
+    if (config.facialHairStyle === 'mustache') extrasFallback = 39;
+    else if (config.facialHairStyle === 'beard') extrasFallback = 40;
+    else if (config.facialHairStyle === 'stubble') extrasFallback = 16;
+    else if (config.earrings === 'hoops') extrasFallback = 5;
+    else if (config.earrings === 'studs') extrasFallback = 4;
+    else if (config.glasses === 'round') extrasFallback = 1;
+    else if (config.glasses === 'square') extrasFallback = 2;
     const noseFallback = config.noseStyle === 'none' ? 2 : config.noseStyle === 'dot' ? 1 : 0;
     return {
-      faceLayer: indexOrFallback('face', faceFallback),
+      faceLayer: faceLayerRepresentatives[indexOrFallback('face', faceFallback)],
       hairLayer: indexOrFallback('hair', hairFallback),
-      expressionLayer: indexOrFallback('expression', expressionFallback),
+      eyeLayer: indexOrFallback('eye', expressionLayer),
+      mouthLayer: indexOrFallback('mouth', expressionLayer),
+      expressionLayer,
       noseLayer: indexOrFallback('nose', noseFallback),
       extrasLayer: indexOrFallback('extras', extrasFallback),
     };
@@ -228,10 +355,11 @@ const avatarRenderer = (() => {
   function getLayerAssetPaths(config = {}) {
     const layers = getLayerSelections(config);
     return [
-      `assets/avatar-layers/face-${String(layers.faceLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
-      `assets/avatar-layers/hair-${String(layers.hairLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
-      `assets/avatar-layers/expression-${String(layers.expressionLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
-      `assets/avatar-layers/extras-${String(layers.extrasLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
+      `assets/avatar-layers-generated/face-${String(layers.faceLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
+      `assets/avatar-layers-generated/hair-${String(layers.hairLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
+      `assets/avatar-layers-generated/eyes-${String(layers.eyeLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
+      `assets/avatar-layers-generated/mouth-${String(layers.mouthLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
+      `assets/avatar-layers-generated/extras-${String(layers.extrasLayer).padStart(2, '0')}.png?v=${layerAssetVersion}`,
     ];
   }
 
@@ -251,111 +379,129 @@ const avatarRenderer = (() => {
     return imageCache.get(src);
   }
 
-  function drawNose(context, index) {
-    if (index === 2) return;
-    context.strokeStyle = '#8e5e4d';
-    context.fillStyle = '#8e5e4d';
-    if (index === 1) {
-      context.beginPath();
-      context.arc(128, 145, 2.2, 0, Math.PI * 2);
-      context.fill();
-      return;
-    }
-    context.beginPath();
-    context.moveTo(128, 138);
-    context.quadraticCurveTo(124, 146, 129, 150);
-    context.lineWidth = 1.8;
-    context.lineCap = 'round';
-    context.stroke();
+  function rgbToHsl(red, green, blue) {
+    const r = red / 255;
+    const g = green / 255;
+    const b = blue / 255;
+    const maximum = Math.max(r, g, b);
+    const minimum = Math.min(r, g, b);
+    const delta = maximum - minimum;
+    const lightness = (maximum + minimum) / 2;
+    if (delta === 0) return { hue: 0, saturation: 0, lightness };
+    const saturation = delta / (1 - Math.abs(2 * lightness - 1));
+    let hue;
+    if (maximum === r) hue = ((g - b) / delta + (g < b ? 6 : 0)) / 6;
+    else if (maximum === g) hue = ((b - r) / delta + 2) / 6;
+    else hue = ((r - g) / delta + 4) / 6;
+    return { hue, saturation, lightness };
   }
 
-  function drawExtraLayer(context, image, index) {
-    if (index >= 1 && index <= 4) {
-      context.drawImage(image, 36, 20, 184, 184);
-      return;
-    }
-    if (index >= 5 && index <= 8) {
-      context.drawImage(image, 0, -8, avatarSize, avatarSize);
-      return;
-    }
-    if (index >= 9 && index <= 12) {
-      context.drawImage(image, 28, 18, 200, 200);
-      return;
-    }
-    context.drawImage(image, 0, 0, avatarSize, avatarSize);
+  function hslToRgb(hue, saturation, lightness) {
+    const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+    const section = hue * 6;
+    const secondary = chroma * (1 - Math.abs(section % 2 - 1));
+    const offset = lightness - chroma / 2;
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    if (section < 1) [red, green, blue] = [chroma, secondary, 0];
+    else if (section < 2) [red, green, blue] = [secondary, chroma, 0];
+    else if (section < 3) [red, green, blue] = [0, chroma, secondary];
+    else if (section < 4) [red, green, blue] = [0, secondary, chroma];
+    else if (section < 5) [red, green, blue] = [secondary, 0, chroma];
+    else [red, green, blue] = [chroma, 0, secondary];
+    return [
+      Math.round((red + offset) * 255),
+      Math.round((green + offset) * 255),
+      Math.round((blue + offset) * 255),
+    ];
   }
 
-  function getFaceTone(faceImage, faceLayer) {
-    if (!faceToneCache.has(faceLayer)) {
-      const sampleCanvas = document.createElement('canvas');
-      sampleCanvas.width = avatarSize;
-      sampleCanvas.height = avatarSize;
-      const sampleContext = sampleCanvas.getContext('2d');
-      if (!sampleContext) throw new Error('Canvas 2D context is unavailable for avatar skin sampling.');
-      sampleContext.drawImage(faceImage, 0, 0, avatarSize, avatarSize);
-      const pixels = sampleContext.getImageData(118, 72, 20, 46).data;
-      const total = [0, 0, 0];
-      let count = 0;
-      for (let index = 0; index < pixels.length; index += 4) {
-        if (pixels[index + 3] < 128) continue;
-        total[0] += pixels[index];
-        total[1] += pixels[index + 1];
-        total[2] += pixels[index + 2];
-        count += 1;
-      }
-      if (!count) throw new Error(`Unable to sample skin tone for face layer ${faceLayer}.`);
-      faceToneCache.set(faceLayer, total.map((channel) => Math.round(channel / count)));
-    }
-    return faceToneCache.get(faceLayer);
-  }
-
-  function getHairLayerForFace(hairImage, faceImage, faceLayer, hairLayer) {
-    const cacheKey = `${faceLayer}:${hairLayer}`;
-    if (hairVariantCache.has(cacheKey)) return hairVariantCache.get(cacheKey);
+  function getColorizedHairLayer(image, layerIndex, hairColor) {
+    const baseColor = hairAssetBaseColors[layerIndex];
+    if (!baseColor || !/^[a-f\d]{6}$/i.test(hairColor || '')) return image;
+    const targetColor = hairColor.toLowerCase();
+    if (targetColor === baseColor) return image;
+    const cacheKey = `${image.src}|${targetColor}`;
+    if (tintedHairCache.has(cacheKey)) return tintedHairCache.get(cacheKey);
 
     const canvas = document.createElement('canvas');
     canvas.width = avatarSize;
     canvas.height = avatarSize;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas 2D context is unavailable for avatar hair rendering.');
-    context.drawImage(hairImage, 0, 0, avatarSize, avatarSize);
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Canvas 2D context is unavailable for hair recoloring.');
+    context.drawImage(image, 0, 0, avatarSize, avatarSize);
     const imageData = context.getImageData(0, 0, avatarSize, avatarSize);
-    const tone = getFaceTone(faceImage, faceLayer);
-    const earRegions = [
-      { centerX: 80, centerY: 145, radiusX: 20, radiusY: 22 },
-      { centerX: 192, centerY: 142, radiusX: 20, radiusY: 22 },
-    ];
+    const pixels = imageData.data;
+    const lightnesses = [];
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      if (pixels[offset + 3] > 0) {
+        lightnesses.push(rgbToHsl(pixels[offset], pixels[offset + 1], pixels[offset + 2]).lightness);
+      }
+    }
+    if (lightnesses.length === 0) throw new Error(`Hair layer ${layerIndex} has no visible pixels to recolor.`);
+    lightnesses.sort((first, second) => first - second);
+    const medianLightness = lightnesses[Math.floor(lightnesses.length / 2)];
+    const targetRed = Number.parseInt(targetColor.slice(0, 2), 16);
+    const targetGreen = Number.parseInt(targetColor.slice(2, 4), 16);
+    const targetBlue = Number.parseInt(targetColor.slice(4, 6), 16);
+    const target = rgbToHsl(targetRed, targetGreen, targetBlue);
+    const maxLightness = Math.min(0.9, target.lightness + 0.18);
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      if (pixels[offset + 3] === 0) continue;
+      const source = rgbToHsl(pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+      const lightness = Math.max(0, Math.min(
+        maxLightness,
+        target.lightness + (source.lightness - medianLightness) * 1.25,
+      ));
+      const [red, green, blue] = hslToRgb(target.hue, target.saturation, lightness);
+      pixels[offset] = red;
+      pixels[offset + 1] = green;
+      pixels[offset + 2] = blue;
+    }
+    context.putImageData(imageData, 0, 0);
+    tintedHairCache.set(cacheKey, canvas);
+    return canvas;
+  }
 
-    // Generated hair sprites include skin-colored ears that need to match the selected face.
-    earRegions.forEach(({ centerX, centerY, radiusX, radiusY }) => {
-      const startX = Math.max(0, centerX - radiusX);
-      const endX = Math.min(avatarSize - 1, centerX + radiusX);
-      const startY = Math.max(0, centerY - radiusY);
-      const endY = Math.min(avatarSize - 1, centerY + radiusY);
-      for (let y = startY; y <= endY; y += 1) {
-        for (let x = startX; x <= endX; x += 1) {
-          const dx = (x - centerX) / radiusX;
-          const dy = (y - centerY) / radiusY;
-          if (dx * dx + dy * dy > 1) continue;
-          const pixelIndex = (y * avatarSize + x) * 4;
-          const [red, green, blue, alpha] = imageData.data.slice(pixelIndex, pixelIndex + 4);
-          if (alpha < 128 || red < 165 || green < 85 || blue < 35
-            || red - green < 15 || green - blue < 18 || red - blue > 165) continue;
-          imageData.data[pixelIndex] = tone[0];
-          imageData.data[pixelIndex + 1] = tone[1];
-          imageData.data[pixelIndex + 2] = tone[2];
+  function getFaceImageAlignedToHairline(faceImage, hairImage, hairLayer) {
+    if (hairLayer !== 36) return faceImage;
+    const cacheKey = `${faceImage.src}|${hairImage.src}`;
+    if (alignedFaceCache.has(cacheKey)) return alignedFaceCache.get(cacheKey);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = avatarSize;
+    canvas.height = avatarSize;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Canvas 2D context is unavailable for face alignment.');
+    context.drawImage(hairImage, 0, 0, avatarSize, avatarSize);
+    const hairPixels = context.getImageData(0, 0, avatarSize, avatarSize).data;
+    context.clearRect(0, 0, avatarSize, avatarSize);
+    context.drawImage(faceImage, 0, 0, avatarSize, avatarSize);
+    const facePixels = context.getImageData(0, 0, avatarSize, avatarSize);
+    for (let x = 72; x < 185; x += 1) {
+      let hairlineTop = -1;
+      for (let y = 0; y < 80; y += 1) {
+        if (hairPixels[(y * avatarSize + x) * 4 + 3] > 0) {
+          hairlineTop = y;
+          break;
         }
       }
-    });
-    context.putImageData(imageData, 0, 0);
-    if (hairVariantCache.size >= 32) hairVariantCache.delete(hairVariantCache.keys().next().value);
-    hairVariantCache.set(cacheKey, canvas);
+      if (hairlineTop < 0) continue;
+      for (let y = 0; y < hairlineTop; y += 1) {
+        facePixels.data[(y * avatarSize + x) * 4 + 3] = 0;
+      }
+    }
+    context.putImageData(facePixels, 0, 0);
+    alignedFaceCache.set(cacheKey, canvas);
     return canvas;
   }
 
   async function renderRaster(config = {}) {
     const layers = getLayerSelections(config);
     const images = await Promise.all(getLayerAssetPaths(layers).map(loadLayerImage));
+    const hairImage = getColorizedHairLayer(images[1], layers.hairLayer, config.hairColor);
+    const faceImage = getFaceImageAlignedToHairline(images[0], images[1], layers.hairLayer);
     const canvas = document.createElement('canvas');
     canvas.width = avatarSize;
     canvas.height = avatarSize;
@@ -364,34 +510,76 @@ const avatarRenderer = (() => {
     const backgroundColor = /^[a-f\d]{6}$/i.test(config.backgroundColor)
       ? `#${config.backgroundColor}`
       : '#f9bd00';
+    const hairFrontHeight = layers.hairLayer >= 32 ? avatarSize : 112;
     context.save();
     context.beginPath();
     context.arc(avatarSize / 2, avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
     context.clip();
     context.fillStyle = backgroundColor;
     context.fillRect(0, 0, avatarSize, avatarSize);
+    const hasAuburnBraidPortraitOffset = layers.hairLayer === 37;
+    if (hasAuburnBraidPortraitOffset) {
+      context.save();
+      context.translate(2, 0);
+    }
+    context.save();
+    context.translate(hairOffsetX, hairOffsetY);
+    context.scale(hairScaleX, hairScaleY);
+    context.drawImage(hairImage, 0, 0, avatarSize, avatarSize);
+    context.restore();
+    context.save();
+    context.translate(faceOffsetX, faceOffsetY);
+    context.scale(faceScaleX, faceScaleY);
+    context.drawImage(faceImage, 0, 0, avatarSize, avatarSize);
+    context.restore();
+    context.save();
+    context.beginPath();
+    context.rect(0, 0, avatarSize, hairFrontHeight);
+    context.clip();
+    context.translate(hairOffsetX, hairOffsetY);
+    context.scale(hairScaleX, hairScaleY);
+    context.drawImage(hairImage, 0, 0, avatarSize, avatarSize);
+    context.restore();
     context.translate(portraitOffsetX, portraitOffsetY);
     context.scale(portraitScale, portraitScale);
-    const faceX = faceXOffsets[layers.faceLayer % 4];
-    const faceY = faceYOffsets[Math.floor(layers.faceLayer / 4)];
-    context.drawImage(images[0], faceX, faceY, avatarSize, avatarSize);
-    context.drawImage(
-      getHairLayerForFace(images[1], images[0], layers.faceLayer, layers.hairLayer),
-      hairXOffsets[layers.hairLayer], 0, avatarSize, avatarSize,
-    );
-    const hasFacialHair = layers.extrasLayer === 16;
-    if (hasFacialHair) {
+    const hasLegacyFacialHair = layers.extrasLayer === 16;
+    const hasGeneratedFacialHair = layers.extrasLayer === 39 || layers.extrasLayer === 40;
+    if (hasLegacyFacialHair) {
       // The generated beard extends onto the shirt, so compress it around the lower face.
       context.save();
+      context.translate(
+        (faceOffsetX - portraitOffsetX) / portraitScale,
+        (faceOffsetY - portraitOffsetY) / portraitScale,
+      );
+      context.scale(faceScaleX / portraitScale, faceScaleY / portraitScale);
       context.translate(0, avatarSize * 0.1);
       context.scale(1, 0.75);
-      context.drawImage(images[3], 0, 0, avatarSize, avatarSize);
+      context.drawImage(images[4], 0, 0, avatarSize, avatarSize);
       context.restore();
     }
-    const [expressionX, expressionY] = expressionLayerOffsets[layers.expressionLayer];
-    context.drawImage(images[2], expressionX, expressionY, avatarSize, avatarSize);
-    drawNose(context, layers.noseLayer);
-    if (!hasFacialHair) drawExtraLayer(context, images[3], layers.extrasLayer);
+    context.save();
+    context.translate(eyeAnchorX, eyeAnchorY + eyeOffsetY);
+    context.scale(eyeScaleX, eyeScaleY);
+    context.translate(-eyeAnchorX, -eyeAnchorY);
+    context.drawImage(images[2], 0, 0, avatarSize, avatarSize);
+    context.restore();
+    context.save();
+    context.translate(mouthCenterX, mouthCenterY);
+    context.scale(mouthScale, mouthScale);
+    context.translate(-mouthCenterX, -mouthCenterY);
+    context.drawImage(images[3], 0, 0, avatarSize, avatarSize);
+    context.restore();
+    if (hasGeneratedFacialHair) {
+      context.drawImage(images[4], 0, 0, avatarSize, avatarSize);
+    } else if (!hasLegacyFacialHair) {
+      context.save();
+      context.translate(avatarSize / 2, avatarSize / 2);
+      context.scale(1, 1);
+      context.translate(-avatarSize / 2, -avatarSize / 2);
+      context.drawImage(images[4], 0, 0, avatarSize, avatarSize);
+      context.restore();
+    }
+    if (hasAuburnBraidPortraitOffset) context.restore();
     context.restore();
     return canvas.toDataURL('image/png');
   }
@@ -473,6 +661,22 @@ const avatarRenderer = (() => {
     const matchingHair = generatedFeatureOptions.hair.find((option) => option.value === config.hair);
     return generatedPortraits[matchingHair?.config.seed] || generatedPortraits[appearanceOptions.male[0].config.seed];
   }
+  function getAppearancePortraitSrc(config = {}) {
+    const appearance = Object.values(appearanceOptions).flat()
+      .find((option) => option.config.seed === config.seed);
+    if (!appearance) return null;
+    const fields = [
+      'backgroundColor', 'hair', 'hairColor', 'skinColor', 'shirtColor',
+      'mood', 'faceShape', 'glasses', 'facialHairStyle', 'earrings',
+    ];
+    if (fields.some((field) => config[field] !== appearance.config[field])
+      || (config.eyeStyle || eyeStyles[0]) !== (appearance.config.eyeStyle || eyeStyles[0])) return null;
+    const appearanceLayers = getLayerSelections(appearance.config);
+    const configLayers = getLayerSelections(config);
+    if (['faceLayer', 'hairLayer', 'eyeLayer', 'mouthLayer', 'extrasLayer']
+      .some((layer) => configLayers[layer] !== appearanceLayers[layer])) return null;
+    return generatedPortraits[appearance.config.seed];
+  }
   function getGeneratedCustomPortraitSrc(config = {}) {
     if (config.glasses === 'round') return generatedPortraits['generated-extras-02'];
     if (config.glasses === 'square') return generatedPortraits['generated-extras-03'];
@@ -507,7 +711,6 @@ const avatarRenderer = (() => {
       ? config.mood
       : 'happy';
     const eyeStyle = eyeStyles.includes(config.eyeStyle) ? config.eyeStyle : 'dot';
-    const noseStyle = noseStyles.includes(config.noseStyle) ? config.noseStyle : 'tiny';
     const glasses = ['none', 'round', 'square'].includes(config.glasses) ? config.glasses : 'none';
     const earrings = ['none', 'studs', 'hoops'].includes(config.earrings) ? config.earrings : 'none';
     const facialHairStyle = ['none', 'stubble', 'mustache', 'beard'].includes(config.facialHairStyle)
@@ -554,12 +757,7 @@ const avatarRenderer = (() => {
       : earrings === 'studs'
         ? '<g fill="#f4c84a"><circle cx="27" cy="63" r="2.4"/><circle cx="73" cy="63" r="2.4"/></g>'
         : '';
-    const nose = noseStyle === 'none'
-      ? ''
-      : noseStyle === 'dot'
-        ? '<circle cx="50" cy="58" r="1.4" fill="#9d6652"/>'
-        : '<path d="M49 53Q47 57 50 59" fill="none" stroke="#9d6652" stroke-width="1.4" stroke-linecap="round"/>';
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><clipPath id="avatar"><circle cx="50" cy="50" r="50"/></clipPath><linearGradient id="background" x1="20%" y1="0%" x2="78%" y2="100%"><stop stop-color="#${backgroundHighlight}"/><stop offset="1" stop-color="#${backgroundColor}"/></linearGradient><linearGradient id="skin" x1="24%" y1="0%" x2="74%" y2="100%"><stop stop-color="#${skinHighlight}"/><stop offset=".62" stop-color="#${skinColor}"/><stop offset="1" stop-color="#${skinShade}"/></linearGradient><linearGradient id="hair" x1="18%" y1="0%" x2="84%" y2="100%"><stop stop-color="#${hairHighlight}"/><stop offset=".48" stop-color="#${hairColor}"/><stop offset="1" stop-color="#${adjustHex(hairColor, -0.13)}"/></linearGradient><linearGradient id="shirt" x1="18%" y1="0%" x2="82%" y2="100%"><stop stop-color="#${shirtHighlight}"/><stop offset="1" stop-color="#${shirtShade}"/></linearGradient></defs><g clip-path="url(#avatar)"><path fill="url(#background)" d="M0 0h100v100H0z"/><path fill="url(#shirt)" d="M5 104Q8 82 27 77L40 74Q50 84 60 74L73 77Q92 82 95 104Z"/><path fill="url(#skin)" d="M40 63H60V83Q50 89 40 83Z"/><path d="${hairStyle.back}" fill="url(#hair)"/><ellipse cx="27" cy="54" rx="5" ry="8" fill="#${skinColor}"/><ellipse cx="73" cy="54" rx="5" ry="8" fill="#${skinShade}"/><path d="${face}" fill="url(#skin)"/>${earringsMarkup}${facialHair}<ellipse cx="38" cy="60" rx="4" ry="2.3" fill="#e9877d" opacity=".2"/><ellipse cx="62" cy="60" rx="4" ry="2.3" fill="#e9877d" opacity=".2"/>${eyes}${nose}${mouth}${glassesMarkup}<path d="${hairStyle.front}" fill="url(#hair)"/>${hairStyle.accents ? `<g fill="url(#hair)">${hairStyle.accents}</g>` : ''}<path d="M30 29Q39 19 51 20" fill="none" stroke="#${hairHighlight}" stroke-width="1.6" stroke-linecap="round" opacity=".24"/></g></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><clipPath id="avatar"><circle cx="50" cy="50" r="50"/></clipPath><linearGradient id="background" x1="20%" y1="0%" x2="78%" y2="100%"><stop stop-color="#${backgroundHighlight}"/><stop offset="1" stop-color="#${backgroundColor}"/></linearGradient><linearGradient id="skin" x1="24%" y1="0%" x2="74%" y2="100%"><stop stop-color="#${skinHighlight}"/><stop offset=".62" stop-color="#${skinColor}"/><stop offset="1" stop-color="#${skinShade}"/></linearGradient><linearGradient id="hair" x1="18%" y1="0%" x2="84%" y2="100%"><stop stop-color="#${hairHighlight}"/><stop offset=".48" stop-color="#${hairColor}"/><stop offset="1" stop-color="#${adjustHex(hairColor, -0.13)}"/></linearGradient><linearGradient id="shirt" x1="18%" y1="0%" x2="82%" y2="100%"><stop stop-color="#${shirtHighlight}"/><stop offset="1" stop-color="#${shirtShade}"/></linearGradient></defs><g clip-path="url(#avatar)"><path fill="url(#background)" d="M0 0h100v100H0z"/><path fill="url(#shirt)" d="M5 104Q8 82 27 77L40 74Q50 84 60 74L73 77Q92 82 95 104Z"/><path fill="url(#skin)" d="M40 63H60V83Q50 89 40 83Z"/><path d="${hairStyle.back}" fill="url(#hair)"/><ellipse cx="27" cy="54" rx="5" ry="8" fill="#${skinColor}"/><ellipse cx="73" cy="54" rx="5" ry="8" fill="#${skinShade}"/><path d="${face}" fill="url(#skin)"/>${earringsMarkup}${facialHair}<ellipse cx="38" cy="60" rx="4" ry="2.3" fill="#e9877d" opacity=".2"/><ellipse cx="62" cy="60" rx="4" ry="2.3" fill="#e9877d" opacity=".2"/>${eyes}${mouth}${glassesMarkup}<path d="${hairStyle.front}" fill="url(#hair)"/>${hairStyle.accents ? `<g fill="url(#hair)">${hairStyle.accents}</g>` : ''}<path d="M30 29Q39 19 51 20" fill="none" stroke="#${hairHighlight}" stroke-width="1.6" stroke-linecap="round" opacity=".24"/></g></svg>`;
     return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
   }
 
@@ -572,6 +770,7 @@ const avatarRenderer = (() => {
     generatedPortraits,
     getGeneratedCustomPortraitSrc,
     getGeneratedPortraitSrc,
+    getAppearancePortraitSrc,
     getLayerAssetPaths,
     getLayerSelections,
     hairStyles,

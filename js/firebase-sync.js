@@ -164,7 +164,8 @@
 
   function requiresGoogleRedirect() {
     const isStandalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
-    return Boolean(isStandalone);
+    const isMobileBrowser = /Android|iPhone|iPad|iPod/i.test(window.navigator.userAgent || '');
+    return Boolean(isStandalone || isMobileBrowser);
   }
 
   async function completeGoogleRedirect() {
