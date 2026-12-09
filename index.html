@@ -41,9 +41,9 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/confirmDate/confirmDate.css">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/plugins/confirmDate/confirmDate.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=20261209-9">
+  <link rel="stylesheet" href="css/style.css?v=20261209-27">
   <link rel="stylesheet" href="css/flight-boarding-board.css?v=20261209-4">
-  <link rel="stylesheet" href="css/packing-progress-checklist.css?v=20261209-3">
+  <link rel="stylesheet" href="css/packing-progress-checklist.css?v=20261209-5">
 </head>
 <body class="login-pending">
   <div id="localBackupWarning" class="local-backup-warning" role="status" aria-live="polite" hidden></div>
@@ -1830,6 +1830,20 @@
                 </div>
               </div>
               <div class="activity-section-grid">
+                <div class="activity-category-field">
+                  <span class="activity-category-label" id="activityCategoryLabel">Category</span>
+                  <input type="hidden" id="activityCategory" value="Other">
+                  <div id="activityCategoryOptionList" class="activity-category-pills" role="group" aria-labelledby="activityCategoryLabel" tabindex="-1"></div>
+                  <div id="activityCustomCategoryEntry" class="activity-custom-category-entry" hidden>
+                    <label for="activityCustomCategory">New custom category</label>
+                    <input type="text" id="activityCustomCategory" placeholder="e.g. Coffee tasting" autocomplete="off">
+                    <p id="activityCustomCategoryStatus" role="status" aria-live="polite"></p>
+                    <div class="activity-custom-category-actions">
+                      <button id="activityCustomCategoryCancelBtn" class="btn-secondary" type="button">Back</button>
+                      <button id="activityCustomCategoryAddBtn" class="btn-primary" type="button">Add category</button>
+                    </div>
+                  </div>
+                </div>
                 <label class="activity-date-field">
                   Date
                   <input type="text" id="activityDate" placeholder="Select date" required>
@@ -1842,23 +1856,6 @@
                   Item Name
                   <input type="text" id="activityTitle" placeholder="e.g. Visit Colosseum">
                 </label>
-                <div class="activity-category-field">
-                  <label for="activityCategory">Category</label>
-                  <input type="text" id="activityCategory" value="Other" required readonly autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="activityCategoryOptionList" aria-expanded="false">
-                  <span class="activity-category-chevron" aria-hidden="true"></span>
-                  <div id="activityCategorySuggestions" class="activity-category-suggestions" hidden>
-                    <div id="activityCategoryOptionList" class="activity-category-option-list" role="listbox" aria-label="Category suggestions"></div>
-                    <div id="activityCustomCategoryEntry" class="activity-custom-category-entry" hidden>
-                      <label for="activityCustomCategory">New custom category</label>
-                      <input type="text" id="activityCustomCategory" placeholder="e.g. Coffee tasting" autocomplete="off">
-                      <p id="activityCustomCategoryStatus" role="status" aria-live="polite"></p>
-                      <div class="activity-custom-category-actions">
-                        <button id="activityCustomCategoryCancelBtn" class="btn-secondary" type="button">Back</button>
-                        <button id="activityCustomCategoryAddBtn" class="btn-primary" type="button">Add category</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
                 <label class="grow">
                   Remarks
                   <input type="text" id="activityRemarks" placeholder="Optional remarks">
@@ -1877,7 +1874,7 @@
                   <h3 id="flightDetailsTitle">Flight Details</h3>
                   <p>Airport, terminal, and arrival information</p>
                 </div>
-                <button class="activity-section-toggle" type="button" aria-label="Toggle Flight Details section" aria-expanded="false" aria-controls="flightDetailsFields">
+                <button class="activity-section-toggle" type="button" aria-label="Toggle Flight Details section" aria-expanded="false" aria-controls="flightDetailsFields flightAdditionalDetailsToggle flightAdditionalFields">
                   <span aria-hidden="true"></span>
                 </button>
               </div>
@@ -1895,10 +1892,6 @@
                   <input type="text" id="flightArrival" placeholder="e.g. LIH">
                 </label>
                 <label>
-                  <span data-i18n="flightDestinationCity">Destination city</span>
-                  <input type="text" id="flightDestinationCity" placeholder="e.g. Osaka" maxlength="80">
-                </label>
-                <label>
                   Arrival Date
                   <input type="date" id="flightArrivalDate">
                 </label>
@@ -1906,6 +1899,12 @@
                   Arrival Time
                   <input type="time" id="flightArrivalTime">
                 </label>
+              </div>
+              <button id="flightAdditionalDetailsToggle" class="flight-additional-toggle" type="button" aria-expanded="false" aria-controls="flightAdditionalFields">
+                <span data-i18n="flightMoreDetails">More flight details</span>
+                <span class="flight-additional-chevron" aria-hidden="true"></span>
+              </button>
+              <div id="flightAdditionalFields" class="activity-section-grid" hidden>
                 <label>
                   <span data-i18n="flightBoardingTime">Boarding time</span>
                   <input type="time" id="flightBoardingTime">
@@ -1978,37 +1977,42 @@
                   <p id="activityHoursPreview" class="field-hint" style="margin: 0; font-size: 0.75rem; color: var(--theme-muted); display: none;"></p>
                 </div>
                 <div id="bookingDetails" class="booking-details hidden">
-                  <div class="booking-details-heading">
-                    <strong>Booking details</strong>
-                    <span>Confirmation and contact information</span>
-                  </div>
-                  <label class="grow booking-code-field">
-                    Confirmation code
-                    <div class="booking-code-wrapper">
-                      <input type="text" id="activityBookingDetails" class="booking-code-input" placeholder="e.g. ABC123 or reservation name" aria-label="Confirmation code input">
+                  <button id="bookingDetailsToggle" class="flight-additional-toggle booking-details-heading" type="button" aria-expanded="false" aria-controls="bookingDetailsFields">
+                    <span class="booking-details-heading-copy">
+                      <strong>Booking details</strong>
+                      <span>Confirmation and contact information</span>
+                    </span>
+                    <span class="flight-additional-chevron" aria-hidden="true"></span>
+                  </button>
+                  <div id="bookingDetailsFields" class="booking-details-fields" hidden>
+                    <label class="grow booking-code-field">
+                      Confirmation code
+                      <div class="booking-code-wrapper">
+                        <input type="text" id="activityBookingDetails" class="booking-code-input" placeholder="e.g. ABC123 or reservation name" aria-label="Confirmation code input">
+                      </div>
+                    </label>
+                    <label class="grow">
+                      Contact details
+                      <input type="text" id="activityContactDetails" placeholder="e.g. +82 2 1234 5678">
+                    </label>
+                    <div class="attachment-input-wrapper" style="grid-column: 1 / -1; display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.25rem;">
+                      <span style="font-size: 0.8rem; font-weight: 600; color: var(--theme-ink);">Attachment</span>
+                      <div class="attachment-actions" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                        <button type="button" id="activityAddAttachmentBtn" class="opening-hours-btn">
+                          <i data-lucide="paperclip" aria-hidden="true"></i>
+                          <span>Upload File (PDF/Image)</span>
+                        </button>
+                        <button type="button" id="activityDeleteAttachmentBtn" class="opening-hours-btn" style="display: none; border-color: #f5c2c2; background: #ffebee; color: #c62828;">
+                          <svg viewBox="0 0 24 24" style="width:14px;height:14px;fill:currentColor;margin-right:8px;display:inline-block;vertical-align:middle" aria-hidden="true" focusable="false">
+                            <path d="M6 7h12v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7zm3-4h6l1 2H8l1-2z"/>
+                          </svg>
+                          <span>Remove Attachment</span>
+                        </button>
+                        <button type="button" id="activityAttachmentFileName" class="attachment-preview-trigger" style="display: none;"></button>
+                      </div>
+                      <span id="activityAttachmentUploadStatus" class="attachment-upload-status" role="status" aria-live="polite"></span>
+                      <input type="file" id="activityAttachmentFileInput" accept="image/*,application/pdf" style="display: none;">
                     </div>
-                  </label>
-                  <label class="grow">
-                    Contact details
-                    <input type="text" id="activityContactDetails" placeholder="e.g. +82 2 1234 5678">
-                  </label>
-                  <div class="attachment-input-wrapper" style="grid-column: 1 / -1; display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.25rem;">
-                    <span style="font-size: 0.8rem; font-weight: 600; color: var(--theme-ink);">Attachment</span>
-                    <div class="attachment-actions" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                      <button type="button" id="activityAddAttachmentBtn" class="opening-hours-btn">
-                        <i data-lucide="paperclip" aria-hidden="true"></i>
-                        <span>Upload File (PDF/Image)</span>
-                      </button>
-                      <button type="button" id="activityDeleteAttachmentBtn" class="opening-hours-btn" style="display: none; border-color: #f5c2c2; background: #ffebee; color: #c62828;">
-                        <svg viewBox="0 0 24 24" style="width:14px;height:14px;fill:currentColor;margin-right:8px;display:inline-block;vertical-align:middle" aria-hidden="true" focusable="false">
-                          <path d="M6 7h12v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7zm3-4h6l1 2H8l1-2z"/>
-                        </svg>
-                        <span>Remove Attachment</span>
-                      </button>
-                      <button type="button" id="activityAttachmentFileName" class="attachment-preview-trigger" style="display: none;"></button>
-                    </div>
-                    <span id="activityAttachmentUploadStatus" class="attachment-upload-status" role="status" aria-live="polite"></span>
-                    <input type="file" id="activityAttachmentFileInput" accept="image/*,application/pdf" style="display: none;">
                   </div>
                 </div>
               </div>
@@ -2087,7 +2091,7 @@
                 </label>
                 <label id="activityCardMarkupField" class="hidden">
                   Card markup %
-                  <input type="number" id="activityCardMarkup" min="0" step="0.01" value="1.95">
+                  <input type="number" id="activityCardMarkup" min="0" step="0.01" value="0">
                 </label>
                 <p id="activityCardRateHint" class="field-hint hidden" data-i18n="billsRateNote">Credit card amounts apply your entered markup over the European Central Bank (ECB) reference rate.</p>
                 <label>
@@ -2147,6 +2151,20 @@
               <span></span><span></span><span></span><span></span><span></span>
             </div>
             <div class="activity-section-grid">
+              <div class="activity-category-field">
+                <span class="activity-category-label" id="billCategoryLabel">Category</span>
+                <input type="hidden" id="billCategory" value="meal">
+                <div id="billCategoryOptionList" class="activity-category-pills" role="group" aria-labelledby="billCategoryLabel"></div>
+                <div id="billCustomCategoryEntry" class="activity-custom-category-entry" hidden>
+                  <label for="billCustomCategory">New custom bill category</label>
+                  <input type="text" id="billCustomCategory" placeholder="e.g. Travel insurance" autocomplete="off">
+                  <p id="billCustomCategoryStatus" role="status" aria-live="polite"></p>
+                  <div class="activity-custom-category-actions">
+                    <button id="billCustomCategoryCancelBtn" class="btn-secondary" type="button">Back</button>
+                    <button id="billCustomCategoryAddBtn" class="btn-primary" type="button">Add category</button>
+                  </div>
+                </div>
+              </div>
               <label class="grow">
                 Title
                 <input type="text" id="billTitle" placeholder="e.g. Taxi fare" required>
@@ -2162,15 +2180,6 @@
               <label class="grow">
                 Amount
                 <input type="text" id="billAmount" placeholder="e.g. $20 or NT$500" required>
-              </label>
-              <label>
-                Category
-                <select id="billCategory">
-                  <option value="meal" data-copy-source="Meal">Meal</option>
-                  <option value="transport" data-copy-source="Transport">Transport</option>
-                  <option value="shopping" data-copy-source="Shopping">Shopping</option>
-                  <option value="bills" data-copy-source="Other bills">Other bills</option>
-                </select>
               </label>
             </div>
           </section>
@@ -2209,7 +2218,7 @@
               </label>
               <label id="billCardMarkupField" class="hidden">
                 Card markup %
-                  <input type="number" id="billCardMarkup" min="0" step="0.01" value="1.95">
+                  <input type="number" id="billCardMarkup" min="0" step="0.01" value="0">
               </label>
               <p id="billCardRateHint" class="field-hint hidden" data-i18n="billsRateNote">Credit card amounts apply your entered markup over the European Central Bank (ECB) reference rate.</p>
               <label>
@@ -2653,7 +2662,7 @@
   <script src="js/trip-recovery.js?v=20261122-1"></script>
   <script src="js/trip-progress-icons.js?v=20261206-2"></script>
   <script src="js/avatar-renderer.js?v=20261209-2"></script>
-  <script src="js/app.js?v=20261209-5"></script>
+  <script src="js/app.js?v=20261209-22"></script>
   <script type="module" src="js/morphicons-icons.js?v=20261005-10"></script>
   <script type="module" src="js/aitinerary-atmosphere.js?v=20261109-1"></script>
 </body>

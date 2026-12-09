@@ -666,7 +666,22 @@ exports.prepareTrip = onCall({ region: REGION }, async (request) => {
       return { access: true, owner: false, pinEnabled: false };
     }
     if (memberName && trip.memberUids.includes(request.auth.uid) && accessMembers[request.auth.uid]?.name !== memberName) {
-      accessMembers[request.auth.uid] = { name: memberName };
+      const currentMember = accessMembers[request.auth.uid] && typeof accessMembers[request.auth.uid] === 'object'
+        ? accessMembers[request.auth.uid]
+        : {};
+      const previousName = cleanMemberName(currentMember.name);
+      const previousNames = Array.isArray(currentMember.previousNames)
+        ? currentMember.previousNames.map(cleanMemberName).filter(Boolean)
+        : [];
+      if (previousName && previousName.toLocaleLowerCase() !== memberName.toLocaleLowerCase()
+        && !previousNames.some((name) => name.toLocaleLowerCase() === previousName.toLocaleLowerCase())) {
+        previousNames.push(previousName);
+      }
+      accessMembers[request.auth.uid] = {
+        ...currentMember,
+        name: memberName,
+        previousNames: previousNames.slice(-10),
+      };
       transaction.update(tripRef, { accessMembers });
     }
     return {

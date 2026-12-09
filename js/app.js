@@ -479,7 +479,6 @@ const activityBillMemberInput = document.getElementById('activityBillMember');
 const activitySettledInput = document.getElementById('activitySettled');
 const locationSuggestions = document.getElementById('locationSuggestions');
 const activityCategoryInput = document.getElementById('activityCategory');
-const activityCategorySuggestions = document.getElementById('activityCategorySuggestions');
 const activityCategoryOptionList = document.getElementById('activityCategoryOptionList');
 const activityCustomCategoryEntry = document.getElementById('activityCustomCategoryEntry');
 const activityCustomCategoryInput = document.getElementById('activityCustomCategory');
@@ -487,6 +486,7 @@ const activityCustomCategoryStatus = document.getElementById('activityCustomCate
 const activityCustomCategoryAddBtn = document.getElementById('activityCustomCategoryAddBtn');
 const activityCustomCategoryCancelBtn = document.getElementById('activityCustomCategoryCancelBtn');
 let isCreatingCustomCategory = false;
+let isCustomCategoryExpanded = false;
 const ACTIVITY_CATEGORY_OPTIONS = [
   { value: 'flight', label: 'Flight', description: 'Airport and flight details' },
   { value: 'sight', label: 'Sightseeing', description: 'Attractions and activities' },
@@ -496,10 +496,39 @@ const ACTIVITY_CATEGORY_OPTIONS = [
   { value: 'shopping', label: 'Shopping', description: 'Stores and things to buy' },
   { value: 'other', label: 'Other', description: 'A general itinerary item' },
 ];
+const BILL_CATEGORY_OPTIONS = [
+  { value: 'meal', label: 'Meal', style: 'meal' },
+  { value: 'transport', label: 'Transport', style: 'transport' },
+  { value: 'shopping', label: 'Shopping', style: 'shopping' },
+];
+const CATEGORY_META = {
+  flight: { label: 'Flight', className: 'cat-flight' },
+  sight: { label: 'Sightseeing', className: 'cat-sight' },
+  meal: { label: 'Meal', className: 'cat-meal' },
+  transport: { label: 'Transport', className: 'cat-transport' },
+  hotel: { label: 'Hotel', className: 'cat-hotel' },
+  shopping: { label: 'Shopping', className: 'cat-shopping' },
+  other: { label: 'Other', className: 'cat-other' },
+};
 const flightDetails = document.getElementById('flightDetails');
 const shoppingDetails = document.getElementById('shoppingDetails');
+const flightAdditionalDetailsToggle = document.getElementById('flightAdditionalDetailsToggle');
+const flightAdditionalFields = document.getElementById('flightAdditionalFields');
+const bookingDetails = document.getElementById('bookingDetails');
+const bookingDetailsToggle = document.getElementById('bookingDetailsToggle');
+const bookingDetailsFields = document.getElementById('bookingDetailsFields');
 activityForm.addEventListener('click', (event) => {
   if (!(event.target instanceof Element)) return;
+  const flightAdditionalToggle = event.target.closest('#flightAdditionalDetailsToggle');
+  if (flightAdditionalToggle) {
+    setFlightAdditionalDetailsExpanded(flightAdditionalToggle.getAttribute('aria-expanded') !== 'true');
+    return;
+  }
+  const bookingToggle = event.target.closest('#bookingDetailsToggle');
+  if (bookingToggle) {
+    setBookingDetailsExpanded(bookingToggle.getAttribute('aria-expanded') !== 'true');
+    return;
+  }
   const toggle = event.target.closest('.activity-section-toggle');
   if (!toggle) return;
 
@@ -540,6 +569,12 @@ const spendingCategoryBreakdown = document.getElementById('spendingCategoryBreak
 const spendingMetrics = document.getElementById('spendingMetrics');
 const spendingInsight = document.getElementById('spendingInsight');
 const billCategoryInput = document.getElementById('billCategory');
+const billCategoryOptionList = document.getElementById('billCategoryOptionList');
+const billCustomCategoryEntry = document.getElementById('billCustomCategoryEntry');
+const billCustomCategoryInput = document.getElementById('billCustomCategory');
+const billCustomCategoryStatus = document.getElementById('billCustomCategoryStatus');
+const billCustomCategoryAddBtn = document.getElementById('billCustomCategoryAddBtn');
+const billCustomCategoryCancelBtn = document.getElementById('billCustomCategoryCancelBtn');
 const expenseList = document.getElementById('expenseList');
 const memberOwesSummary = document.getElementById('memberOwesSummary');
 const billTabs = document.getElementById('billTabs');
@@ -586,22 +621,12 @@ const applySplitBillBtn = document.getElementById('applySplitBillBtn');
 const splitBillMemberOptions = document.getElementById('splitBillMemberOptions');
 let currentExchangeRate = null;
 const expenseConversionRates = {};
-const CARD_MARKUP_BY_NETWORK = {
-  visa: 1.95,
-  mastercard: 1.95,
-  amex: 2,
-  unionpay: 1,
-};
 const CARD_NETWORK_LABELS = {
   visa: 'Visa',
   mastercard: 'Mastercard',
   amex: 'American Express',
   unionpay: 'UnionPay',
 };
-
-function getCardMarkupForNetwork(network) {
-  return CARD_MARKUP_BY_NETWORK[network] ?? CARD_MARKUP_BY_NETWORK.visa;
-}
 
 function getCardNetworkLabel(network) {
   return CARD_NETWORK_LABELS[network] ?? CARD_NETWORK_LABELS.visa;
@@ -621,17 +646,13 @@ activityPaymentMethodInput.addEventListener('change', () => (
 billPaymentMethodInput.addEventListener('change', () => (
   toggleCardFields(billPaymentMethodInput, billCardNetworkField, billCardMarkupField, billCardRateHint)
 ));
-activityCardNetworkInput.addEventListener('change', () => {
-  activityCardMarkupInput.value = getCardMarkupForNetwork(activityCardNetworkInput.value);
-});
-billCardNetworkInput.addEventListener('change', () => {
-  billCardMarkupInput.value = getCardMarkupForNetwork(billCardNetworkInput.value);
-});
 let editingActivityId = null;
 let editingActivityRef = null;
 let activityModalReturnFocus = null;
 let activityModalInertSnapshot = [];
 let editingBillId = null;
+let isCreatingBillCustomCategory = false;
+let isCustomBillCategoryExpanded = false;
 let selectedBillMember = 'all';
 let selectedBillDate = 'all';
 let billSearchOpen = false;
@@ -917,32 +938,42 @@ function closeAppSelectWidget(widget, returnFocus = false) {
   if (returnFocus && widget.trigger.isConnected) widget.trigger.focus();
 }
 
+function getSuggestionMenuPlacement(trigger, menuHeight) {
+  const rect = trigger.getBoundingClientRect();
+  const viewportTop = window.visualViewport?.offsetTop || 0;
+  const viewportBottom = viewportTop + (window.visualViewport?.height || window.innerHeight);
+  const sheetBounds = trigger.closest('.modal-card, .profile-qr-dialog, .trip-remove-dialog, .login-legal-sheet, .subscription-dialog, .ai-planner-modal')?.getBoundingClientRect();
+  const limitTop = Math.max(viewportTop, sheetBounds?.top ?? viewportTop) + 8;
+  const limitBottom = Math.min(viewportBottom, sheetBounds?.bottom ?? viewportBottom) - 8;
+  const below = Math.max(0, limitBottom - rect.bottom - 4);
+  const above = Math.max(0, rect.top - limitTop - 4);
+  const opensUp = menuHeight > below && above > below;
+  const height = Math.min(menuHeight, opensUp ? above : below);
+  return {
+    opensUp,
+    height,
+    top: opensUp ? rect.top - height - 4 : rect.bottom + 4,
+  };
+}
+
 function positionAppSelectWidget(widget) {
   if (!widget || widget.menu.hidden || !widget.trigger.isConnected) return;
   const rect = widget.trigger.getBoundingClientRect();
   const visualViewport = window.visualViewport;
   const viewportLeft = visualViewport?.offsetLeft || 0;
-  const viewportTop = visualViewport?.offsetTop || 0;
   const viewportWidth = visualViewport?.width || window.innerWidth;
-  const viewportBottom = viewportTop + (visualViewport?.height || window.innerHeight);
   const margin = 8;
-  const below = viewportBottom - rect.bottom - margin;
-  const above = rect.top - viewportTop - margin;
-  const openBelow = below >= Math.min(220, above) || below >= 160;
-  const availableHeight = openBelow ? below : above;
-  const maxHeight = Math.max(80, Math.min(288, availableHeight - margin));
   const width = Math.min(rect.width, viewportWidth - margin * 2);
   const left = Math.max(viewportLeft + margin, Math.min(
     rect.left,
     viewportLeft + viewportWidth - width - margin,
   ));
   widget.menu.style.width = `${width}px`;
-  widget.menu.style.maxHeight = `${maxHeight}px`;
-  const menuHeight = Math.min(widget.menu.scrollHeight, maxHeight);
+  widget.menu.style.maxHeight = '';
+  const placement = getSuggestionMenuPlacement(widget.trigger, widget.menu.offsetHeight);
+  widget.menu.style.maxHeight = `${placement.height}px`;
   widget.menu.style.left = `${left}px`;
-  widget.menu.style.top = `${openBelow
-    ? rect.bottom + 4
-    : Math.max(viewportTop + margin, rect.top - menuHeight - 4)}px`;
+  widget.menu.style.top = `${placement.top}px`;
 }
 
 function refreshAppSelectWidget(select) {
@@ -997,7 +1028,7 @@ function refreshAppSelectWidget(select) {
     const hasMemberAvatar = isTripMemberSelect
       && Boolean(option.value)
       && option.value !== CUSTOM_TRIP_MEMBER_OPTION;
-    suggestion.className = `place-suggestion-option suggestion-select-option${hasMemberAvatar ? ' bill-member-suggestion' : ''}`;
+    suggestion.className = `place-suggestion-option suggestion-select-option${isTripMemberSelect ? ' bill-member-suggestion' : ''}`;
     suggestion.setAttribute('role', 'option');
     suggestion.setAttribute('aria-selected', String(option === selectedOption));
     suggestion.disabled = select.disabled || option.disabled || Boolean(group?.disabled);
@@ -1490,7 +1521,7 @@ const TRANSLATIONS = {
     travelInterestCoffee: 'Coffee',
     signInWithApple: 'Continue with Apple',
     flightBoardingTime: 'Boarding time',
-    flightDestinationCity: 'Destination city',
+    flightMoreDetails: 'More flight details',
     nativeAccountNote: 'Guest trips stay on this device. Sign in with Google or Apple to access shared trips across devices.',
     nativeMapsSetup: 'Maps are not configured for this iOS build. Add a compatible Maps API key and rebuild.',
     travelInterestArchitecture: 'Architecture',
@@ -1655,7 +1686,7 @@ const TRANSLATIONS = {
     travelInterestCoffee: '咖啡',
     signInWithApple: '繼續使用 Apple 登入',
     flightBoardingTime: '登機時間',
-    flightDestinationCity: '目的地城市',
+    flightMoreDetails: '更多航班資訊',
     nativeAccountNote: '訪客行程只保留在此裝置。使用 Google 或 Apple 登入，即可跨裝置存取共享行程。',
     nativeMapsSetup: '此 iOS 版本尚未設定地圖。請加入相容的 Maps API 金鑰並重新建置。',
     travelInterestArchitecture: '建築',
@@ -2121,6 +2152,7 @@ const STATIC_COPY_TRANSLATIONS = {
   'Coffee': '咖啡',
   'Matcha': '抹茶',
   'Other bills': '其他帳單',
+  'New custom bill category': '新增自訂帳單類別',
   'Currency, payer, and bill sharing': '貨幣、付款人與帳單分攤',
   'Payment settled': '款項已結清',
   'Remove Expense': '移除支出',
@@ -2625,6 +2657,8 @@ function applyTranslations() {
       ? COPY_TRANSLATIONS[selectedActivityCategory.label] || selectedActivityCategory.label
       : selectedActivityCategory.label;
   }
+  renderActivityCategoryPills();
+  renderBillCategoryPills();
   updateTabSearchAIModeUI();
   applyUnmarkedCopyTranslations(document.body);
 }
@@ -2698,6 +2732,7 @@ function loadState() {
     geocodeCache: {},
     activities: [],
     customCategories: [],
+    customBillCategories: [],
     bills: [],
     routeFees: {},
     settlementLogs: [],
@@ -6059,9 +6094,20 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     section.append(sectionTitle, tiles);
     return section;
   };
-  const appearanceLooks = Object.values(AVATAR_RENDERER.appearanceOptions).flat().sort((first, second) => (
-    AVATAR_RENDERER.getLayerSelections(first.config).hairLayer - AVATAR_RENDERER.getLayerSelections(second.config).hairLayer
-  ));
+  const preferredLookNames = [
+    'Dark crop',
+    'Neat dark crop',
+    'Sandy side part',
+    'Long waves',
+    'Curly glasses',
+    'Long dark hair',
+    'Copper bob',
+    'Golden buns',
+    'Auburn braid',
+  ];
+  const appearanceLooks = Object.values(AVATAR_RENDERER.appearanceOptions).flat()
+    .filter((appearance) => preferredLookNames.includes(appearance.name))
+    .sort((first, second) => preferredLookNames.indexOf(first.name) - preferredLookNames.indexOf(second.name));
   const createAppearanceFeatureSection = () => {
     const section = document.createElement('div');
     section.className = 'avatar-feature-section';
@@ -6599,6 +6645,7 @@ function markReturningGoogleProfileComplete(account) {
 }
 
 function renameTripMemberReferences(previousName, nextName) {
+  let changed = false;
   const renameList = (members) => (
     Array.isArray(members) && members.includes(previousName)
       ? [...new Set(members.map((member) => member === previousName ? nextName : member))]
@@ -6619,26 +6666,59 @@ function renameTripMemberReferences(previousName, nextName) {
     delete renamed[previousName];
     return renamed;
   };
-  if (Array.isArray(state.members)) state.members = renameList(state.members);
+  if (Array.isArray(state.members)) {
+    const renamedMembers = renameList(state.members);
+    if (renamedMembers !== state.members) {
+      state.members = renamedMembers;
+      changed = true;
+    }
+  }
   [...(state.activities || []), ...(state.bills || [])].forEach((expense) => {
     if (!expense || typeof expense !== 'object') return;
-    if (expense.paidBy === previousName) expense.paidBy = nextName;
-    if (expense.billMember === previousName) expense.billMember = nextName;
+    if (expense.paidBy === previousName) {
+      expense.paidBy = nextName;
+      changed = true;
+    }
+    if (expense.billMember === previousName) {
+      expense.billMember = nextName;
+      changed = true;
+    }
     ['splitMembers', 'settledMembers'].forEach((key) => {
-      expense[key] = renameList(expense[key]);
+      const renamedMembers = renameList(expense[key]);
+      if (renamedMembers !== expense[key]) {
+        expense[key] = renamedMembers;
+        changed = true;
+      }
     });
     ['splitAmounts', 'splitBaseAmounts'].forEach((key) => {
-      expense[key] = renameAmounts(expense[key]);
+      const renamedAmounts = renameAmounts(expense[key]);
+      if (renamedAmounts !== expense[key]) {
+        expense[key] = renamedAmounts;
+        changed = true;
+      }
     });
   });
   if (Array.isArray(state.settlementLogs)) {
     state.settlementLogs.forEach((log) => {
-      if (log?.from === previousName) log.from = nextName;
-      if (log?.to === previousName) log.to = nextName;
+      if (log?.from === previousName) {
+        log.from = nextName;
+        changed = true;
+      }
+      if (log?.to === previousName) {
+        log.to = nextName;
+        changed = true;
+      }
     });
   }
-  if (selectedBillMember === previousName) selectedBillMember = nextName;
-  if (highlightedOwedMember === previousName) highlightedOwedMember = nextName;
+  if (selectedBillMember === previousName) {
+    selectedBillMember = nextName;
+    changed = true;
+  }
+  if (highlightedOwedMember === previousName) {
+    highlightedOwedMember = nextName;
+    changed = true;
+  }
+  return changed;
 }
 
 async function finishAccountSignIn(account) {
@@ -7817,13 +7897,40 @@ async function connectActiveTrip() {
         const nextAccessMembers = Object.fromEntries(metadata.memberUids.map((uid) => [
           uid, members[uid] || { name: `${state.language === 'zh' ? '成員' : 'Member'} ${uid.slice(-6)}` },
         ]));
+        const memberRenames = [];
         if (JSON.stringify(activeAccessMembers) !== JSON.stringify(nextAccessMembers)
           || activeTripOwnerUid !== metadata.ownerUid) {
+          const normalizeMemberName = (name) => String(name || '').trim().toLocaleLowerCase();
+          Object.entries(nextAccessMembers).forEach(([uid, nextMember]) => {
+            const previousName = activeAccessMembers[uid]?.name?.trim();
+            const nextName = members[uid]?.name?.trim();
+            if (!previousName || !nextName || previousName === nextName) return;
+            const previousKey = normalizeMemberName(previousName);
+            const nextKey = normalizeMemberName(nextName);
+            const previousNameCount = Object.values(activeAccessMembers)
+              .filter((member) => normalizeMemberName(member?.name) === previousKey).length;
+            const nextNameCount = Object.values(nextAccessMembers)
+              .filter((member) => normalizeMemberName(member?.name) === nextKey).length;
+            if (previousNameCount !== 1 || nextNameCount !== 1) return;
+            memberRenames.push([previousName, nextName]);
+          });
           activeAccessMembers = nextAccessMembers;
           activeTripOwnerUid = metadata.ownerUid || '';
           renderMembers();
           renderTripMemberAvatars();
         }
+        queueMicrotask(() => {
+          if (state.activeTripId !== tripId) return;
+          let referencesRenamed = false;
+          memberRenames.forEach(([previousName, nextName]) => {
+            referencesRenamed = renameTripMemberReferences(previousName, nextName) || referencesRenamed;
+          });
+          const billMemberUidsBackfilled = backfillBillMemberUids();
+          if (referencesRenamed || billMemberUidsBackfilled) {
+            saveState();
+            renderExpenseList();
+          }
+        });
       }
       queueMicrotask(() => { void migrateLegacyAttachments(tripId); });
     },
@@ -8146,6 +8253,7 @@ function init(skipCollaboration = false) {
   if (!state.memberProfiles || typeof state.memberProfiles !== 'object') state.memberProfiles = {};
   if (!Array.isArray(state.activities)) state.activities = [];
   normalizeCustomCategories();
+  normalizeCustomBillCategories();
   if (!Array.isArray(state.tripLibrary)) state.tripLibrary = [];
   if (!state.activeTripId) state.activeTripId = createTripId();
   if (!state.cities.length && (state.tripDestination || state.tripStartDate || state.tripEndDate)) {
@@ -8887,12 +8995,17 @@ function getAppSelectTrigger(select) {
   return select.nextElementSibling?.querySelector('.app-suggestion-select-trigger') || select;
 }
 
+function getActivityCategoryPillTarget() {
+  return activityCategoryOptionList.querySelector('.activity-category-pill[aria-pressed="true"]')
+    || activityCategoryOptionList;
+}
+
 function getCartTutorialTarget(step) {
   if (step === 'trip-dates') return emptySetTripDatesBtn;
   if (step === 'trip-date-picker') return tripDateRangeInput._flatpickr?.altInput || tripDateRangeInput;
   if (step === 'trip-date-save') return document.getElementById('closeSettingsBtn');
   if (step === 'activity-add') return getCartTutorialActivityAddButton();
-  if (step === 'activity-category') return getAppSelectTrigger(activityCategoryInput);
+  if (step === 'activity-category') return getActivityCategoryPillTarget();
   if (step === 'activity-date') return activityDatePicker?.altInput || document.getElementById('activityDate');
   if (step === 'activity-save') return document.getElementById('activitySubmitBtn');
   if (step === 'cart-add') return openShoppingHaulFormBtn;
@@ -8903,7 +9016,7 @@ function getCartTutorialTarget(step) {
   if (step === 'wallet-add') return addExpenseBtn;
   if (step === 'wallet-name') return document.getElementById('billTitle');
   if (step === 'wallet-amount') return document.getElementById('billAmount');
-  if (step === 'wallet-category') return getAppSelectTrigger(document.getElementById('billCategory'));
+  if (step === 'wallet-category') return getBillCategoryPillTarget();
   if (step === 'wallet-save') return document.getElementById('expenseSubmitBtn');
   if (step === 'map-overview') return tripMapEl;
   if (step === 'map-origin') return spotAChoice;
@@ -8924,7 +9037,7 @@ function getCartTutorialTarget(step) {
   if (step === 'itinerary-name') return document.getElementById('activityTitle');
   if (step === 'itinerary-location') return activityLocationInput;
   if (step === 'itinerary-location-suggestions') return activityLocationInput.closest('.activity-location-field');
-  if (step === 'itinerary-category') return getAppSelectTrigger(activityCategoryInput);
+  if (step === 'itinerary-category') return getActivityCategoryPillTarget();
   if (step === 'itinerary-save') return document.getElementById('activitySubmitBtn');
   if (step === 'profile-overview') return document.getElementById('travelerProfileCover');
   if (step === 'profile-edit') {
@@ -9643,6 +9756,7 @@ function updateAppTabIndicator() {
   if (!activeTab) return;
   const barBounds = appTabBar.getBoundingClientRect();
   const tabBounds = activeTab.getBoundingClientRect();
+  if (!barBounds.width || !tabBounds.width) return;
   const barScale = Number.parseFloat(getComputedStyle(appTabBar).scale) || 1;
   const activeTabCenter = (tabBounds.left - barBounds.left + tabBounds.width / 2) / barScale;
   appTabBar.style.setProperty('--active-tab-x', `${activeTabCenter}px`);
@@ -10404,11 +10518,8 @@ activityForm.addEventListener('submit', async (e) => {
   placeLookupStatus.classList.remove('is-error');
 
   if (isCreatingCustomCategory) {
-    activityCategorySuggestions.hidden = false;
-    activityCategoryOptionList.hidden = true;
     activityCustomCategoryEntry.hidden = false;
     activityCustomCategoryInput.required = true;
-    activityCategoryInput.setAttribute('aria-expanded', 'true');
     activityCustomCategoryStatus.textContent = 'Add this category to the trip list before saving the item.';
     activityCustomCategoryInput.focus();
     return;
@@ -10539,9 +10650,14 @@ activityForm.addEventListener('submit', async (e) => {
     hotelStayId,
     time: activityTime, title, category, categoryHue: customCategory?.hue ?? null, location, rating, description, expense, remarks,
     paidBy: activityPaidByInput.value,
+    paidByUid: getTripMemberUidByName(activityPaidByInput.value)
+      || (activityPaidByInput.value === existingActivity?.paidBy ? existingActivity?.paidByUid || '' : ''),
     billMember: activityBillMemberInput.value,
+    billMemberUid: getTripMemberUidByName(activityBillMemberInput.value)
+      || (activityBillMemberInput.value === existingActivity?.billMember ? existingActivity?.billMemberUid || '' : ''),
     settled: Boolean(existingActivity?.settled),
     settledMembers: existingActivity?.settledMembers || [],
+    settledMemberUids: existingActivity?.settledMemberUids || [],
     completed: Boolean(existingActivity?.completed),
     paymentMethod: activityPaymentMethodInput.value,
     cardNetwork: activityPaymentMethodInput.value === 'card' ? activityCardNetworkInput.value : '',
@@ -10569,7 +10685,6 @@ activityForm.addEventListener('submit', async (e) => {
     flightNumber: document.getElementById('flightNumber').value.trim(),
     flightDeparture: document.getElementById('flightDeparture').value.trim(),
     flightArrival: document.getElementById('flightArrival').value.trim(),
-    flightDestinationCity: document.getElementById('flightDestinationCity').value.trim(),
     flightArrivalDate: document.getElementById('flightArrivalDate').value,
     flightArrivalTime: document.getElementById('flightArrivalTime').value,
     flightBoardingTime: document.getElementById('flightBoardingTime').value,
@@ -10770,6 +10885,24 @@ function getMobileSheetElements() {
   ].join(','));
 }
 
+let modalPageScrollY = null;
+function syncModalPageScrollLock() {
+  const hasOpenModal = document.querySelector(
+    '.modal-overlay:not(.hidden), .profile-qr-modal:not(.hidden), .login-legal-panel:not(.hidden), .traveler-countries-dialog[open], .trip-invitation-pin-dialog[open]',
+  );
+  if (hasOpenModal) {
+    if (modalPageScrollY !== null) return;
+    modalPageScrollY = window.scrollY;
+    document.body.classList.add('modal-page-scroll-locked');
+    return;
+  }
+  if (modalPageScrollY === null) return;
+  const scrollY = modalPageScrollY;
+  modalPageScrollY = null;
+  document.body.classList.remove('modal-page-scroll-locked');
+  window.scrollTo(0, scrollY);
+}
+
 function addMobileSheetGrabbers() {
   getMobileSheetElements().forEach((sheet) => {
     if (sheet.querySelector(':scope > .mobile-sheet-grabber')) return;
@@ -10826,6 +10959,22 @@ function dismissMobileSheet(sheet) {
   sheet.closest('.modal-overlay, .profile-qr-modal, .login-legal-panel')?.classList.add('hidden');
 }
 
+function handleMobileModalBackdropClick(event) {
+  if (!event.isTrusted || event.detail === 0 || !window.matchMedia('(max-width: 959px)').matches) return;
+  const target = event.target instanceof Element ? event.target : null;
+  const overlay = target?.closest('.modal-overlay:not(.hidden)')
+    || document.querySelector('.modal-overlay:not(.hidden)');
+  const sheet = overlay?.querySelector(':scope > .modal-card');
+  if (!overlay || !sheet || target === overlay
+    || target?.closest('.flatpickr-calendar, .place-suggestions, .app-suggestion-select-menu')) return;
+  const bounds = sheet.getBoundingClientRect();
+  if (event.clientX >= bounds.left && event.clientX < bounds.right
+    && event.clientY >= bounds.top && event.clientY < bounds.bottom) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  dismissMobileSheet(sheet);
+}
+
 function setMobileSheetCollapsed(sheet, isCollapsed) {
   sheet.classList.remove('is-sheet-dismissing');
   sheet.classList.toggle('is-sheet-collapsed', isCollapsed);
@@ -10849,6 +10998,7 @@ document.addEventListener('animationend', (event) => {
   event.target.classList.add('is-sheet-entered');
 });
 const mobileSheetVisibilityObserver = new MutationObserver((mutations) => {
+  syncModalPageScrollLock();
   mutations.forEach((mutation) => {
     const wrapper = mutation.target;
     if (!(wrapper instanceof HTMLElement)) return;
@@ -10873,6 +11023,7 @@ const mobileSheetVisibilityObserver = new MutationObserver((mutations) => {
     const sheet = wrapper.querySelector(':scope > .mobile-sheet-grabber')?.parentElement
       || wrapper.querySelector('.mobile-sheet-grabber')?.parentElement;
     if (sheet) {
+      sheet.scrollTop = 0;
       sheet.classList.remove('is-sheet-entered');
       const startCollapsed = wrapper.id === 'attachmentViewerModal'
         || (wrapper.id === 'activityModalOverlay' && wrapper.dataset.sheetStartCollapsed === 'true');
@@ -10887,6 +11038,7 @@ mobileSheetVisibilityObserver.observe(document.body, {
   attributeOldValue: true,
   subtree: true,
 });
+document.addEventListener('click', handleMobileModalBackdropClick, true);
 document.addEventListener('click', (event) => {
   const grabber = event.target.closest('.mobile-sheet-grabber');
   if (!grabber) return;
@@ -10934,6 +11086,7 @@ document.addEventListener('pointerdown', (event) => {
     id: event.pointerId,
     grabber: sheetGrabber,
     sheet,
+    captureTarget: target,
     baseTransformY,
     isAttachmentSheet,
     startHeight,
@@ -11047,6 +11200,20 @@ const finishMobileSheetDrag = (event, cancelled = false) => {
 };
 document.addEventListener('pointerup', finishMobileSheetDrag);
 document.addEventListener('pointercancel', (event) => finishMobileSheetDrag(event, true));
+document.addEventListener('lostpointercapture', (event) => finishMobileSheetDrag(event, true));
+const cancelActiveMobileSheetDrag = () => {
+  const drag = mobileSheetPointer;
+  if (!drag) return;
+  finishMobileSheetDrag({ pointerId: drag.id }, true);
+  if (drag.captureTarget.hasPointerCapture(drag.id)) {
+    drag.captureTarget.releasePointerCapture(drag.id);
+  }
+};
+window.addEventListener('blur', cancelActiveMobileSheetDrag);
+window.addEventListener('pagehide', cancelActiveMobileSheetDrag);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) cancelActiveMobileSheetDrag();
+});
 
 function clearAIPlacesFile() {
   aiReferencePlaces = [];
@@ -12266,7 +12433,6 @@ function createAIActivity(activity, index, destination = '') {
     flightNumber: '',
     flightDeparture: '',
     flightArrival: '',
-    flightDestinationCity: '',
     flightArrivalDate: '',
     flightArrivalTime: '',
     flightBoardingTime: '',
@@ -13112,9 +13278,11 @@ function openActivityModal(activity = null, { startCollapsed = false, deferOpen 
   shoppingItemsDraft = activity?.shoppingItems ? activity.shoppingItems.map((item) => ({ ...item })) : [];
   activityForm.reset();
   collapseActivityFormSections();
+  setFlightAdditionalDetailsExpanded(false);
+  setBookingDetailsExpanded(false);
   populateExpenseCurrencyOptions(activityExpenseCurrencyInput, getExpenseCurrency(activity?.expense) || getCurrencyForDestination(getCityForDate(activity?.date || getTripDays()[selectedDayIndex])));
-  populatePayerOptions(activityPaidByInput, activity?.paidBy || '');
-  populateMemberOptions(activityBillMemberInput, activity?.billMember || '');
+  populatePayerOptions(activityPaidByInput, getTripMemberNameByUid(activity?.paidByUid, activity?.paidBy || ''));
+  populateMemberOptions(activityBillMemberInput, getTripMemberNameByUid(activity?.billMemberUid, activity?.billMember || ''));
   updateActivityExpenseHint(activity?.date || getTripDays()[selectedDayIndex]);
   document.getElementById('activityModalTitle').textContent = editingActivityId ? t('editItem') : t('addItem').replace(/^\+ /, '');
   document.getElementById('activitySubmitBtn').textContent = editingActivityId ? t('saveItem') : t('addItem');
@@ -13152,19 +13320,18 @@ function openActivityModal(activity = null, { startCollapsed = false, deferOpen 
     document.getElementById('activityContactDetails').value = activity.contactDetails || '';
     document.getElementById('activityExpense').value = activity.expense || '';
     activityExpenseCurrencyInput.value = getExpenseCurrency(activity.expense) || activityExpenseCurrencyInput.value;
-    activityPaidByInput.value = activity.paidBy || '';
-    activityBillMemberInput.value = activity.billMember || '';
+    activityPaidByInput.value = getBillPayerName(activity);
+    activityBillMemberInput.value = getTripMemberNameByUid(activity.billMemberUid, activity.billMember || '');
     activityPaymentMethodInput.value = activity.paymentMethod || 'cash';
     activityCardNetworkInput.value = activity.cardNetwork || 'visa';
     activityCardMarkupInput.value = activity.cardMarkup !== '' && isFinite(activity.cardMarkup)
       ? activity.cardMarkup
-      : getCardMarkupForNetwork(activityCardNetworkInput.value);
+      : 0;
     toggleCardFields(activityPaymentMethodInput, activityCardNetworkField, activityCardMarkupField, activityCardRateHint);
     document.getElementById('activityRemarks').value = activity.remarks || '';
     document.getElementById('flightNumber').value = activity.flightNumber || '';
     document.getElementById('flightDeparture').value = activity.flightDeparture || '';
     document.getElementById('flightArrival').value = activity.flightArrival || '';
-    document.getElementById('flightDestinationCity').value = activity.flightDestinationCity || '';
     document.getElementById('flightArrivalDate').value = activity.flightArrivalDate || '';
     document.getElementById('flightArrivalTime').value = activity.flightArrivalTime || '';
     document.getElementById('flightBoardingTime').value = activity.flightBoardingTime || '';
@@ -13176,6 +13343,16 @@ function openActivityModal(activity = null, { startCollapsed = false, deferOpen 
   } else if (selectedDate) {
     activityDatePicker.setDate(selectedDate);
     activityMapProviderInput.value = getMapProviderForDate(selectedDate);
+  }
+  if (activity && [
+    activity.flightBoardingTime,
+    activity.flightSeat,
+    activity.departureTerminal,
+    activity.departureGate,
+    activity.arrivalTerminal,
+    activity.arrivalGate,
+  ].some((value) => Boolean(value && String(value).trim()))) {
+    setFlightAdditionalDetailsExpanded(true);
   }
   updatePlaceAutocompleteRestrictions(document.getElementById('activityDate').value);
   activityWebsiteInput.value = currentPlaceWebsite;
@@ -13210,6 +13387,16 @@ function showActivityModal(startCollapsed = false) {
 
 function toggleFlightDetails(category) {
   flightDetails.classList.toggle('hidden', category !== 'flight');
+}
+
+function setFlightAdditionalDetailsExpanded(expanded) {
+  flightAdditionalDetailsToggle.setAttribute('aria-expanded', String(expanded));
+  flightAdditionalFields.hidden = !expanded;
+}
+
+function setBookingDetailsExpanded(expanded) {
+  bookingDetailsToggle.setAttribute('aria-expanded', String(expanded));
+  bookingDetailsFields.hidden = !expanded;
 }
 
 function toggleShoppingDetails(category) {
@@ -13343,7 +13530,7 @@ function removeCustomCategory(name) {
   if (!category) return;
   category.deleted = true;
   saveState();
-  renderActivityCategorySuggestions();
+  renderActivityCategoryPills();
 }
 
 function getCustomCategoryColors(hue) {
@@ -13351,15 +13538,6 @@ function getCustomCategoryColors(hue) {
     background: `hsl(${hue} 72% 91%)`,
     foreground: `hsl(${hue} 58% 34%)`,
   };
-}
-
-function hideActivityCategorySuggestions() {
-  activityCategorySuggestions.hidden = true;
-  activityCategoryInput.setAttribute('aria-expanded', 'false');
-  activityCategoryInput.removeAttribute('aria-activedescendant');
-  activityCategoryInput.dataset.activeSuggestion = '-1';
-  activityCustomCategoryInput.required = false;
-  activityCustomCategoryInput.setCustomValidity('');
 }
 
 function setActivityCategory(value) {
@@ -13375,52 +13553,59 @@ function setActivityCategory(value) {
   activityCustomCategoryInput.required = false;
   activityCustomCategoryInput.setCustomValidity('');
   isCreatingCustomCategory = false;
-  activityCategoryOptionList.hidden = false;
+  isCustomCategoryExpanded = false;
   activityCustomCategoryEntry.hidden = true;
-  hideActivityCategorySuggestions();
+  renderActivityCategoryPills();
 }
 
-function renderActivityCategorySuggestions() {
+function renderActivityCategoryPills() {
+  const restoreFocus = activityCategoryOptionList.contains(document.activeElement);
+  const selectedCategory = getActivityCategoryValue().toLocaleLowerCase();
+  const otherCategory = ACTIVITY_CATEGORY_OPTIONS.find((option) => option.value === 'other');
   const options = [
-    ...ACTIVITY_CATEGORY_OPTIONS,
+    ...ACTIVITY_CATEGORY_OPTIONS.filter((option) => option.value !== 'other'),
     ...state.customCategories
       .filter((category) => !category.deleted)
-      .map((category) => ({ value: category.name, label: category.name, description: 'Custom category', ...category, custom: true })),
-    { value: '__custom__', label: 'Custom category', description: 'Type your own category' },
+      .map((category) => ({ value: category.name, label: category.name, ...category, custom: true })),
+    { ...otherCategory, label: state.language === 'zh' ? '自訂' : 'Custom' },
   ];
   activityCategoryOptionList.replaceChildren();
-  options.forEach((option, index) => {
-    const row = document.createElement('div');
-    row.id = `activityCategorySuggestion${index}`;
-    row.className = 'activity-category-suggestion-row';
-    row.setAttribute('role', 'option');
-    row.setAttribute('aria-selected', 'false');
+  options.forEach((option) => {
+    const row = document.createElement('span');
+    row.className = 'activity-category-pill-wrap';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'activity-category-choice place-suggestion-option';
-    const title = document.createElement('strong');
-    if (option.custom) {
-      const swatch = document.createElement('span');
-      swatch.className = 'activity-category-color-swatch';
-      const colors = getCustomCategoryColors(option.hue);
-      swatch.style.setProperty('--custom-category-background', colors.background);
-      swatch.style.setProperty('--custom-category-foreground', colors.foreground);
-      title.appendChild(swatch);
-      row.style.setProperty('--custom-category-background', colors.background);
-      row.style.setProperty('--custom-category-foreground', colors.foreground);
+    const meta = getCategoryMeta(option.value, option.hue);
+    const isSelected = option.value.toLocaleLowerCase() === selectedCategory;
+    button.className = `activity-category-pill ${meta.className}`;
+    button.setAttribute('aria-pressed', String(isSelected));
+    if (option.value === 'other') {
+      button.setAttribute('aria-expanded', String(isCustomCategoryExpanded));
     }
-    title.appendChild(document.createTextNode(option.label));
-    const description = document.createElement('span');
-    description.textContent = option.description;
-    button.append(title, description);
+    if (option.custom) {
+      row.classList.add('is-custom');
+      row.classList.toggle('is-selected', isSelected);
+      row.style.setProperty('--custom-category-background', meta.background);
+      row.style.setProperty('--custom-category-foreground', meta.foreground);
+    }
+    const label = document.createElement('span');
+    label.textContent = option.value === 'other'
+      ? (state.language === 'zh' ? '自訂' : 'Custom')
+      : state.language === 'zh'
+        ? COPY_TRANSLATIONS[option.label] || option.label
+        : option.label;
+    button.appendChild(label);
     button.addEventListener('click', () => {
-      if (option.value === '__custom__') {
-        isCreatingCustomCategory = true;
-        activityCategoryOptionList.hidden = true;
-        activityCustomCategoryEntry.hidden = false;
-        activityCustomCategoryInput.value = '';
-        activityCustomCategoryInput.required = true;
-        activityCustomCategoryInput.focus();
+      if (option.value === 'other') {
+        const shouldExpand = !isCustomCategoryExpanded;
+        setActivityCategory(option.value);
+        isCustomCategoryExpanded = shouldExpand;
+        isCreatingCustomCategory = shouldExpand;
+        activityCustomCategoryEntry.hidden = !shouldExpand;
+        activityCustomCategoryInput.required = shouldExpand;
+        if (shouldExpand) activityCustomCategoryInput.focus();
+        renderActivityCategoryPills();
+        activityCategoryInput.dispatchEvent(new Event('change', { bubbles: true }));
         return;
       }
       setActivityCategory(option.value);
@@ -13434,57 +13619,15 @@ function renderActivityCategorySuggestions() {
       removeButton.textContent = '×';
       removeButton.title = `Remove ${option.label} category`;
       removeButton.setAttribute('aria-label', `Remove ${option.label} category`);
-      removeButton.addEventListener('click', (event) => {
-        event.stopPropagation();
-        removeCustomCategory(option.name);
-      });
+      removeButton.addEventListener('click', () => removeCustomCategory(option.name));
       row.appendChild(removeButton);
     }
     activityCategoryOptionList.appendChild(row);
   });
-  activityCategoryOptionList.hidden = isCreatingCustomCategory;
   activityCustomCategoryEntry.hidden = !isCreatingCustomCategory;
   activityCustomCategoryInput.required = isCreatingCustomCategory;
-  activityCategoryInput.dataset.activeSuggestion = '-1';
-  activityCategoryInput.setAttribute('aria-expanded', String(options.length > 0));
-  activityCategorySuggestions.hidden = options.length === 0;
+  if (restoreFocus) getActivityCategoryPillTarget().focus({ preventScroll: true });
 }
-
-activityCategoryInput.addEventListener('focus', renderActivityCategorySuggestions);
-activityCategoryInput.addEventListener('click', renderActivityCategorySuggestions);
-activityCategoryInput.closest('.activity-category-field').addEventListener('focusout', (event) => {
-  if (!activityCategoryInput.closest('.activity-category-field').contains(event.relatedTarget)) {
-    hideActivityCategorySuggestions();
-  }
-});
-activityCategoryInput.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') {
-    hideActivityCategorySuggestions();
-    return;
-  }
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    if (activityCategorySuggestions.hidden) renderActivityCategorySuggestions();
-    const options = [...activityCategoryOptionList.querySelectorAll('[role="option"]')];
-    if (!options.length) return;
-    event.preventDefault();
-    const currentIndex = Number(activityCategoryInput.dataset.activeSuggestion);
-    const direction = event.key === 'ArrowDown' ? 1 : -1;
-    const nextIndex = (currentIndex + direction + options.length) % options.length;
-    options.forEach((option, index) => option.setAttribute('aria-selected', String(index === nextIndex)));
-    activityCategoryInput.dataset.activeSuggestion = String(nextIndex);
-    activityCategoryInput.setAttribute('aria-activedescendant', options[nextIndex].id);
-  } else if (event.key === 'Enter' && !activityCategorySuggestions.hidden) {
-    event.preventDefault();
-    const activeOption = activityCategoryOptionList.querySelector('[aria-selected="true"]');
-    activeOption?.querySelector('.activity-category-choice')?.click();
-  }
-});
-activityCategoryInput.closest('.activity-category-field').addEventListener('pointerdown', (event) => {
-  if (event.target.closest('#activityCategorySuggestions')) event.preventDefault();
-});
-document.addEventListener('pointerdown', (event) => {
-  if (!event.target.closest?.('.activity-category-field')) hideActivityCategorySuggestions();
-});
 
 function addActivityCustomCategory() {
   const name = activityCustomCategoryInput.value.trim();
@@ -13503,6 +13646,18 @@ function addActivityCustomCategory() {
   activityCategoryInput.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+function cancelActivityCustomCategory() {
+  isCreatingCustomCategory = false;
+  isCustomCategoryExpanded = false;
+  activityCustomCategoryInput.value = '';
+  activityCustomCategoryInput.required = false;
+  activityCustomCategoryInput.setCustomValidity('');
+  activityCustomCategoryStatus.textContent = '';
+  activityCustomCategoryEntry.hidden = true;
+  renderActivityCategoryPills();
+  getActivityCategoryPillTarget().focus();
+}
+
 activityCustomCategoryAddBtn.addEventListener('click', addActivityCustomCategory);
 activityCustomCategoryInput.addEventListener('input', () => {
   activityCustomCategoryInput.setCustomValidity('');
@@ -13514,26 +13669,10 @@ activityCustomCategoryInput.addEventListener('keydown', (event) => {
     addActivityCustomCategory();
   } else if (event.key === 'Escape') {
     event.preventDefault();
-    isCreatingCustomCategory = false;
-    activityCustomCategoryInput.value = '';
-    activityCustomCategoryInput.required = false;
-    activityCustomCategoryInput.setCustomValidity('');
-    activityCustomCategoryStatus.textContent = '';
-    activityCategoryOptionList.hidden = false;
-    activityCustomCategoryEntry.hidden = true;
-    activityCategoryInput.focus();
+    cancelActivityCustomCategory();
   }
 });
-activityCustomCategoryCancelBtn.addEventListener('click', () => {
-  isCreatingCustomCategory = false;
-  activityCustomCategoryInput.value = '';
-  activityCustomCategoryInput.required = false;
-  activityCustomCategoryInput.setCustomValidity('');
-  activityCustomCategoryStatus.textContent = '';
-  activityCategoryOptionList.hidden = false;
-  activityCustomCategoryEntry.hidden = true;
-  activityCategoryInput.focus();
-});
+activityCustomCategoryCancelBtn.addEventListener('click', cancelActivityCustomCategory);
 
 function initActivityDatePicker(mode = 'single') {
   const activityDateInput = document.getElementById('activityDate');
@@ -13976,6 +14115,7 @@ function closeActivityModal() {
   activityModalOverlay.classList.remove('is-keyboard-open');
   activityKeyboardBaseline = null;
   document.body.classList.remove('activity-modal-open');
+  requestAnimationFrame(updateAppTabIndicator);
   setActivityModalBackgroundInert(false);
   void migrateLegacyAttachments(state.activeTripId);
   const returnFocus = activityModalReturnFocus;
@@ -23529,8 +23669,200 @@ function inferBillCategory(expense) {
   return 'bills';
 }
 
+function normalizeCustomBillCategories() {
+  const categories = Array.isArray(state.customBillCategories) ? state.customBillCategories : [];
+  const billCategoryNames = [
+    ...categories,
+    ...(Array.isArray(state.bills) ? state.bills : []).map((bill) => bill?.category),
+  ];
+  const normalized = [];
+  const seen = new Set(BILL_CATEGORY_OPTIONS.map((option) => option.value));
+  billCategoryNames.forEach((category) => {
+    const name = typeof category === 'string' ? category.trim() : String(category?.name || '').trim();
+    const key = name.toLocaleLowerCase();
+    if (!name || key === 'bills' || seen.has(key)) return;
+    seen.add(key);
+    const storedHue = Number(category?.hue);
+    const hasStoredHue = Number.isInteger(storedHue) && storedHue >= 0 && storedHue < 360;
+    normalized.push({
+      name,
+      hue: hasStoredHue ? storedHue : getCustomCategoryHue(name, normalized),
+      deleted: typeof category === 'object' && category.deleted === true,
+    });
+  });
+  state.customBillCategories = normalized;
+}
+
+function registerCustomBillCategory(name) {
+  const normalizedName = String(name || '').trim();
+  if (!normalizedName || BILL_CATEGORY_OPTIONS.some((option) => option.value === normalizedName.toLocaleLowerCase())) {
+    return null;
+  }
+  const existing = state.customBillCategories.find((category) => (
+    category.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase()
+  ));
+  if (existing) {
+    existing.deleted = false;
+    return existing;
+  }
+  const category = {
+    name: normalizedName,
+    hue: getCustomCategoryHue(normalizedName, state.customBillCategories),
+  };
+  state.customBillCategories.push(category);
+  return category;
+}
+
+function removeCustomBillCategory(name) {
+  const category = state.customBillCategories.find((item) => item.name === name);
+  if (!category) return;
+  category.deleted = true;
+  saveState();
+  renderBillCategoryPills();
+}
+
+function getBillCategoryLabel(category) {
+  if (category === 'bills') {
+    return state.language === 'zh' ? COPY_TRANSLATIONS['Other bills'] || '其他帳單' : 'Other bills';
+  }
+  const option = BILL_CATEGORY_OPTIONS.find((item) => item.value === category);
+  if (option) return state.language === 'zh' ? COPY_TRANSLATIONS[option.label] || option.label : option.label;
+  return String(category || '');
+}
+
+function getBillCategoryPillTarget() {
+  return billCategoryOptionList.querySelector('.activity-category-pill[aria-pressed="true"]')
+    || billCategoryOptionList;
+}
+
+function renderBillCategoryPills() {
+  const selectedCategory = String(billCategoryInput.value || 'meal');
+  const customCategories = (state.customBillCategories || [])
+    .filter((category) => !category.deleted)
+    .map((category) => ({ value: category.name, label: category.name, hue: category.hue, custom: true }));
+  const options = [
+    ...BILL_CATEGORY_OPTIONS,
+    ...customCategories,
+  ];
+  if (selectedCategory === 'bills') {
+    options.push({ value: 'bills', label: 'Other bills', style: 'other', custom: true, legacy: true });
+  } else if (!BILL_CATEGORY_OPTIONS.some((option) => option.value === selectedCategory)
+    && !customCategories.some((category) => category.value === selectedCategory)) {
+    options.push({ value: selectedCategory, label: selectedCategory, custom: true, legacy: true });
+  }
+  options.push({ value: 'custom', label: state.language === 'zh' ? '自訂' : 'Custom', style: 'other', action: 'custom' });
+  billCategoryOptionList.replaceChildren();
+  options.forEach((option) => {
+    const row = document.createElement('span');
+    row.className = 'activity-category-pill-wrap';
+    const meta = getCategoryMeta(option.style || option.value, option.hue);
+    const selected = option.value.toLocaleLowerCase() === selectedCategory.toLocaleLowerCase();
+    if (option.custom) {
+      row.classList.add('is-custom');
+      row.classList.toggle('is-selected', selected);
+      row.style.setProperty('--custom-category-background', meta.background);
+      row.style.setProperty('--custom-category-foreground', meta.foreground);
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `activity-category-pill ${meta.className}`;
+    button.setAttribute('aria-pressed', String(selected));
+    if (option.action === 'custom') {
+      button.setAttribute('aria-expanded', String(isCustomBillCategoryExpanded));
+    }
+    const label = document.createElement('span');
+    label.textContent = option.action === 'custom'
+      ? option.label
+      : state.language === 'zh'
+        ? COPY_TRANSLATIONS[option.label] || option.label
+        : option.label;
+    button.appendChild(label);
+    button.addEventListener('click', () => {
+      if (option.action === 'custom') {
+        isCustomBillCategoryExpanded = !isCustomBillCategoryExpanded;
+        isCreatingBillCustomCategory = isCustomBillCategoryExpanded;
+        billCustomCategoryEntry.hidden = !isCustomBillCategoryExpanded;
+        billCustomCategoryInput.required = isCustomBillCategoryExpanded;
+        if (isCustomBillCategoryExpanded) billCustomCategoryInput.focus();
+        renderBillCategoryPills();
+        return;
+      }
+      setBillCategory(option.value);
+    });
+    row.appendChild(button);
+    if (option.custom && !option.legacy) {
+      const removeButton = document.createElement('button');
+      removeButton.type = 'button';
+      removeButton.className = 'activity-category-remove';
+      removeButton.textContent = '×';
+      removeButton.title = `Remove ${option.label} category`;
+      removeButton.setAttribute('aria-label', `Remove ${option.label} category`);
+      removeButton.addEventListener('click', () => removeCustomBillCategory(option.value));
+      row.appendChild(removeButton);
+    }
+    billCategoryOptionList.appendChild(row);
+  });
+  billCustomCategoryEntry.hidden = !isCreatingBillCustomCategory;
+  billCustomCategoryInput.required = isCreatingBillCustomCategory;
+}
+
+function setBillCategory(value) {
+  const normalizedValue = String(value || '').trim();
+  const isBuiltIn = BILL_CATEGORY_OPTIONS.some((option) => option.value === normalizedValue);
+  const isLegacy = normalizedValue === 'bills';
+  const customCategory = (state.customBillCategories || []).find((category) => (
+    category.name.toLocaleLowerCase() === normalizedValue.toLocaleLowerCase()
+  ));
+  billCategoryInput.value = isBuiltIn || isLegacy ? normalizedValue : customCategory?.name || 'bills';
+  billCustomCategoryInput.value = '';
+  billCustomCategoryInput.required = false;
+  billCustomCategoryInput.setCustomValidity('');
+  isCreatingBillCustomCategory = false;
+  isCustomBillCategoryExpanded = false;
+  billCustomCategoryEntry.hidden = true;
+  renderBillCategoryPills();
+}
+
+function addBillCustomCategory() {
+  const name = billCustomCategoryInput.value.trim();
+  billCustomCategoryInput.setCustomValidity(name ? '' : 'Enter a category name.');
+  if (!billCustomCategoryInput.reportValidity()) return;
+  if (!registerCustomBillCategory(name)) {
+    billCustomCategoryStatus.textContent = 'Choose a name that is not already a built-in category.';
+    return;
+  }
+  try {
+    saveState();
+  } catch (error) {
+    console.error('Could not save custom bill category', error);
+    billCustomCategoryStatus.textContent = 'Could not save this category. Try again.';
+    return;
+  }
+  billCustomCategoryStatus.textContent = '';
+  setBillCategory(name);
+}
+
+function cancelBillCustomCategory() {
+  isCreatingBillCustomCategory = false;
+  isCustomBillCategoryExpanded = false;
+  billCustomCategoryInput.value = '';
+  billCustomCategoryInput.required = false;
+  billCustomCategoryInput.setCustomValidity('');
+  billCustomCategoryStatus.textContent = '';
+  billCustomCategoryEntry.hidden = true;
+  renderBillCategoryPills();
+  getBillCategoryPillTarget().focus();
+}
+
+billCustomCategoryAddBtn.addEventListener('click', addBillCustomCategory);
+billCustomCategoryCancelBtn.addEventListener('click', cancelBillCustomCategory);
+billCustomCategoryInput.addEventListener('input', () => {
+  billCustomCategoryInput.setCustomValidity('');
+  billCustomCategoryStatus.textContent = '';
+});
+
 function renderBillTabs() {
-  const members = (state.members || []).filter(Boolean);
+  const members = getBillMemberNames();
   if (selectedBillMember !== 'all' && !members.includes(selectedBillMember)) selectedBillMember = 'all';
   billTabs.innerHTML = '';
   billTabs.setAttribute('aria-label', state.language === 'zh' ? '按旅伴篩選帳單' : 'Filter bills by traveler');
@@ -23785,12 +24117,27 @@ function updateSplitBillLanguage() {
   });
 }
 
+function placeBillMemberSuggestions() {
+  if (billMemberSuggestions.hidden) return;
+  billMemberSuggestions.classList.remove('opens-up');
+  billMemberSuggestions.style.maxHeight = '';
+  const placement = getSuggestionMenuPlacement(billMemberPickerBtn, billMemberSuggestions.offsetHeight);
+  billMemberSuggestions.classList.toggle('opens-up', placement.opensUp);
+  billMemberSuggestions.style.maxHeight = `${placement.height}px`;
+}
+
+window.addEventListener('resize', placeBillMemberSuggestions);
+window.addEventListener('scroll', placeBillMemberSuggestions, true);
+window.visualViewport?.addEventListener('resize', placeBillMemberSuggestions);
+window.visualViewport?.addEventListener('scroll', placeBillMemberSuggestions);
+
 billMemberPickerBtn.addEventListener('click', () => {
   const isOpen = billMemberSuggestions.hidden;
   billMemberSuggestions.hidden = !isOpen;
   billMemberPickerBtn.setAttribute('aria-expanded', String(isOpen));
   if (isOpen) {
-    billMemberSuggestions.querySelector('[aria-selected="true"]')?.focus();
+    placeBillMemberSuggestions();
+    billMemberSuggestions.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
   }
 });
 
@@ -23799,7 +24146,8 @@ billMemberPickerBtn.addEventListener('keydown', (event) => {
   event.preventDefault();
   billMemberSuggestions.hidden = false;
   billMemberPickerBtn.setAttribute('aria-expanded', 'true');
-  billMemberSuggestions.querySelector('[aria-selected="true"]')?.focus();
+  placeBillMemberSuggestions();
+  billMemberSuggestions.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
 });
 
 billMemberSuggestions.addEventListener('keydown', (event) => {
@@ -23828,7 +24176,7 @@ function populatePayerOptions(select, currentValue = '') {
   emptyOption.value = '';
   emptyOption.textContent = state.language === 'zh' ? '未選擇付款者' : 'Select payer';
   select.appendChild(emptyOption);
-  (state.members || []).filter(Boolean).forEach((member) => {
+  getBillMemberNames().forEach((member) => {
     const option = document.createElement('option');
     option.value = member;
     option.textContent = member;
@@ -23843,7 +24191,7 @@ function populateMemberOptions(select, currentValue = '') {
   sharedOption.value = '';
   sharedOption.textContent = state.language === 'zh' ? '共同 / 所有人' : 'Shared / All members';
   select.appendChild(sharedOption);
-  (state.members || []).filter(Boolean).forEach((member) => {
+  getBillMemberNames().forEach((member) => {
     const option = document.createElement('option');
     option.value = member;
     option.textContent = member;
@@ -23852,39 +24200,224 @@ function populateMemberOptions(select, currentValue = '') {
   select.value = [...select.options].some((option) => option.value === currentValue) ? currentValue : '';
 }
 
+function getTripMemberUidByName(name) {
+  const normalizedName = String(name || '').trim().toLocaleLowerCase();
+  if (!normalizedName) return '';
+  const matches = Object.entries(activeAccessMembers).filter(([, member]) => (
+    [member?.name, ...(Array.isArray(member?.previousNames) ? member.previousNames : [])]
+      .some((memberName) => String(memberName || '').trim().toLocaleLowerCase() === normalizedName)
+  ));
+  if (matches.length === 1) return matches[0][0];
+  if (matches.length > 1) return '';
+  return userProfile.uid && normalizedName === String(userProfile.name || '').trim().toLocaleLowerCase()
+    ? userProfile.uid
+    : '';
+}
+
+function getTripMemberNameByUid(uid, fallback = '') {
+  if (!uid) return fallback;
+  const currentName = activeAccessMembers[uid]?.name;
+  if (typeof currentName === 'string' && currentName.trim()) return currentName.trim();
+  if (uid === userProfile.uid && userProfile.name) return userProfile.name;
+  return fallback || uid;
+}
+
+function getBillMemberNames() {
+  const namesByKey = new Map();
+  const addMemberName = (name) => {
+    if (typeof name !== 'string' || !name.trim()) return;
+    const trimmedName = name.trim();
+    const uid = getTripMemberUidByName(trimmedName);
+    const key = uid ? `uid:${uid}` : `name:${trimmedName.toLocaleLowerCase()}`;
+    namesByKey.set(key, getTripMemberNameByUid(uid, trimmedName));
+  };
+  (state.members || []).forEach(addMemberName);
+  Object.values(activeAccessMembers).forEach((member) => addMemberName(member?.name));
+  return [...namesByKey.values()];
+}
+
+function getBillMemberIdentity(name, uid = '') {
+  const memberUid = uid || getTripMemberUidByName(name);
+  return memberUid
+    ? `uid:${memberUid}`
+    : `name:${String(name || '').trim().toLocaleLowerCase()}`;
+}
+
+function getBillPayerUid(expense) {
+  return expense.paidByUid || getTripMemberUidByName(expense.paidBy);
+}
+
+function getBillPayerName(expense) {
+  return getTripMemberNameByUid(getBillPayerUid(expense), expense.paidBy || '');
+}
+
+function getBillShareMemberRecords(expense) {
+  const assignedUid = expense.billMemberUid || getTripMemberUidByName(expense.billMember);
+  if (assignedUid || expense.billMember) {
+    const name = getTripMemberNameByUid(assignedUid, expense.billMember || '');
+    return name ? [{ name, uid: assignedUid }] : [];
+  }
+
+  const splitMembers = Array.isArray(expense.splitMembers) ? expense.splitMembers : [];
+  const splitUids = Array.isArray(expense.splitMemberUids) ? expense.splitMemberUids : [];
+  if (splitMembers.length || splitUids.length) {
+    return Array.from({ length: Math.max(splitMembers.length, splitUids.length) }, (_, index) => {
+      const uid = splitUids[index] || getTripMemberUidByName(splitMembers[index]);
+      const name = getTripMemberNameByUid(uid, splitMembers[index] || '');
+      return name ? { name, uid } : null;
+    }).filter(Boolean);
+  }
+
+  return getBillMemberNames().map((name) => {
+    const uid = getTripMemberUidByName(name);
+    return { name: getTripMemberNameByUid(uid, name), uid };
+  });
+}
+
+function getBillShareMemberRecord(expense, member) {
+  const memberIdentity = getBillMemberIdentity(member);
+  return getBillShareMemberRecords(expense).find((record) => (
+    getBillMemberIdentity(record.name, record.uid) === memberIdentity
+  ));
+}
+
+function isBillSharedWithMember(expense, member) {
+  return Boolean(getBillShareMemberRecord(expense, member));
+}
+
+function isBillIncludedForMember(expense, member) {
+  if (expense.billMemberUid || expense.billMember || expense.splitMembers?.length || expense.splitMemberUids?.length) {
+    return isBillSharedWithMember(expense, member);
+  }
+  return true;
+}
+
+function backfillBillMemberUids() {
+  let changed = false;
+  const expenses = [
+    ...(Array.isArray(state.activities) ? state.activities : []),
+    ...(Array.isArray(state.bills) ? state.bills : []),
+  ];
+  expenses.forEach((expense) => {
+    if (!expense || typeof expense !== 'object') return;
+    if (expense.paidBy) {
+      const uid = getTripMemberUidByName(expense.paidBy);
+      if (uid && expense.paidByUid !== uid) {
+        expense.paidByUid = uid;
+        changed = true;
+      }
+    }
+    if (expense.billMember) {
+      const uid = getTripMemberUidByName(expense.billMember);
+      if (uid && expense.billMemberUid !== uid) {
+        expense.billMemberUid = uid;
+        changed = true;
+      }
+    }
+    ['splitMembers', 'settledMembers'].forEach((nameKey) => {
+      const uidKey = nameKey === 'splitMembers' ? 'splitMemberUids' : 'settledMemberUids';
+      const names = Array.isArray(expense[nameKey]) ? expense[nameKey] : [];
+      if (!names.length) return;
+      const currentUids = Array.isArray(expense[uidKey]) ? expense[uidKey] : [];
+      const nextUids = names.map((name, index) => (
+        getTripMemberUidByName(name)
+          || (typeof currentUids[index] === 'string' ? currentUids[index] : '')
+      ));
+      if (nextUids.some(Boolean) && (nextUids.length !== currentUids.length
+        || nextUids.some((uid, index) => uid !== currentUids[index]))) {
+        expense[uidKey] = nextUids;
+        changed = true;
+      }
+    });
+    ['splitAmounts', 'splitBaseAmounts'].forEach((nameKey) => {
+      const amounts = expense[nameKey];
+      if (!amounts || typeof amounts !== 'object' || Array.isArray(amounts)) return;
+      const uidKey = nameKey === 'splitAmounts' ? 'splitAmountsByUid' : 'splitBaseAmountsByUid';
+      const savedUidAmounts = expense[uidKey];
+      const currentUidAmounts = savedUidAmounts && typeof savedUidAmounts === 'object' && !Array.isArray(savedUidAmounts)
+        ? savedUidAmounts
+        : {};
+      const uidAmounts = {};
+      Object.entries(amounts).forEach(([name, amount]) => {
+        const uid = getTripMemberUidByName(name);
+        if (uid) {
+          uidAmounts[uid] = amount;
+        }
+      });
+      if (Object.keys(uidAmounts).length
+        && JSON.stringify(uidAmounts) !== JSON.stringify(currentUidAmounts)) {
+        expense[uidKey] = uidAmounts;
+        changed = true;
+      }
+    });
+  });
+  (Array.isArray(state.settlementLogs) ? state.settlementLogs : []).forEach((log) => {
+    if (!log || typeof log !== 'object') return;
+    if (log.from) {
+      const uid = getTripMemberUidByName(log.from);
+      if (uid && log.fromUid !== uid) {
+        log.fromUid = uid;
+        changed = true;
+      }
+    }
+    if (log.to) {
+      const uid = getTripMemberUidByName(log.to);
+      if (uid && log.toUid !== uid) {
+        log.toUid = uid;
+        changed = true;
+      }
+    }
+  });
+  return changed;
+}
+
 function getBillShareMembers(expense) {
-  const members = (state.members || []).filter(Boolean);
-  if (expense.billMember) return [expense.billMember];
-  if (Array.isArray(expense.splitMembers) && expense.splitMembers.length) return expense.splitMembers;
-  return members;
+  return getBillShareMemberRecords(expense).map(({ name }) => name);
 }
 
 function getBillMemberAmount(expense, member) {
   const total = Number.parseFloat(String(expense.expense || '').replace(/[^0-9.]/g, ''));
-  const shareMembers = getBillShareMembers(expense);
-  const specificAmount = Number(expense.splitAmounts?.[member]);
+  const shareMember = getBillShareMemberRecord(expense, member);
+  const specificUidAmount = Number(shareMember?.uid ? expense.splitAmountsByUid?.[shareMember.uid] : NaN);
+  const specificAmount = Number(expense.splitAmounts?.[shareMember?.name || member]);
+  if (Number.isFinite(specificUidAmount) && specificUidAmount >= 0) return specificUidAmount;
   if (Number.isFinite(specificAmount) && specificAmount >= 0) return specificAmount;
-  return isFinite(total) && shareMembers.length ? total / shareMembers.length : 0;
+  const shareCount = getBillShareMemberRecords(expense).length;
+  return isFinite(total) && shareCount ? total / shareCount : 0;
 }
 
 function getBillDebtors(expense) {
-  return getBillShareMembers(expense).filter((member) => member && member !== expense.paidBy);
+  const payerIdentity = getBillMemberIdentity(expense.paidBy, getBillPayerUid(expense));
+  return getBillShareMemberRecords(expense)
+    .filter(({ name, uid }) => name && getBillMemberIdentity(name, uid) !== payerIdentity)
+    .map(({ name }) => name);
 }
 
 function isMemberSettlement(expense, member) {
-  return Boolean(expense.settled || expense.fullySettled || (member && Array.isArray(expense.settledMembers) && expense.settledMembers.includes(member)));
+  if (expense.settled || expense.fullySettled) return true;
+  if (!member) return false;
+  const memberRecord = getBillShareMemberRecord(expense, member);
+  const memberUid = memberRecord?.uid || getTripMemberUidByName(member);
+  if (memberUid && expense.settledMemberUids?.includes(memberUid)) return true;
+  const memberIdentity = getBillMemberIdentity(member, memberUid);
+  return Array.isArray(expense.settledMembers)
+    && expense.settledMembers.some((settledMember) => getBillMemberIdentity(settledMember) === memberIdentity);
 }
 
 function createSettlementLog(expense, member, kind, paidAt = new Date().toISOString()) {
-  const shareMembers = getBillShareMembers(expense);
   const amount = getBillMemberAmount(expense, member);
-  if (!isFinite(amount) || !shareMembers.includes(member) || !expense.paidBy || expense.paidBy === member) return null;
+  const memberRecord = getBillShareMemberRecord(expense, member);
+  const payerUid = getBillPayerUid(expense);
+  if (!isFinite(amount) || !memberRecord || !expense.paidBy
+    || getBillMemberIdentity(expense.paidBy, payerUid) === getBillMemberIdentity(member, memberRecord.uid)) return null;
   const currency = getExpenseCurrency(expense.expense) || getCurrencyForDestination(getCityForDate(expense.date));
   return {
     id: `settlement-${Date.now().toString(36)}-${member}`,
     entryId: expense.id,
     from: member,
-    to: expense.paidBy,
+    fromUid: memberRecord.uid || '',
+    to: getBillPayerName(expense),
+    toUid: payerUid,
     amount: `${currency} ${amount.toFixed(2)}`,
     kind,
     paidAt,
@@ -23893,16 +24426,33 @@ function createSettlementLog(expense, member, kind, paidAt = new Date().toISOStr
 
 function setMemberSettlement(expense, member, isSettled) {
   if (!member) return;
+  const memberRecord = getBillShareMemberRecord(expense, member);
+  const memberUid = memberRecord?.uid || getTripMemberUidByName(member);
+  const memberIdentity = getBillMemberIdentity(member, memberUid);
   const settledMembers = new Set(expense.settledMembers || []);
-  if (isSettled) settledMembers.add(member);
-  else settledMembers.delete(member);
+  [...settledMembers].forEach((settledMember) => {
+    if (getBillMemberIdentity(settledMember) === memberIdentity) settledMembers.delete(settledMember);
+  });
+  if (isSettled) settledMembers.add(memberRecord?.name || member);
   expense.settledMembers = [...settledMembers];
+  const settledMemberUids = new Set(expense.settledMemberUids || []);
+  if (memberUid) {
+    if (isSettled) settledMemberUids.add(memberUid);
+    else settledMemberUids.delete(memberUid);
+  }
+  expense.settledMemberUids = [...settledMemberUids];
   const debtors = getBillDebtors(expense);
-  expense.fullySettled = debtors.length > 0 && debtors.every((debtor) => settledMembers.has(debtor));
+  expense.fullySettled = debtors.length > 0 && debtors.every((debtor) => isMemberSettlement(expense, debtor));
 
   if (!Array.isArray(state.settlementLogs)) state.settlementLogs = [];
-  const existingLog = state.settlementLogs.find((log) => log.entryId === expense.id && log.from === member);
-  state.settlementLogs = state.settlementLogs.filter((log) => !(log.entryId === expense.id && log.from === member));
+  const existingLog = state.settlementLogs.find((log) => (
+    log.entryId === expense.id
+    && getBillMemberIdentity(log.from, log.fromUid) === memberIdentity
+  ));
+  state.settlementLogs = state.settlementLogs.filter((log) => !(
+    log.entryId === expense.id
+    && getBillMemberIdentity(log.from, log.fromUid) === memberIdentity
+  ));
   if (!isSettled) return;
   const log = createSettlementLog(expense, member, 'member', existingLog?.paidAt);
   if (log) state.settlementLogs.unshift({ ...log, id: existingLog?.id || log.id });
@@ -23931,14 +24481,20 @@ function syncSettlementLogs(expenses) {
   const previousLength = state.settlementLogs.length;
   state.settlementLogs = state.settlementLogs.filter((log) => {
     const expense = entriesById.get(log.entryId);
-    if (!expense || log.to !== expense.paidBy || !getBillDebtors(expense).includes(log.from)) return false;
-    return log.kind === 'all' ? Boolean(expense.settled) : Boolean(expense.settledMembers?.includes(log.from));
+    if (!expense
+      || getBillMemberIdentity(log.to, log.toUid) !== getBillMemberIdentity(expense.paidBy, getBillPayerUid(expense))
+      || !getBillDebtors(expense).some((debtor) => getBillMemberIdentity(debtor) === getBillMemberIdentity(log.from, log.fromUid))) return false;
+    return log.kind === 'all'
+      ? Boolean(expense.settled)
+      : Boolean(log.fromUid
+        ? expense.settledMemberUids?.includes(log.fromUid)
+        : expense.settledMembers?.includes(log.from));
   });
   if (state.settlementLogs.length !== previousLength) saveState();
 }
 
 function calculateMemberOwesByCurrency(expenses) {
-  const totals = new Map((state.members || []).filter(Boolean).map((member) => [member, new Map()]));
+  const totals = new Map(getBillMemberNames().map((member) => [member, new Map()]));
   expenses.forEach((expense) => {
     const parsed = parseFloat(String(expense.expense || '').replace(/[^0-9.]/g, ''));
     if (!isFinite(parsed)) return;
@@ -23956,17 +24512,19 @@ function calculateMemberOwesByCurrency(expenses) {
 }
 
 function calculateSelectedMemberOwesByCurrency(expenses, debtor) {
-  const members = (state.members || []).filter((member) => member && member !== debtor);
+  const members = getBillMemberNames().filter((member) => member !== debtor);
   const totals = new Map(members.map((member) => [member, new Map()]));
+  const debtorIdentity = getBillMemberIdentity(debtor);
   expenses.forEach((expense) => {
-    if (!expense.paidBy || expense.paidBy === debtor) return;
+    const payerUid = getBillPayerUid(expense);
+    const payerName = getBillPayerName(expense);
+    if ((!payerUid && !payerName) || getBillMemberIdentity(payerName, payerUid) === debtorIdentity) return;
     const parsed = parseFloat(String(expense.expense || '').replace(/[^0-9.]/g, ''));
     if (!isFinite(parsed)) return;
-    const shareMembers = getBillShareMembers(expense).filter(Boolean);
-    if (!shareMembers.includes(debtor) || isMemberSettlement(expense, debtor)) return;
+    if (!getBillShareMemberRecord(expense, debtor) || isMemberSettlement(expense, debtor)) return;
     const groupKey = getExpenseRateGroupKey(expense);
-    if (!totals.has(expense.paidBy)) totals.set(expense.paidBy, new Map());
-    const payerTotals = totals.get(expense.paidBy);
+    if (!totals.has(payerName)) totals.set(payerName, new Map());
+    const payerTotals = totals.get(payerName);
     payerTotals.set(groupKey, (payerTotals.get(groupKey) || 0) + getBillMemberAmount(expense, debtor));
   });
   return totals;
@@ -23993,7 +24551,7 @@ async function calculateSelectedMemberOwesConverted(expenses, debtor) {
 }
 
 async function calculateSelectedMemberSetoff(expenses, member) {
-  const members = (state.members || []).filter((otherMember) => otherMember && otherMember !== member);
+  const members = getBillMemberNames().filter((otherMember) => otherMember !== member);
   const [amountsOwed, reciprocalAmounts] = await Promise.all([
     calculateSelectedMemberOwesConverted(expenses, member),
     Promise.all(members.map(async (otherMember) => {
@@ -24010,9 +24568,13 @@ async function calculateSelectedMemberSetoff(expenses, member) {
 
 function isSelectedMemberOwedPayment(expense, paidBy) {
   if (selectedBillMember === 'all') return false;
-  if (!paidBy || expense.paidBy !== paidBy || expense.paidBy === selectedBillMember) return false;
+  const payerUid = getBillPayerUid(expense);
+  const payerIdentity = getBillMemberIdentity(getBillPayerName(expense), payerUid);
+  if (!paidBy
+    || payerIdentity !== getBillMemberIdentity(paidBy)
+    || payerIdentity === getBillMemberIdentity(selectedBillMember)) return false;
   if (isMemberSettlement(expense, selectedBillMember)) return false;
-  return getBillShareMembers(expense).includes(selectedBillMember);
+  return isBillSharedWithMember(expense, selectedBillMember);
 }
 
 function createMemberOwesRow(member, amountText, labelText = member) {
@@ -24040,7 +24602,7 @@ function createMemberOwesRow(member, amountText, labelText = member) {
 }
 
 function renderMemberOwesSummary(expenses) {
-  const members = (state.members || []).filter(Boolean);
+  const members = getBillMemberNames();
   const isMemberTab = selectedBillMember !== 'all';
   if (!isMemberTab) {
     memberOwesSummary.innerHTML = '';
@@ -24106,8 +24668,11 @@ function renderMemberOwesSummary(expenses) {
 
 function renderSettlementLog() {
   settlementLog.innerHTML = '';
+  const selectedMemberIdentity = selectedBillMember === 'all' ? '' : getBillMemberIdentity(selectedBillMember);
   const logs = [...(state.settlementLogs || [])].filter((log) => (
-    selectedBillMember === 'all' || log.from === selectedBillMember || log.to === selectedBillMember
+    selectedBillMember === 'all'
+    || getBillMemberIdentity(log.from, log.fromUid) === selectedMemberIdentity
+    || getBillMemberIdentity(log.to, log.toUid) === selectedMemberIdentity
   )).sort((first, second) => Date.parse(second.paidAt) - Date.parse(first.paidAt));
   walletPaymentActivity.classList.toggle('hidden', !logs.length);
   walletPaymentActivityTitle.textContent = state.language === 'zh' ? '已結清款項' : 'Settled payments';
@@ -24121,8 +24686,11 @@ function renderSettlementLog() {
     const entry = document.createElement('div');
     entry.className = 'settlement-log-entry';
     entry.setAttribute('role', 'listitem');
-    const senderName = String(log.from || '');
-    const isCurrentUser = senderName.trim().toLocaleLowerCase() === String(userProfile.name || '').trim().toLocaleLowerCase();
+    const senderName = getTripMemberNameByUid(log.fromUid, String(log.from || ''));
+    const recipientName = getTripMemberNameByUid(log.toUid, String(log.to || ''));
+    const isCurrentUser = log.fromUid
+      ? log.fromUid === userProfile.uid
+      : senderName.trim().toLocaleLowerCase() === String(userProfile.name || '').trim().toLocaleLowerCase();
     const matchingMemberName = Object.keys(state.memberProfiles || {}).find((name) => (
       name.trim().toLocaleLowerCase() === senderName.trim().toLocaleLowerCase()
     ));
@@ -24156,7 +24724,7 @@ function renderSettlementLog() {
     amount.textContent = log.amount;
     const recipient = document.createElement('span');
     recipient.className = 'settlement-log-recipient';
-    recipient.textContent = state.language === 'zh' ? `已付款給 ${log.to}` : `Paid to ${log.to}`;
+    recipient.textContent = state.language === 'zh' ? `已付款給 ${recipientName}` : `Paid to ${recipientName}`;
     entry.append(avatar, person, amount, recipient);
     settlementLog.appendChild(entry);
   });
@@ -24178,18 +24746,23 @@ walletPaymentNextBtn.addEventListener('click', () => scrollPaymentSlider(1));
 
 function openSplitBillModal(id) {
   const bill = getBillEntries().find((entry) => entry.id === id);
-  const members = (state.members || []).filter(Boolean);
+  const members = getBillMemberNames();
   if (!bill || !members.length) {
     if (!members.length) alert(t('splitMembersRequired'));
     return;
   }
   updateSplitBillLanguage();
   splittingBillId = id;
-  const selectedMembers = Array.isArray(bill.splitMembers) && bill.splitMembers.length
-    ? new Set(bill.splitMembers)
+  const savedSplitMembers = Array.isArray(bill.splitMembers) ? bill.splitMembers : [];
+  const savedSplitMemberUids = Array.isArray(bill.splitMemberUids) ? bill.splitMemberUids : [];
+  const selectedMembers = savedSplitMembers.length || savedSplitMemberUids.length
+    ? new Set(Array.from({ length: Math.max(savedSplitMembers.length, savedSplitMemberUids.length) }, (_, index) => (
+      getTripMemberNameByUid(savedSplitMemberUids[index], savedSplitMembers[index] || '')
+    )).filter(Boolean))
     : new Set(members);
   const splitModeInputs = document.querySelectorAll('input[name="splitMode"]');
-  const hasSpecificAmounts = Object.keys(bill.splitAmounts || {}).length > 0;
+  const hasSpecificAmounts = Object.keys(bill.splitAmountsByUid || {}).length > 0
+    || Object.keys(bill.splitAmounts || {}).length > 0;
   const serviceChargeField = document.getElementById('splitServiceChargeField');
   const serviceChargePercent = document.getElementById('splitServiceChargePercent');
   const serviceChargeTotal = document.getElementById('splitServiceChargeTotal');
@@ -24257,7 +24830,11 @@ function openSplitBillModal(id) {
     amount.step = '0.01';
     amount.inputMode = 'decimal';
     amount.placeholder = t('splitAmountPlaceholder');
-    amount.value = bill.splitBaseAmounts?.[member] ?? bill.splitAmounts?.[member] ?? '';
+    const memberUid = getTripMemberUidByName(member);
+    amount.value = (memberUid ? bill.splitBaseAmountsByUid?.[memberUid] ?? bill.splitAmountsByUid?.[memberUid] : undefined)
+      ?? bill.splitBaseAmounts?.[member]
+      ?? bill.splitAmounts?.[member]
+      ?? '';
     amount.disabled = !checkbox.checked;
     checkbox.addEventListener('change', () => {
       amount.disabled = !checkbox.checked;
@@ -24287,12 +24864,16 @@ function applyBillSplit() {
   if (!selectedMembers.length) return;
   const splitAmounts = {};
   const splitBaseAmounts = {};
+  const splitAmountsByUid = {};
+  const splitBaseAmountsByUid = {};
   let splitServiceChargePercent = 0;
   if (splitMode === 'specific') {
     selectedMembers.forEach((member) => {
       const amountInput = [...splitBillMemberOptions.querySelectorAll('[data-split-amount]')]
         .find((input) => input.dataset.splitAmount === member);
       splitBaseAmounts[member] = Number(amountInput?.value);
+      const memberUid = getTripMemberUidByName(member);
+      if (memberUid) splitBaseAmountsByUid[memberUid] = splitBaseAmounts[member];
     });
     splitServiceChargePercent = Number(document.getElementById('splitServiceChargePercent').value) || 0;
     const baseTotal = Object.values(splitBaseAmounts).reduce((sum, amount) => sum + amount, 0);
@@ -24304,17 +24885,23 @@ function applyBillSplit() {
     const evenServiceCharge = serviceCharge / selectedMembers.length;
     selectedMembers.forEach((member) => {
       splitAmounts[member] = splitBaseAmounts[member] + evenServiceCharge;
+      const memberUid = getTripMemberUidByName(member);
+      if (memberUid) splitAmountsByUid[memberUid] = splitAmounts[member];
     });
     const currency = getExpenseCurrency(bill.expense) || getCurrencyForDestination(getCityForDate(bill.date));
     bill.expense = `${currency} ${(baseTotal + serviceCharge).toFixed(2)}`;
   }
   bill.splitMembers = selectedMembers;
+  bill.splitMemberUids = selectedMembers.map((member) => getTripMemberUidByName(member));
   bill.splitAmounts = splitMode === 'specific' ? splitAmounts : {};
+  bill.splitAmountsByUid = splitMode === 'specific' ? splitAmountsByUid : {};
   bill.splitBaseAmounts = splitMode === 'specific' ? splitBaseAmounts : {};
+  bill.splitBaseAmountsByUid = splitMode === 'specific' ? splitBaseAmountsByUid : {};
   bill.splitServiceChargePercent = splitMode === 'specific' ? splitServiceChargePercent : 0;
   bill.settled = false;
   bill.fullySettled = false;
   bill.settledMembers = [];
+  bill.settledMemberUids = [];
   state.settlementLogs = (state.settlementLogs || []).filter((log) => log.entryId !== bill.id);
   saveState();
   closeSplitBillModal();
@@ -24345,19 +24932,14 @@ function renderExpenseList() {
       expense.title,
       expense.date,
       expense.time,
-      expense.paidBy,
-      expense.billMember,
-      expense.splitMembers,
+      getBillPayerName(expense),
+      getTripMemberNameByUid(expense.billMemberUid, expense.billMember || ''),
+      getBillShareMembers(expense),
       expense.expense,
       inferBillCategory(expense),
     ].filter(Boolean).join(' ').toLocaleLowerCase(state.language === 'zh' ? 'zh-TW' : 'en-US').includes(searchTerm))
     && (searchTerm || selectedBillDate === 'all' || expense.date === selectedBillDate)
-    && (selectedBillMember === 'all'
-      || (expense.billMember && expense.billMember === selectedBillMember)
-      || (!expense.billMember
-      && (!Array.isArray(expense.splitMembers)
-      || !expense.splitMembers.length
-      || expense.splitMembers.includes(selectedBillMember))))
+    && (selectedBillMember === 'all' || isBillIncludedForMember(expense, selectedBillMember))
   ));
   if (expenses.length === 0) {
     expenseList.replaceChildren();
@@ -24431,8 +25013,9 @@ function renderExpenseList() {
 
     const meta = document.createElement('span');
     meta.className = 'expense-row-meta';
-    const paidByText = activity.paidBy
-      ? `${state.language === 'zh' ? '付款' : 'Paid by'} ${activity.paidBy}`
+    const paidByName = getBillPayerName(activity);
+    const paidByText = paidByName
+      ? `${state.language === 'zh' ? '付款' : 'Paid by'} ${paidByName}`
       : '';
     const settledText = isMemberSettlement(activity, selectedBillMember === 'all' ? '' : selectedBillMember)
       ? (state.language === 'zh' ? '已結清' : 'Settled')
@@ -24451,10 +25034,10 @@ function renderExpenseList() {
     amount.className = 'expense-row-amount';
     const parsed = parseFloat(String(activity.expense || '').replace(/[^0-9.]/g, ''));
     const originalCurrency = getExpenseCurrency(activity.expense) || getCurrencyForDestination(getCityForDate(activity.date));
-    const isSplit = Array.isArray(activity.splitMembers) && activity.splitMembers.length > 0;
+    const isSplit = Boolean(activity.splitMembers?.length || activity.splitMemberUids?.length);
     const shareMembers = getBillShareMembers(activity);
-    const isMemberShare = selectedBillMember !== 'all' && shareMembers.includes(selectedBillMember) && shareMembers.length > 1;
-    const displayedAmount = selectedBillMember !== 'all' && shareMembers.includes(selectedBillMember)
+    const isMemberShare = selectedBillMember !== 'all' && isBillSharedWithMember(activity, selectedBillMember) && shareMembers.length > 1;
+    const displayedAmount = selectedBillMember !== 'all' && isBillSharedWithMember(activity, selectedBillMember)
       ? getBillMemberAmount(activity, selectedBillMember)
       : parsed;
     amount.textContent = (isSplit || isMemberShare) && isFinite(displayedAmount)
@@ -24491,7 +25074,7 @@ function renderExpenseList() {
       });
     }
 
-    const canSplit = selectedBillMember === 'all' && !activity.billMember;
+    const canSplit = selectedBillMember === 'all' && !activity.billMember && !activity.billMemberUid;
     if (canSplit) {
       const splitActions = document.createElement('div');
       splitActions.className = 'expense-row-split-actions';
@@ -24540,11 +25123,7 @@ async function renderSpendingSummary() {
   const allExpenses = getBillEntries();
   const expenses = allExpenses.filter((expense) => (
     selectedBillMember === 'all'
-    || (expense.billMember && expense.billMember === selectedBillMember)
-    || (!expense.billMember
-      && (!Array.isArray(expense.splitMembers)
-        || !expense.splitMembers.length
-        || expense.splitMembers.includes(selectedBillMember)))
+    || isBillIncludedForMember(expense, selectedBillMember)
   ));
   const tripDays = getTripDays();
   const datedExpenses = expenses.filter((expense) => expense.date);
@@ -24572,7 +25151,7 @@ async function renderSpendingSummary() {
       const amount = parseFloat(String(expense.expense || '').replace(/[^0-9.]/g, ''));
       if (!isFinite(amount)) return { expense, amount: 0 };
       const rate = await getGroupConversionRate(getExpenseRateGroupKey(expense), currency);
-      const memberAmount = selectedBillMember !== 'all' && getBillShareMembers(expense).includes(selectedBillMember)
+      const memberAmount = selectedBillMember !== 'all' && isBillSharedWithMember(expense, selectedBillMember)
         ? getBillMemberAmount(expense, selectedBillMember)
         : amount;
       return { expense, amount: memberAmount * rate };
@@ -24638,7 +25217,7 @@ async function renderSpendingSummary() {
           const row = document.createElement('tr');
           const categoryCell = document.createElement('th');
           categoryCell.scope = 'row';
-          categoryCell.textContent = categoryLabels[category] || category;
+          categoryCell.textContent = categoryLabels[category] || getBillCategoryLabel(category);
           row.appendChild(categoryCell);
           let categoryTotal = 0;
           dates.forEach((date) => {
@@ -24694,7 +25273,7 @@ async function renderSpendingSummary() {
     const categoryLabels = state.language === 'zh'
       ? { flight: '航班', sight: '景點', meal: '餐飲', transport: '交通', hotel: '住宿', shopping: '購物', bills: '其他帳單', other: '其他' }
       : { flight: 'flights', sight: 'sightseeing', meal: 'meals', transport: 'transport', hotel: 'hotels', shopping: 'shopping', bills: 'other bills', other: 'other activities' };
-    const topCategoryLabel = categoryLabels[topCategory[0]] || topCategory[0];
+    const topCategoryLabel = categoryLabels[topCategory[0]] || getBillCategoryLabel(topCategory[0]);
     const categoryShare = total ? Math.round((topCategory[1] / total) * 100) : 0;
     spendingInsight.textContent = state.language === 'zh'
       ? `${peakLabel} 是支出最高的一天，佔旅程總支出 ${peakShare}%。最大類別是${topCategoryLabel}，佔 ${categoryShare}%。${activeDays < dates.length ? `另有 ${dates.length - activeDays} 天沒有記錄支出。` : '每天都有記錄支出。'}`
@@ -24763,8 +25342,7 @@ async function calculateAllBillsConvertedTotal(expenses, member) {
   expenses.forEach((expense) => {
     const parsed = parseFloat(String(expense.expense || '').replace(/[^0-9.]/g, ''));
     if (!isFinite(parsed)) return;
-    const shareMembers = getBillShareMembers(expense);
-    const amount = member !== 'all' && shareMembers.includes(member)
+    const amount = member !== 'all' && isBillSharedWithMember(expense, member)
       ? getBillMemberAmount(expense, member)
       : parsed;
     const groupKey = getExpenseRateGroupKey(expense);
@@ -25461,7 +26039,7 @@ function renderItineraryForSelectedDay(days) {
     completionToggle.className = 'activity-completion-toggle';
     completionToggle.dataset.activityId = activity.id;
     completionToggle.setAttribute('aria-pressed', String(Boolean(activity.completed)));
-    completionToggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
+    completionToggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" pathLength="1"/></svg>';
     const updateCompletionToggleLabel = () => {
       completionToggle.setAttribute('aria-label', state.language === 'zh'
         ? activity.completed ? `取消「${activity.title}」完成狀態` : `標記「${activity.title}」為已完成`
@@ -26070,17 +26648,6 @@ function sortItineraryDayActivities(activities) {
   ));
 }
 
-// Maps a stored category value to a display label and tag color class.
-const CATEGORY_META = {
-  flight: { label: 'Flight', className: 'cat-flight' },
-  sight: { label: 'Sightseeing', className: 'cat-sight' },
-  meal: { label: 'Meal', className: 'cat-meal' },
-  transport: { label: 'Transport', className: 'cat-transport' },
-  hotel: { label: 'Hotel', className: 'cat-hotel' },
-  shopping: { label: 'Shopping', className: 'cat-shopping' },
-  other: { label: 'Other', className: 'cat-other' },
-};
-
 const AIRLINES_BY_IATA_CODE = {
   UO: 'HK Express',
   BR: 'EVA Air',
@@ -26207,7 +26774,8 @@ function getFlightBoardDestination(activity) {
   const arrival = String(activity.flightArrival || '').trim();
   const hasAirportCode = /^[a-z]{3}$/i.test(arrival) || /\([a-z]{3}\)/i.test(arrival);
   const code = hasAirportCode ? getExplicitAirportCode(arrival) : '';
-  if (!code) return arrival || '—';
+  const tripDestination = getCityForDate(activity.date);
+  if (!code) return arrival || tripDestination || '—';
   const airportCities = {
     KIX: 'Osaka', ITM: 'Osaka', NRT: 'Tokyo', HND: 'Tokyo',
     FUK: 'Fukuoka', NGO: 'Nagoya', CTS: 'Sapporo', OKA: 'Naha', UKB: 'Kobe',
@@ -26226,7 +26794,7 @@ function getFlightBoardDestination(activity) {
     YVR: 'Vancouver', YYZ: 'Toronto', SYD: 'Sydney', MEL: 'Melbourne',
     AKL: 'Auckland', DXB: 'Dubai', DOH: 'Doha', DEL: 'Delhi', BOM: 'Mumbai',
   };
-  return airportCities[code] || (state.language === 'zh' ? '目的地未設定' : 'Destination not set');
+  return airportCities[code] || tripDestination || (state.language === 'zh' ? '目的地未設定' : 'Destination not set');
 }
 
 function createFlightBoard({ destination = 'Barcelona', gate = '', boardingTime = '', language = 'en' } = {}, onUndo) {
@@ -26822,11 +27390,11 @@ function applyReceiptScanResult(result) {
     : '';
   const categoryText = `${shopName} ${itemText}`.toLocaleLowerCase();
   if (/\b(taxi|bus|train|subway|metro|transport|fare|fuel|gasoline)\b|車票|交通|計程車|地鐵|巴士/i.test(categoryText)) {
-    document.getElementById('billCategory').value = 'transport';
+    setBillCategory('transport');
   } else if (/\b(cafe|coffee|restaurant|food|meal|bakery|tea)\b|餐廳|咖啡|美食|飲料/i.test(categoryText)) {
-    document.getElementById('billCategory').value = 'meal';
+    setBillCategory('meal');
   } else if (/\b(shop|store|market|clothing|souvenir)\b|商店|購物|市場|紀念品/i.test(categoryText)) {
-    document.getElementById('billCategory').value = 'shopping';
+    setBillCategory('shopping');
   }
 
   const currencySymbols = { '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₩': 'KRW', '฿': 'THB', '₫': 'VND', '₹': 'INR', '₱': 'PHP' };
@@ -26858,32 +27426,31 @@ function openExpenseModal(bill = null, dateOverride = '') {
   const days = getTripDays();
   const selectedDate = bill?.date || dateOverride || (selectedBillDate !== 'all' ? selectedBillDate : days[selectedDayIndex]);
   populateBillMemberOptions();
-  populatePayerOptions(billPaidByInput, bill?.paidBy || '');
+  populatePayerOptions(billPaidByInput, bill ? getBillPayerName(bill) : '');
   populateExpenseCurrencyOptions(billExpenseCurrencyInput, getExpenseCurrency(bill?.expense) || getCurrencyForDestination(getCityForDate(selectedDate)));
+  setBillCategory(bill ? inferBillCategory(bill) : 'meal');
   document.getElementById('expenseModalTitle').textContent = editingBillId ? (state.language === 'zh' ? '編輯支出' : 'Edit Expense') : 'Add Expense';
   document.getElementById('expenseSubmitBtn').textContent = editingBillId ? (state.language === 'zh' ? '儲存變更' : 'Save Changes') : 'Add Expense';
   removeExpenseBtn.textContent = state.language === 'zh' ? '移除支出' : 'Remove Expense';
   removeExpenseBtn.classList.toggle('hidden', !editingBillId);
   if (bill) {
     document.getElementById('billTitle').value = bill.title || '';
-    billCategoryInput.value = ['meal', 'transport', 'shopping', 'bills'].includes(inferBillCategory(bill))
-      ? inferBillCategory(bill)
-      : 'bills';
     document.getElementById('billDate').value = bill.date || '';
     document.getElementById('billTime').value = bill.time || '';
     document.getElementById('billAmount').value = getExpenseNumber(bill.expense);
-    billPaidByInput.value = bill.paidBy || '';
+    billPaidByInput.value = getBillPayerName(bill);
     billSettledInput.checked = isMemberSettlement(bill, selectedBillMember === 'all' ? '' : selectedBillMember);
-    populateMemberOptions(billMemberInput, bill.billMember || '');
+    populateMemberOptions(billMemberInput, getTripMemberNameByUid(bill.billMemberUid, bill.billMember || ''));
     billPaymentMethodInput.value = bill.paymentMethod || 'cash';
     billCardNetworkInput.value = bill.cardNetwork || 'visa';
     billCardMarkupInput.value = bill.cardMarkup !== '' && isFinite(bill.cardMarkup)
       ? bill.cardMarkup
-      : getCardMarkupForNetwork(billCardNetworkInput.value);
+      : 0;
   } else if (selectedDate) {
     billSettledInput.checked = false;
     document.getElementById('billDate').value = selectedDate;
   }
+  renderBillCategoryPills();
   renderBillMemberPicker();
   toggleCardFields(billPaymentMethodInput, billCardNetworkField, billCardMarkupField, billCardRateHint);
   expenseModalOverlay.classList.remove('hidden');
@@ -26918,9 +27485,14 @@ expenseForm.addEventListener('submit', (e) => {
     time,
     expense: amount,
     paidBy: billPaidByInput.value,
+    paidByUid: getTripMemberUidByName(billPaidByInput.value)
+      || (billPaidByInput.value === existingBill?.paidBy ? existingBill?.paidByUid || '' : ''),
     billMember: billMemberInput.value,
+    billMemberUid: getTripMemberUidByName(billMemberInput.value)
+      || (billMemberInput.value === existingBill?.billMember ? existingBill?.billMemberUid || '' : ''),
     settled: selectedBillMember === 'all' ? billSettledInput.checked : Boolean(existingBill?.settled),
     settledMembers: [],
+    settledMemberUids: [],
     paymentMethod: billPaymentMethodInput.value,
     cardNetwork: billPaymentMethodInput.value === 'card' ? billCardNetworkInput.value : '',
     cardMarkup: billPaymentMethodInput.value === 'card' ? Number(billCardMarkupInput.value) || 0 : 0,
@@ -26931,6 +27503,7 @@ expenseForm.addEventListener('submit', (e) => {
     const bill = existingBill;
     if (bill) {
       billData.settledMembers = bill.settledMembers || [];
+      billData.settledMemberUids = bill.settledMemberUids || [];
       Object.assign(bill, billData);
       savedBill = bill;
     }
