@@ -2,6 +2,7 @@ const STORAGE_KEY = 'itinerary-app-data';
 const STATE_ACCOUNT_UID_KEY = 'mytinerary-state-account-uid';
 const LAST_OPENED_TRIP_LANGUAGE_KEY = 'mytinerary-last-opened-trip-language';
 const MANUAL_LOGOUT_KEY = 'mytinerary-manual-logout';
+const TODAY_CARD_ENABLED_KEY = 'mytinerary-weather-forecast-enabled';
 const USER_PROFILE_KEY = 'mytinerary-user-profile';
 const USER_PROFILES_KEY = 'mytinerary-user-profiles';
 const OWNER_TRIPS_KEY = 'mytinerary-owner-trips';
@@ -335,6 +336,7 @@ let localStateOwnerUid = '';
 let localSaveRevision = 0;
 let syncedSaveRevision = 0;
 let saveRevisionTripId = '';
+let pendingRemoteTripId = '';
 let aiPlansRemaining = null;
 let aiPlansUnlimited = false;
 let aiPlansLimit = 10;
@@ -902,6 +904,8 @@ const todayTimeLocation = document.getElementById('todayTimeLocation');
 const todayWeatherDescription = document.getElementById('todayWeatherDescription');
 const todayTemperature = document.getElementById('todayTemperature');
 const todayWeatherIcon = document.getElementById('todayWeatherIcon');
+const todayCardSection = document.getElementById('todayCardSection');
+const todayCardToggle = document.getElementById('todayCardToggle');
 const languageSelect = document.getElementById('languageSelect');
 const targetCurrencySelect = document.getElementById('targetCurrencySelect');
 const appSelectWidgets = new WeakMap();
@@ -1922,6 +1926,7 @@ const TUTORIAL_STEP_TRANSLATIONS = {
 };
 
 function t(key) {
+  if (key === 'todayCard') return state.language === 'zh' ? '今日摘要' : "Today's summary";
   if (key === 'itineraryPackingBoardHeading') return state.language === 'zh' ? '行李整理板' : 'Packing board';
   if (key === 'packingBoardGenerate') return state.language === 'zh' ? 'AI 產生清單 · 1 點額度' : 'Generate with AI · 1 credit';
   if (key === 'packingBoardThinking') return state.language === 'zh' ? 'Aitinerary 正在思考…' : 'Thinking…';
@@ -6634,6 +6639,21 @@ function resetAppScrollPosition() {
   window.scrollTo(0, 0);
 }
 
+function captureAppScrollPosition() {
+  return {
+    appShellTop: document.querySelector('.app-shell')?.scrollTop || 0,
+    windowY: window.scrollY,
+  };
+}
+
+function restoreAppScrollPosition(position) {
+  requestAnimationFrame(() => {
+    const appShell = document.querySelector('.app-shell');
+    if (appShell) appShell.scrollTop = position.appShellTop;
+    window.scrollTo(0, position.windowY);
+  });
+}
+
 function markReturningGoogleProfileComplete(account) {
   const accountName = account.displayName || account.email?.split('@')[0] || 'Traveler';
   const name = userProfile.name || accountName;
@@ -6821,14 +6841,8 @@ async function initializeAccountGate() {
   }
   if (manuallyLoggedOut) return;
 
-  // Reuse any session restored by Firebase, including a persistent guest session.
-  const preCheckUser = window.itinerarySync?.getCurrentUser?.();
-  if (preCheckUser) {
-    window.__IS_AUTHENTICATED__ = true;
-    await finishAccountSignIn(preCheckUser);
-    return;
-  }
-
+  accountSignInPending = true;
+  syncLoginConsentButtons();
   googleSignInText.textContent = 'Signing you in automatically…';
   try {
     // Call authenticate synchronously to let the Firebase SDK restore the state
@@ -6866,6 +6880,8 @@ async function initializeAccountGate() {
       ? error.message
       : 'Could not connect to sign in. Check your connection and try again.';
   } finally {
+    accountSignInPending = false;
+    syncLoginConsentButtons();
     if (googleSignInText.textContent === 'Signing you in automatically…') {
       googleSignInText.textContent = 'Continue with Google';
     }
@@ -6933,14 +6949,29 @@ legalPanel.addEventListener('click', (event) => {
 function getAccountSignInError(error, provider) {
   const name = provider === 'apple' ? 'Apple' : 'Google';
   if (error?.code === 'native/not-configured') return error.message;
+  if (error?.code === 'auth/timeout' || error?.code === 'auth/network-request-failed') {
+    return 'Sign-in could not connect. Check your connection and try again.';
+  }
+  if (error?.code === 'auth/web-storage-unsupported' || error?.code === 'auth/unsupported-persistence-type') {
+    return 'Open this link in Safari or Chrome with browser storage enabled, then try again.';
+  }
+  if (error?.code === 'auth/disallowed-useragent') {
+    return 'Open this trip link in Safari or Chrome to sign in with Google.';
+  }
   if (error?.code === 'auth/account-exists-with-different-credential') {
     return 'This email already has an account. Sign in with the original provider.';
   }
   if (error?.code === 'auth/operation-not-allowed') {
     return `${name} sign-in is not enabled in Firebase. Complete the provider setup first.`;
   }
-  if (error?.code === 'auth/popup-blocked' || error?.code === 'auth/cancelled-popup-request') {
+  if (error?.code === 'auth/popup-blocked') {
     return 'Allow the Google sign-in window, then try again.';
+  }
+  if (error?.code === 'auth/operation-not-supported-in-this-environment') {
+    return 'This browser cannot open Google sign-in. Open the trip in Safari or Chrome and try again.';
+  }
+  if (error?.code === 'auth/cancelled-popup-request') {
+    return 'Another Google sign-in is already open. Finish it or close it, then try again.';
   }
   if (error?.code === 'auth/popup-closed-by-user' || /\bcancel(?:led|ed)\b/i.test(error?.message || '')) {
     return `${name} sign-in was closed. Please try again.`;
@@ -6949,18 +6980,23 @@ function getAccountSignInError(error, provider) {
 }
 
 function beginAccountSignIn(provider, fromProfile = false) {
+  if (accountSignInPending) return;
   clearManualLogoutState();
   if (fromProfile && window.itinerarySync?.getCurrentUser?.()?.anonymous) clearRequestedTrip();
   const errorElement = fromProfile ? profileAccountError : loginError;
   errorElement.textContent = '';
-  // Keep the web Google popup in the original user-click call stack.
-  const loginPromise = provider === 'apple'
-    ? window.itinerarySync.signInWithApple()
-    : window.itinerarySync.signInWithGoogle();
   accountSignInPending = true;
   syncLoginConsentButtons();
   if (provider === 'apple') appleSignInText.textContent = 'Opening Apple…';
   else googleSignInText.textContent = 'Opening Google…';
+  let loginPromise;
+  try {
+    loginPromise = provider === 'apple'
+      ? window.itinerarySync.signInWithApple()
+      : window.itinerarySync.signInWithGoogle();
+  } catch (error) {
+    loginPromise = Promise.reject(error);
+  }
   loginPromise.then(async (account) => {
     if (account) await finishAccountSignIn(account);
   }).catch((error) => {
@@ -7190,6 +7226,28 @@ conflictResolutionToggle.addEventListener('change', () => {
   state.conflictResolutionAssistance = conflictResolutionToggle.checked;
   saveState();
   render();
+});
+
+function setTodayCardVisible(isVisible, persist = false) {
+  todayCardToggle.checked = isVisible;
+  todayCardSection.hidden = !isVisible;
+  if (!persist) return;
+  try {
+    localStorage.setItem(TODAY_CARD_ENABLED_KEY, String(isVisible));
+  } catch (error) {
+    console.warn('Could not save today card visibility', error);
+  }
+}
+
+let showTodayCard = true;
+try {
+  showTodayCard = localStorage.getItem(TODAY_CARD_ENABLED_KEY) !== 'false';
+} catch (error) {
+  console.warn('Could not load today card visibility', error);
+}
+setTodayCardVisible(showTodayCard);
+todayCardToggle.addEventListener('change', () => {
+  setTodayCardVisible(todayCardToggle.checked, true);
 });
 
 // Initialize font controls and apply saved preferences
@@ -7431,6 +7489,11 @@ function saveState({ scheduleCloudSave = true } = {}) {
         if (!localSaved) setLocalBackupWarning('saved');
         flushPendingStorageAttachmentDeletions(tripId, snapshot);
         syncedSaveRevision = Math.max(syncedSaveRevision, saveRevision);
+        if (pendingRemoteTripId === tripId && localSaveRevision === syncedSaveRevision) {
+          pendingRemoteTripId = '';
+          const refreshed = await window.itinerarySync.refresh(tripId);
+          if (!refreshed && state.activeTripId === tripId) pendingRemoteTripId = tripId;
+        }
         const hasResolvedReminder = friendOverviewCache.notifications.some(
           (notification) => notification.type === 'getting-started'
             && currentTripHasGettingStartedTopic(notification.topic || notification.id),
@@ -7510,7 +7573,10 @@ function hasUnmatchedLegacyAttachments(localTrip, remoteTrip) {
   ));
 }
 
+const dismissedAttachmentConflictTrips = new Set();
+
 function showLegacyAttachmentConflict() {
+  if (dismissedAttachmentConflictTrips.has(state.activeTripId)) return;
   localBackupWarning.textContent = state.language === 'zh'
     ? '本機附件與雲端行程不同，為避免遺失資料已暫停同步。請先匯出備份，再檢視差異。'
     : 'A local attachment differs from the cloud trip. Sync is paused; export a backup, then review the differences.';
@@ -7521,6 +7587,16 @@ function showLegacyAttachmentConflict() {
   review.textContent = state.language === 'zh' ? '檢視及恢復行程' : 'Review and recover trip';
   review.addEventListener('click', () => { void openTripRecovery(); });
   localBackupWarning.appendChild(review);
+  const tripId = state.activeTripId;
+  const dismiss = createNotificationDismissButton(
+    state.language === 'zh' ? '暫時關閉同步警告' : 'Dismiss sync warning for now',
+    () => {
+      dismissedAttachmentConflictTrips.add(tripId);
+      localBackupWarning.hidden = true;
+    },
+  );
+  dismiss.className = 'local-backup-warning-dismiss';
+  localBackupWarning.appendChild(dismiss);
 }
 
 const tripRecoveryDialog = document.getElementById('tripRecoveryDialog');
@@ -7792,27 +7868,20 @@ tripRecoveryDialog.addEventListener('close', () => {
   tripRecoveryContext = null;
 });
 
-function applyRemoteTrip(remoteState, isInitialSync = false) {
+function applyRemoteTrip(remoteState) {
   if (!remoteState || typeof remoteState !== 'object') return;
-  if (!isInitialSync && saveRevisionTripId === state.activeTripId && localSaveRevision > syncedSaveRevision) return;
+  if (saveRevisionTripId === state.activeTripId && localSaveRevision > syncedSaveRevision) {
+    pendingRemoteTripId = state.activeTripId;
+    return;
+  }
   if (hasUnmatchedLegacyAttachments(state, remoteState)) {
     legacyAttachmentConflictTrips.add(state.activeTripId);
     showLegacyAttachmentConflict();
     return;
   }
 
-  // To avoid interrupting the current user's active session, disrupting inputs or jumping pages,
-  // we do not force-merge the remote state automatically if other members are online/modifying.
-  // Instead, block immediate sync override and notify the user with a non-intrusive indicator/status update.
-  const activeOnlineUids = Object.keys(activeOnlineMembers || {});
-  const currentUid = window.itinerarySync?.getUid?.() || '';
-  const otherMembersActive = activeOnlineUids.filter(uid => uid !== currentUid).length > 0;
-
-  if (!isInitialSync && otherMembersActive) {
-    updateCollaborationStatus('update');
-    return;
-  }
-
+  const selectedDate = getTripDays()[selectedDayIndex] || '';
+  const scrollPosition = captureAppScrollPosition();
   applyingRemoteState = true;
   const tripLibrary = state.tripLibrary || [];
   const activeTripId = state.activeTripId;
@@ -7821,7 +7890,8 @@ function applyRemoteTrip(remoteState, isInitialSync = false) {
   Object.assign(state, remoteState, { tripLibrary, activeTripId });
   if (!creatingTripDraft) syncCurrentTripToLibrary();
   persistStateLocally({ cloudSaved: true });
-  init();
+  init(false, selectedDate);
+  restoreAppScrollPosition(scrollPosition);
   applyingRemoteState = false;
   if (state.packingBoardItems.length > remotePackingBoardItemCount) saveState();
 }
@@ -8228,7 +8298,7 @@ function initializeCollaboration() {
   });
 }
 
-function init(skipCollaboration = false) {
+function init(skipCollaboration = false, selectedDateToRestore = '') {
   if (!TRANSLATIONS[state.language]) state.language = 'en';
   persistLastOpenedTripLanguage();
   tripNameInput.value = state.tripName || '';
@@ -8268,7 +8338,8 @@ function init(skipCollaboration = false) {
   if (!creatingTripDraft) syncCurrentTripToLibrary();
   renderCityPeriods();
   renderMembers();
-  selectedDayIndex = closestDayIndexToToday();
+  const restoredDayIndex = selectedDateToRestore ? getTripDays().indexOf(selectedDateToRestore) : -1;
+  selectedDayIndex = restoredDayIndex >= 0 ? restoredDayIndex : closestDayIndexToToday();
   render();
   loadTripMapProvider();
   if (collaborationStarted && !creatingTripDraft && !skipCollaboration) connectActiveTrip();
@@ -25397,7 +25468,7 @@ function getActivityOpeningWindows(activity, date = activity.date) {
 
 function getScheduleConflicts(activities) {
   return activities.flatMap((activity) => {
-    if (activity.category === 'hotel') return [];
+    if (activity.completed || activity.category === 'hotel') return [];
 
     const windows = getActivityOpeningWindows(activity);
     let issue = null;
@@ -25412,7 +25483,7 @@ function getScheduleConflicts(activities) {
         issue = { type: 'hours', activity };
       } else {
         const nearby = activities
-          .filter((other) => other !== activity && other.category !== 'hotel' && other.date === activity.date && other.time)
+          .filter((other) => other !== activity && !other.completed && other.category !== 'hotel' && other.date === activity.date && other.time)
           .map((other) => ({ activity: other, start: parseOpeningTimeToMinutes(other.time) }))
           .filter((other) => other.start !== null && Math.abs(other.start - start) < 60)
           .sort((first, second) => Math.abs(first.start - start) - Math.abs(second.start - start))[0];
@@ -25731,11 +25802,13 @@ function renderScheduleConflictAlerts(activities) {
   scheduleConflictAlerts.classList.remove('has-multiple');
   if (state.conflictResolutionAssistance === false) {
     scheduleConflictPanelOpen = false;
+    scheduleConflictAlerts.hidden = true;
     scheduleConflictAlerts.classList.add('hidden');
     return [];
   }
   const issues = getScheduleConflicts(activities);
-  scheduleConflictAlerts.classList.toggle('hidden', issues.length === 0);
+  scheduleConflictAlerts.hidden = issues.length === 0;
+  scheduleConflictAlerts.classList.toggle('hidden', scheduleConflictAlerts.hidden);
   scheduleConflictAlerts.classList.toggle('has-multiple', issues.length > 1);
   scheduleConflictCount.textContent = String(issues.length);
   if (!issues.length) {
@@ -26047,6 +26120,7 @@ function renderItineraryForSelectedDay(days) {
     };
     updateCompletionToggleLabel();
     completionToggle.addEventListener('click', () => {
+      const scrollPosition = captureAppScrollPosition();
       const wasCompleted = Boolean(activity.completed);
       const unlockedCountryCodesBefore = wasCompleted
         ? new Set()
@@ -26067,6 +26141,7 @@ function renderItineraryForSelectedDay(days) {
         if (row) dayGroup.appendChild(row);
       });
 
+      renderScheduleConflictAlerts(activities);
       saveState();
       updateTravelerProfileCountryCount();
       renderTripPlanningProgress(getTripDays());
@@ -26088,6 +26163,7 @@ function renderItineraryForSelectedDay(days) {
           newTripStampCodes.length > 1,
         );
       }
+      restoreAppScrollPosition(scrollPosition);
     });
     completionToggle.classList.toggle('is-completed', Boolean(activity.completed));
     itemCard.appendChild(completionToggle);

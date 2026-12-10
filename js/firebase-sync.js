@@ -27,6 +27,22 @@
     return JSON.parse(JSON.stringify(value));
   }
 
+  async function withSignInTimeout(promise, timeout = 15000) {
+    let timer;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error('Sign-in timed out. Please try again.'), {
+            code: 'auth/timeout',
+          })), timeout);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function initializeFirebase(createGuest = false) {
     if (firestore) return firebase.auth().currentUser?.uid || '';
     if (initializationPromise) return initializationPromise;
@@ -45,32 +61,36 @@
       }
       // Prefer LOCAL persistence so a refresh restores the same Google or guest session.
       try {
-        await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+        await withSignInTimeout(auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL));
       } catch (e) {
+        if (e?.code === 'auth/timeout') throw e;
         console.warn('auth.setPersistence LOCAL failed, attempting fallbacks', e);
         try {
-          await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+          await withSignInTimeout(auth.setPersistence(firebase.auth.Auth.Persistence.SESSION));
           console.info('auth.setPersistence: SESSION fallback applied');
         } catch (e2) {
+          if (e2?.code === 'auth/timeout') throw e2;
           console.warn('auth.setPersistence SESSION failed, attempting NONE', e2);
           try {
-            await auth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+            await withSignInTimeout(auth.setPersistence(firebase.auth.Auth.Persistence.NONE));
             console.info('auth.setPersistence: NONE fallback applied');
           } catch (e3) {
+            if (e3?.code === 'auth/timeout') throw e3;
             console.warn('auth.setPersistence NONE failed; auth may not persist across reloads', e3);
           }
         }
       }
-      const restoredUser = auth.currentUser || await new Promise((resolve, reject) => {
+      let restoredUser = auth.currentUser;
+      if (!restoredUser) {
         let unsubscribeAuth = () => {};
-        unsubscribeAuth = auth.onAuthStateChanged((user) => {
+        try {
+          restoredUser = await withSignInTimeout(new Promise((resolve, reject) => {
+            unsubscribeAuth = auth.onAuthStateChanged(resolve, reject);
+          }));
+        } finally {
           unsubscribeAuth();
-          resolve(user);
-        }, (error) => {
-          unsubscribeAuth();
-          reject(error);
-        });
-      });
+        }
+      }
       let user = restoredUser;
       // Do not create a guest session while a Google redirect is still returning.
       let hasActiveRedirect = null;
@@ -79,8 +99,8 @@
       } catch (error) {
         console.warn('Could not read Google redirect state from local storage', error);
       }
-      if (!user && !hasActiveRedirect && (!window.itineraryNative?.isIOS || createGuest)) {
-        const anonResult = await auth.signInAnonymously();
+      if (!user && !hasActiveRedirect && createGuest) {
+        const anonResult = await withSignInTimeout(auth.signInAnonymously());
         user = anonResult.user;
       }
       firestore = firebase.firestore();
@@ -115,7 +135,7 @@
     await initializeFirebase();
     const user = firebase.auth().currentUser;
     if (!user) return null;
-    const snapshot = await firestore.collection('userProfiles').doc(user.uid).get();
+    const snapshot = await withSignInTimeout(firestore.collection('userProfiles').doc(user.uid).get());
     return snapshot.exists ? snapshot.data() : null;
   }
 
@@ -143,7 +163,7 @@
         ? profile.passportStampCountryCodes
         : [],
     };
-    await firestore.collection('userProfiles').doc(user.uid).set(accountProfile, { merge: true });
+    await withSignInTimeout(firestore.collection('userProfiles').doc(user.uid).set(accountProfile, { merge: true }));
   }
 
   function initializeFirebaseApp() {
@@ -162,12 +182,6 @@
     return firebase.auth();
   }
 
-  function requiresGoogleRedirect() {
-    const isStandalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
-    const isMobileBrowser = /Android|iPhone|iPad|iPod/i.test(window.navigator.userAgent || '');
-    return Boolean(isStandalone || isMobileBrowser);
-  }
-
   async function completeGoogleRedirect() {
     let redirectUrl = null;
     try {
@@ -179,10 +193,11 @@
     if (window.itineraryNative?.isIOS) {
       return auth.currentUser ? getCurrentUser() : null;
     }
+    if (!redirectUrl && auth.currentUser) return getCurrentUser();
     let result = null;
     
     try {
-      result = await auth.getRedirectResult();
+      result = await withSignInTimeout(auth.getRedirectResult());
     } catch (redirectErr) {
       console.warn("Redirect result error, clearing transition state", redirectErr);
       // Clean up local storage key to prevent infinite redirect loops on error
@@ -190,14 +205,8 @@
         localStorage.removeItem(googleRedirectKey);
       } catch (e) {}
       
-      // If we failed with partition or missing state, try using existing auth session
-      if (auth.currentUser) {
-        window.__IS_AUTHENTICATED__ = true;
-        firestore = firebase.firestore();
-        initializationPromise = Promise.resolve(auth.currentUser.uid);
-        return getCurrentUser();
-      }
-      throw redirectErr;
+      if (!auth.currentUser || auth.currentUser.isAnonymous) throw redirectErr;
+      result = { user: auth.currentUser };
     }
 
     // Force redirect detection check on Safari/Google redirect flow if we have stored state
@@ -229,12 +238,25 @@
       localStorage.removeItem(googleRedirectKey);
     } catch (e) {}
 
+    if (redirectUrl && (!user || user.isAnonymous)) {
+      throw Object.assign(new Error('Google sign-in did not finish. Please try again.'), {
+        code: 'auth/redirect-cancelled-by-user',
+      });
+    }
     if (!user) return null;
 
     // Set authenticated state explicitly for security.js
     window.__IS_AUTHENTICATED__ = true;
-    if (redirectUrl && redirectUrl.startsWith(window.location.origin)) {
-      window.history.replaceState(null, '', redirectUrl);
+    if (redirectUrl) {
+      try {
+        const returnUrl = new URL(redirectUrl);
+        const currentUrl = new URL(window.location.href);
+        if (returnUrl.origin === currentUrl.origin && !currentUrl.searchParams.has('trip')) {
+          window.history.replaceState(null, '', returnUrl.href);
+        }
+      } catch (error) {
+        console.warn('Could not restore the Google sign-in return URL', error);
+      }
     }
     firestore = firebase.firestore();
     initializationPromise = Promise.resolve(user.uid);
@@ -249,7 +271,7 @@
 
   async function signInWithNativeProvider(providerId, auth) {
     if (initializationPromise) await initializationPromise;
-    const nativeResult = await window.itineraryNative.signIn(providerId);
+    const nativeResult = await withSignInTimeout(window.itineraryNative.signIn(providerId), 120000);
     let credential;
     if (providerId === 'apple') {
       if (!nativeResult.rawNonce) throw new Error('Apple sign-in did not return a nonce.');
@@ -259,7 +281,7 @@
     } else {
       credential = firebase.auth.GoogleAuthProvider.credential(nativeResult.idToken);
     }
-    const result = await auth.signInWithCredential(credential);
+    const result = await withSignInTimeout(auth.signInWithCredential(credential));
     return finishProviderSignIn(result);
   }
 
@@ -279,19 +301,13 @@
     if (window.itineraryNative?.isIOS) return signInWithNativeProvider('google', auth);
     const provider = new firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
-    if (requiresGoogleRedirect()) {
-      try {
-        localStorage.setItem(googleRedirectKey, window.location.href);
-      } catch (e) {
-        console.warn('localStorage is disabled or full, redirect might not return to correct trip', e);
-      }
-      return auth.signInWithRedirect(provider).then(() => null);
+    try {
+      return withSignInTimeout(auth.signInWithPopup(provider), 120000).then(finishProviderSignIn).catch((error) => {
+        throw error;
+      });
+    } catch (error) {
+      return Promise.reject(error);
     }
-    
-    // We execute signInWithPopup synchronously within the call stack of the user click thread.
-    // This strictly ensures Safari and Chrome recognize it as a human-initiated action and NEVER block it.
-    const promise = auth.signInWithPopup(provider).then(finishProviderSignIn);
-    return promise;
   }
 
   async function signOut() {
@@ -471,7 +487,12 @@
       currentTripId = tripId;
       currentDocument = firestore.collection('trips').doc(tripId);
       let receivedInitialRemoteState = false;
-      unsubscribe = currentDocument.onSnapshot(async (snapshot) => {
+      unsubscribe = currentDocument.onSnapshot({ includeMetadataChanges: true }, async (snapshot) => {
+        if (currentTripId !== tripId) return;
+        if (snapshot.metadata.fromCache) {
+          updateStatus('connecting', 'Waiting for latest trip…');
+          return;
+        }
         if (!snapshot.exists) {
           updateStatus('locked', 'Trip no longer exists');
           if (onAccessRevoked) onAccessRevoked();
@@ -486,10 +507,8 @@
           accessMembers: remoteDocument.accessMembers,
           ownerUid: remoteDocument.ownerUid,
         });
-        if (snapshot.metadata.hasPendingWrites || remoteDocument.updatedBy === clientId) {
-          receivedInitialRemoteState = true;
-          return;
-        }
+        if (snapshot.metadata.hasPendingWrites) return;
+        if (receivedInitialRemoteState && remoteDocument.updatedBy === clientId) return;
         if (remoteDocument.state && remoteStateHandler) {
           remoteStateHandler(cleanState(remoteDocument.state), !receivedInitialRemoteState);
         }
@@ -584,6 +603,23 @@
     }
   }
 
+  async function refresh(tripId) {
+    if (!currentDocument || currentTripId !== tripId) return false;
+    const document = currentDocument;
+    try {
+      const snapshot = await document.get({ source: 'server' });
+      if (currentDocument !== document || currentTripId !== tripId || !snapshot.exists) return false;
+      const remoteState = snapshot.data().state;
+      if (!remoteState || !remoteStateHandler) return false;
+      remoteStateHandler(cleanState(remoteState), false);
+      return true;
+    } catch (error) {
+      console.error('Could not refresh latest trip data', error);
+      updateStatus('error', 'Sync unavailable');
+      return false;
+    }
+  }
+
   async function saveRecoveredTrip(tripId, nextState, expectedRevision) {
     await initializeFirebase();
     const response = await getCallable('saveTripState', { timeout: 300000 })({
@@ -654,6 +690,7 @@
     joinTrip,
     leaveTrip,
     removeTripMember,
+    refresh,
     reserveReceiptNumber,
     respondToTripInvitation,
     save,

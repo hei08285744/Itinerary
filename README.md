@@ -42,7 +42,13 @@ window.FIREBASE_CONFIG = {
 
 After setup, open **Profile > Shared trip** and use **Share trip**. Set a 4-digit
 PIN and send the copied link and PIN separately. A recipient must enter the PIN
-and a member name before Firestore grants access to the trip. Changes are delivered in real time; if two
+and a member name before Firestore grants access to the trip. Connected members
+receive itinerary, bill, and member updates automatically, even while other
+members are online. Returning members load the server-confirmed trip rather than
+treating a cached copy as current. Updates received during a local save trigger
+a server refresh after the save completes. Offline members receive current data
+when they reconnect; unmatched local attachments still require recovery to avoid
+data loss. If two
 people change the itinerary at nearly the same instant, the latest saved
 snapshot wins.
 

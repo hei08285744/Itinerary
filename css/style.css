@@ -1756,6 +1756,10 @@ input[type='time'] {
   text-align: right;
 }
 
+.greeting-card[hidden] {
+  display: none;
+}
+
 .today-weather-description {
   max-width: 100%;
   overflow: hidden;
@@ -1837,6 +1841,10 @@ input[type='time'] {
 
 .schedule-conflict-alerts.hidden {
   display: none;
+}
+
+.schedule-conflict-alerts[hidden] {
+  display: none !important;
 }
 
 .schedule-conflict-summary {
@@ -14523,7 +14531,7 @@ body[data-active-view='itinerary'] .day-card .day-number {
 }
 
 body[data-active-view='itinerary'] .greeting-card {
-  margin: 0.75rem 1rem 0;
+  margin: 0 1rem 0;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -14533,7 +14541,7 @@ body[data-active-view='itinerary'] .greeting-card {
 
 body[data-active-view='itinerary'] .itinerary-activity-list {
   margin: 0;
-  padding: 1rem 1rem 1.25rem;
+  padding: 0.25rem 1rem 1.25rem;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -15826,6 +15834,27 @@ body[data-active-view='itinerary'] .today-badge .today-weather-description {
   text-decoration: underline;
   pointer-events: auto;
   touch-action: manipulation;
+}
+
+.local-backup-warning:has(.local-backup-warning-dismiss) {
+  padding-right: 3.5rem;
+}
+
+.local-backup-warning .local-backup-warning-dismiss {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 1.5rem;
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .trip-recovery-dialog {
