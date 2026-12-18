@@ -1,5 +1,5 @@
 .uv-cpg {
-  --c1: #2d6bff;
+  --c1: var(--theme-accent, #2d6bff);
   --c2: #20d3b0;
   --s: 16px;
   --k: 1;
@@ -108,30 +108,46 @@
   pointer-events: none;
 }
 
-.uv-cpg .bx,
-.shopping-haul-check-label .bx {
+.uv-cpg .round-checkbox-indicator,
+.shopping-haul-check-label .round-checkbox-indicator,
+.split-bill-checkbox-indicator {
+  position: relative;
   display: grid;
   flex: none;
   width: 20px;
   height: 20px;
   place-items: center;
+  overflow: hidden;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1.8px color-mix(in srgb, var(--fg) 24%, transparent);
-  transition: background-color calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.25,.1,.25,1), box-shadow calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.25,.1,.25,1);
+  box-shadow: inset 0 0 0 1.8px var(--c1);
 }
 
-.uv-cpg .bx svg,
-.shopping-haul-check-label .bx svg {
+.uv-cpg .round-checkbox-indicator::before,
+.shopping-haul-check-label .round-checkbox-indicator::before,
+.split-bill-checkbox-indicator::before,
+.activity-completion-toggle::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--c1);
+  content: "";
+  opacity: 0;
+  transform: scale(.08);
+  transition: transform calc(.4s / clamp(.5, var(--k), 2)) cubic-bezier(.34,1.56,.64,1), opacity calc(.15s / clamp(.5, var(--k), 2)) ease-out;
+}
+
+.uv-cpg .round-checkbox-indicator svg,
+.shopping-haul-check-label .round-checkbox-indicator svg,
+.split-bill-checkbox-indicator svg,
+.activity-completion-toggle svg {
+  position: relative;
+  z-index: 1;
   width: .8em;
   height: .8em;
   color: #fff;
-}
-
-.uv-cpg .bx path,
-.shopping-haul-check-label .bx path {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  transition: stroke-dashoffset calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.25,.1,.25,1);
+  opacity: 0;
+  transform: scale(.75);
+  transition: transform calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.34,1.56,.64,1) calc(.15s / clamp(.5, var(--k), 2)), opacity calc(.15s / clamp(.5, var(--k), 2)) ease-out calc(.15s / clamp(.5, var(--k), 2));
 }
 
 .uv-cpg .packing-checklist-item .packing-item-copy strong {
@@ -148,15 +164,20 @@
   transition: opacity calc(.3s / clamp(.5, var(--k), 2)) cubic-bezier(.25,.1,.25,1);
 }
 
-.uv-cpg input:checked + .bx,
-.shopping-haul-check-label input:checked + .bx {
-  background: var(--c1);
-  box-shadow: inset 0 0 0 1.8px var(--c1);
+.uv-cpg input:checked + .round-checkbox-indicator::before,
+.shopping-haul-check-label input:checked + .round-checkbox-indicator::before,
+.split-bill-member-option input:checked + .split-bill-checkbox-indicator::before,
+.activity-completion-toggle.is-completed::before {
+  opacity: 1;
+  transform: scale(1);
 }
 
-.uv-cpg input:checked + .bx path,
-.shopping-haul-check-label input:checked + .bx path {
-  stroke-dashoffset: 0;
+.uv-cpg input:checked + .round-checkbox-indicator svg,
+.shopping-haul-check-label input:checked + .round-checkbox-indicator svg,
+.split-bill-member-option input:checked + .split-bill-checkbox-indicator svg,
+.activity-completion-toggle.is-completed svg {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .uv-cpg input:checked ~ .tx {
@@ -168,20 +189,23 @@
   text-decoration-thickness: 1.5px;
 }
 
-.uv-cpg input:focus-visible + .bx,
-.shopping-haul-check-label input:focus-visible + .bx {
+.uv-cpg input:focus-visible + .round-checkbox-indicator,
+.shopping-haul-check-label input:focus-visible + .round-checkbox-indicator,
+.split-bill-member-option input:focus-visible + .split-bill-checkbox-indicator {
   outline: 2px solid var(--c1);
   outline-offset: 3px;
 }
 
 .shopping-haul-check-label {
-  --c1: #2d6bff;
+  --c1: var(--theme-accent, #2d6bff);
   --fg: var(--theme-ink, #1d1d1f);
   --k: 1;
+  --s: 16px;
   position: relative;
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
+  font-size: var(--s);
   flex: none;
   min-width: 0;
   place-items: center;
@@ -198,7 +222,7 @@
   pointer-events: none;
 }
 
-.shopping-haul-check-label .bx {
+.shopping-haul-check-label .round-checkbox-indicator {
   width: 20px;
   height: 20px;
   border-radius: 50%;
@@ -298,10 +322,18 @@
 
 @media (prefers-reduced-motion: reduce) {
   .uv-cpg .br > span,
-  .uv-cpg .bx,
-  .uv-cpg .bx path,
-  .shopping-haul-check-label .bx,
-  .shopping-haul-check-label .bx path,
+  .uv-cpg .round-checkbox-indicator,
+  .uv-cpg .round-checkbox-indicator::before,
+  .uv-cpg .round-checkbox-indicator svg,
+  .shopping-haul-check-label .round-checkbox-indicator,
+  .shopping-haul-check-label .round-checkbox-indicator::before,
+  .shopping-haul-check-label .round-checkbox-indicator svg,
+  .split-bill-checkbox-indicator,
+  .split-bill-checkbox-indicator::before,
+  .split-bill-checkbox-indicator svg,
+  .activity-completion-toggle,
+  .activity-completion-toggle::before,
+  .activity-completion-toggle svg,
   .uv-cpg .tx {
     transition: none;
   }

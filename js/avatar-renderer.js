@@ -79,7 +79,7 @@ const avatarRenderer = (() => {
   const colors = {
     background: ['f1543f', '10a58b', '2875d7', '973bc8', 'e6426c', 'ad82fa', '52c4f1', '15c4ce'],
     skin: ['f8d9bd', 'eebd98', 'd89a73', 'a96f54'],
-    hair: ['171717', '3b241d', '694433', 'c17d43', 'd6b85c', '77849b', 'a35438', 'a35454'],
+    hair: ['171717', '3b241d', '694433', 'a35454', 'a35438', 'c17d43', 'd6b85c', '77849b'],
     shirt: ['f1543f', '2875d7', '10a58b', 'f9bd00', '973bc8', 'e6426c'],
   };
   const appearanceOptions = {

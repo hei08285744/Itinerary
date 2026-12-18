@@ -3,11 +3,13 @@ const STATE_ACCOUNT_UID_KEY = 'mytinerary-state-account-uid';
 const LAST_OPENED_TRIP_LANGUAGE_KEY = 'mytinerary-last-opened-trip-language';
 const MANUAL_LOGOUT_KEY = 'mytinerary-manual-logout';
 const TODAY_CARD_ENABLED_KEY = 'mytinerary-weather-forecast-enabled';
+const SCHEDULE_CONFLICT_ASSISTANCE_KEY = 'mytinerary-schedule-conflict-assistance';
 const USER_PROFILE_KEY = 'mytinerary-user-profile';
 const USER_PROFILES_KEY = 'mytinerary-user-profiles';
 const OWNER_TRIPS_KEY = 'mytinerary-owner-trips';
 const AVATAR_RENDERER = window.avatarRenderer;
 const avatarImageRenderTokens = new WeakMap();
+const avatarRasterCache = new Map();
 const PROFILE_COVER_PALETTES = new Set(['lagoon', 'citrus', 'coast', 'dusk', 'ember', 'orchid', 'aurora', 'midnight']);
 const PROFILE_PLANNING_HABITS = new Set(['', 'notes', 'app', 'calendar', 'memory']);
 const PROFILE_TRAVEL_INTERESTS = new Set(['architecture', 'wine', 'desserts', 'local-food', 'nature', 'art', 'shopping', 'photography', 'coffee', 'coffee-brewing']);
@@ -235,7 +237,19 @@ function setTravelerAvatarImage(image, avatarId, name = '') {
     image.src = appearanceSrc;
     return;
   }
-  AVATAR_RENDERER.renderRaster(config).then((dataUri) => {
+  const cacheKey = JSON.stringify(config);
+  let rasterPromise = avatarRasterCache.get(cacheKey);
+  if (!rasterPromise) {
+    rasterPromise = AVATAR_RENDERER.renderRaster(config);
+    avatarRasterCache.set(cacheKey, rasterPromise);
+    if (avatarRasterCache.size > 64) {
+      avatarRasterCache.delete(avatarRasterCache.keys().next().value);
+    }
+    rasterPromise.catch(() => {
+      if (avatarRasterCache.get(cacheKey) === rasterPromise) avatarRasterCache.delete(cacheKey);
+    });
+  }
+  rasterPromise.then((dataUri) => {
     if (avatarImageRenderTokens.get(image) !== token) return;
     delete image.dataset.avatarRenderError;
     image.src = dataUri;
@@ -322,6 +336,7 @@ if (!state.activeTripId) state.activeTripId = createTripId();
 let selectedDayIndex = 0;
 let tripFolderDraggables = [];
 let itineraryActivityDraggables = [];
+const expandedItineraryActivityIds = new Set();
 const weatherCache = {};
 const destinationTimeZoneCache = {};
 let weatherRequestId = 0;
@@ -347,6 +362,7 @@ let friendCount = 0;
 let friendOverviewCache = { uid: '', tripId: '', friendCount: 0, friends: [], friendsLoaded: false, incomingRequests: [], incomingTripInvitations: [], notifications: [] };
 let friendOverviewFetchedAt = 0;
 let friendOverviewPromise = null;
+let friendOverviewPromiseRequest = null;
 let notificationRequestCount = 0;
 let notificationUnreadCount = 0;
 let notificationRingTimer = null;
@@ -371,6 +387,13 @@ const AMBIENT_NOTIFICATION_RECENT_WINDOW_MS = 120_000;
 let tripMemberProfileTarget = null;
 let tripMemberProfileReturnFocus = null;
 let tripMemberProfilePassportPlacements = [];
+let tripMemberPickerReturnFocus = null;
+let tripMemberPickerRequestId = 0;
+let tripMemberPickerCloseTimer = null;
+let itineraryShareMenuCloseTimer = null;
+let profileQrReturnFocus = null;
+let tripMemberPickerMembersSignature = '';
+let tripMemberAvatarsRenderSignature = '';
 let friendRequestsReturnFocus = null;
 let friendListReturnFocus = null;
 let friendRemoveReturnFocus = null;
@@ -382,6 +405,7 @@ let pendingAIActivitySuggestions = null;
 let pendingAIReferencePlaceList = null;
 let activeAIHistoryPreviewId = '';
 let aiReferencePlaces = [];
+let aiPlannerAttachments = [];
 let tripPinTargetId = '';
 let activeAccessMembers = {};
 let activeOnlineMembers = {};
@@ -389,6 +413,7 @@ const tripMemberAvatarOverrides = new Map();
 let activeTripOwnerUid = '';
 let activeTripPinEnabled = false;
 let activeTripAccessId = '';
+let activeTripAccessUid = '';
 let activeTripInvitationPin = null;
 let tripInvitationPinSubmitting = false;
 let creatingTripDraft = false;
@@ -414,6 +439,7 @@ const itineraryActivityList = document.querySelector('.itinerary-activity-list')
 const itineraryCollapseToolbar = document.getElementById('itineraryCollapseToolbar');
 const itineraryCollapseToggle = document.getElementById('itineraryCollapseToggle');
 const itineraryCollapseLabel = document.getElementById('itineraryCollapseLabel');
+const itineraryViewSwitch = document.getElementById('itineraryViewSwitch');
 const emptyState = document.getElementById('emptyState');
 const emptyStateTitle = document.getElementById('emptyStateTitle');
 const emptyStateDescription = document.getElementById('emptyStateDescription');
@@ -441,10 +467,9 @@ function resizeAIPlannerPreferences() {
   aiPlannerPreferences.style.height = `${Math.min(aiPlannerPreferences.scrollHeight, 132)}px`;
 }
 aiPlannerPreferences.addEventListener('input', resizeAIPlannerPreferences);
-const aiPlacesFileInput = document.getElementById('aiPlacesFileInput');
-const aiPlacesFileSummary = document.getElementById('aiPlacesFileSummary');
-const aiPlacesFileName = document.getElementById('aiPlacesFileName');
-const removeAIPlacesFileBtn = document.getElementById('removeAIPlacesFileBtn');
+const aiPlannerAttachmentInput = document.getElementById('aiPlannerAttachmentInput');
+const aiPlannerAttachBtn = document.getElementById('aiPlannerAttachBtn');
+const aiPlannerAttachmentsList = document.getElementById('aiPlannerAttachments');
 const aiPlannerStatus = document.getElementById('aiPlannerStatus');
 const aiPlannerUsageRemaining = document.getElementById('aiPlannerUsageRemaining');
 const aiPlannerUsageReset = document.getElementById('aiPlannerUsageReset');
@@ -556,7 +581,9 @@ const shoppingImageStatus = document.getElementById('shoppingImageStatus');
 const shoppingItemList = document.getElementById('shoppingItemList');
 let shoppingItemsDraft = [];
 const AITINERARY_LAUNCHER_HIDDEN_KEY = 'mytinerary-aitinerary-launcher-hidden';
-const MAX_AI_PLACES_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_AI_PLANNER_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const MAX_AI_PLANNER_ATTACHMENTS = 5;
+const MAX_AI_PLANNER_ATTACHMENTS_TOTAL_BYTES = 4 * 1024 * 1024;
 const placeLookupStatus = document.getElementById('placeLookupStatus');
 
 const currencyFromInput = document.getElementById('currencyFrom');
@@ -749,6 +776,7 @@ const itineraryBannerDestination = document.getElementById('itineraryBannerDesti
 const tripProgressAnchor = document.querySelector('.trip-progress-anchor');
 const tripProgressToggle = document.getElementById('tripProgressToggle');
 const tripProgressCard = document.getElementById('tripProgressCard');
+let tripProgressCloseTimer = null;
 const tripProgressStage = document.getElementById('tripProgressStage');
 const tripProgressDot = document.querySelector('.trip-progress-dot');
 const tripProgressCalendar = document.getElementById('tripProgressCalendar');
@@ -783,6 +811,9 @@ let scheduleConflictPanelOpen = false;
 const appViews = document.querySelectorAll('[data-app-view]');
 const appTabs = document.querySelectorAll('[data-app-tab]');
 const appTabBar = document.querySelector('.app-tab-bar');
+const cartTab = [...appTabs].find((tab) => tab.dataset.appTab === 'shopping');
+const cartToolsPanel = document.getElementById('cartToolsPanel');
+const cartToolsOptions = cartToolsPanel.querySelectorAll('[data-cart-view]');
 const mobileSettingsTab = document.getElementById('mobileSettingsTab');
 const mobileSettingsMenu = document.getElementById('mobileSettingsMenu');
 const mobileSettingsMenuHome = mobileSettingsMenu.parentElement;
@@ -838,6 +869,8 @@ const cartTutorialSpotlight = document.getElementById('cartTutorialSpotlight');
 const cartTutorialSpotlightCutout = document.getElementById('cartTutorialSpotlightCutout');
 const cartTutorialCoachmark = document.getElementById('cartTutorialCoachmark');
 const cartTutorialMessage = document.getElementById('cartTutorialMessage');
+const cartTutorialProgress = document.getElementById('cartTutorialProgress');
+const cartTutorialProgressText = document.getElementById('cartTutorialProgressText');
 const cartTutorialContinueBtn = document.getElementById('cartTutorialContinueBtn');
 const cartTutorialExitBtn = document.getElementById('cartTutorialExitBtn');
 const desktopAccountBtn = document.getElementById('desktopAccountBtn');
@@ -987,7 +1020,7 @@ function refreshAppSelectWidget(select) {
   const selectedOption = select.selectedOptions[0] || null;
   const selectedText = selectedOption?.label || selectedOption?.textContent.trim()
     || (state.language === 'zh' ? '選擇選項' : 'Select an option');
-  const isTripMemberSelect = select.classList.contains('trip-member-select');
+  const isTripMemberSelect = select.matches('.trip-member-select, .trip-member-picker-select');
   widget.value.classList.toggle('trip-member-select-value', isTripMemberSelect);
   if (isTripMemberSelect) {
     widget.value.replaceChildren();
@@ -1210,6 +1243,10 @@ const addCityBtn = document.getElementById('addCityBtn');
 const profileImportItineraryInput = document.getElementById('profileImportItineraryInput');
 const itineraryDownloadTripBtn = document.getElementById('itineraryDownloadTripBtn');
 const itineraryShareTripBtn = document.getElementById('itineraryShareTripBtn');
+const itineraryShareMenuAnchor = document.getElementById('itineraryShareMenuAnchor');
+const itineraryShareMenu = document.getElementById('itineraryShareMenu');
+const itineraryShareCopyLinkBtn = document.getElementById('itineraryShareCopyLinkBtn');
+const itineraryShareQrBtn = document.getElementById('itineraryShareQrBtn');
 const itineraryTripActions = document.getElementById('itineraryTripActions');
 const itineraryTripActionsToggle = document.getElementById('itineraryTripActionsToggle');
 const newTripBtn = document.getElementById('newTripBtn');
@@ -1222,10 +1259,8 @@ const profileTripLibrary = document.getElementById('profileTripLibrary');
 const tripRemoveDialog = document.getElementById('tripRemoveDialog');
 const tripRemoveTitle = document.getElementById('tripRemoveTitle');
 const tripRemoveMessage = document.getElementById('tripRemoveMessage');
-const tripRemoveHoldButton = document.getElementById('tripRemoveHoldButton');
-const tripRemoveHoldHint = document.getElementById('tripRemoveHoldHint');
-const tripRemoveHoldLabel = document.getElementById('tripRemoveHoldLabel');
-const tripRemoveHoldFillLabel = document.getElementById('tripRemoveHoldFillLabel');
+const tripRemoveSlider = document.getElementById('tripRemoveSlider');
+const tripRemoveSlideHint = document.getElementById('tripRemoveSlideHint');
 const tripRemoveStatus = document.getElementById('tripRemoveStatus');
 const cancelTripRemove = document.getElementById('cancelTripRemove');
 const collaborationStatus = document.getElementById('collaborationStatus');
@@ -1308,13 +1343,13 @@ let editingShoppingItem = null;
 let editingShoppingActivity = null;
 let shoppingProductLookupId = 0;
 let shoppingHaulProductLookupId = 0;
-const memberNameInput = document.getElementById('memberNameInput');
-const addMemberBtn = document.getElementById('addMemberBtn');
-const memberList = document.getElementById('memberList');
-const tripFriendInviteSelect = document.getElementById('tripFriendInviteSelect');
-const tripFriendInviteStatus = document.getElementById('tripFriendInviteStatus');
-let tripMemberEntryMode = 'custom';
+const tripMemberPickerInviteSelect = document.getElementById('tripMemberPickerInviteSelect');
+const tripMemberPickerInviteWidget = appSelectWidgets.get(tripMemberPickerInviteSelect);
+const tripMemberPickerNameInput = document.getElementById('tripMemberPickerNameInput');
+const tripMemberPickerActionBtn = document.getElementById('tripMemberPickerActionBtn');
+const tripMemberPickerInviteStatus = document.getElementById('tripMemberPickerInviteStatus');
 let tripFriendInvitePickerKey = '';
+let tripMemberPickerEntryMode = 'friend';
 const userProfileModal = document.getElementById('userProfileModal');
 const tripMemberProfileModal = document.getElementById('tripMemberProfileModal');
 const closeTripMemberProfileBtn = document.getElementById('closeTripMemberProfileBtn');
@@ -1337,8 +1372,11 @@ const tripMemberProfileStats = {
 };
 const friendRequestsModal = document.getElementById('friendRequestsModal');
 const friendListModal = document.getElementById('friendListModal');
+const tripMembersPopover = document.getElementById('tripMembersPopover');
 const closeFriendRequestsBtn = document.getElementById('closeFriendRequestsBtn');
 const closeFriendListBtn = document.getElementById('closeFriendListBtn');
+const tripMembersStatus = document.getElementById('tripMembersStatus');
+const tripMembersList = document.getElementById('tripMembersList');
 const friendRequestsStatus = document.getElementById('friendRequestsStatus');
 const friendRequestsList = document.getElementById('friendRequestsList');
 const friendListStatus = document.getElementById('friendListStatus');
@@ -1346,10 +1384,8 @@ const friendList = document.getElementById('friendList');
 const friendRemoveModal = document.getElementById('friendRemoveModal');
 const friendRemoveTitle = document.getElementById('friendRemoveTitle');
 const friendRemoveMessage = document.getElementById('friendRemoveMessage');
-const friendRemoveHoldButton = document.getElementById('friendRemoveHoldButton');
-const friendRemoveHoldHint = document.getElementById('friendRemoveHoldHint');
-const friendRemoveHoldLabel = document.getElementById('friendRemoveHoldLabel');
-const friendRemoveHoldFillLabel = document.getElementById('friendRemoveHoldFillLabel');
+const friendRemoveSlider = document.getElementById('friendRemoveSlider');
+const friendRemoveSlideHint = document.getElementById('friendRemoveSlideHint');
 const friendRemoveStatus = document.getElementById('friendRemoveStatus');
 const friendRemoveCancel = document.getElementById('friendRemoveCancel');
 const travelerProfileFriendsAction = document.getElementById('travelerProfileFriendsAction');
@@ -1447,6 +1483,10 @@ const subscriptionUpgrade = document.getElementById('subscriptionUpgrade');
 let subscriptionDialogScrollY = 0;
 let cartTutorialActive = false;
 let cartTutorialCurrentStep = '';
+let cartTutorialProgressSteps = [];
+const CART_TUTORIAL_SHOPPING_STEPS = ['cart-overview', 'cart-add', 'cart-stop', 'cart-url', 'cart-name', 'cart-save'];
+const ITINERARY_TUTORIAL_CORE_STEPS = ['itinerary-overview', 'itinerary-settings', 'itinerary-schedule'];
+const ITINERARY_TUTORIAL_ACTIVITY_STEPS = ['itinerary-add', 'itinerary-date', 'itinerary-name', 'itinerary-location', 'itinerary-location-suggestions', 'itinerary-category', 'itinerary-save'];
 let itineraryTutorialScrollPosition = null;
 let cartTutorialCurrentTarget = null;
 let cartTutorialTargetClickHandler = null;
@@ -1594,10 +1634,10 @@ const TRANSLATIONS = {
     removeTripTitle: 'Remove this trip?',
     removeTripOwnedMessage: 'Are you sure you want to remove “{name}”? This permanently deletes the trip and removes access for everyone.',
     removeTripSharedMessage: 'Are you sure you want to remove “{name}” from your list? You will leave this shared trip.',
-    holdToDeleteTrip: 'Hold to delete',
-    holdToLeaveTrip: 'Hold to leave',
-    keepHolding: 'Keep holding…',
-    holdToConfirmHint: 'Press and hold for {seconds} seconds.',
+    slideToConfirm: 'Slide to confirm',
+    slideToDeleteTrip: 'Slide to confirm trip deletion',
+    slideToLeaveTrip: 'Slide to confirm leaving this trip',
+    slideToConfirmHint: 'Slide the control all the way to confirm.',
     cancel: 'Cancel',
     newTripSuccessTitle: 'Successful',
     newTripSuccessMessage: 'Your new trip is ready to plan.',
@@ -1640,6 +1680,7 @@ const TRANSLATIONS = {
     tripCountdownStartedAria: 'The trip has already started.',
     tripCountdownAlreadyTorn: 'Today’s page is already torn off. Try again tomorrow.',
     tripCountdownTearComplete: 'Today’s page has been torn off.',
+    tripCountdownAutoUpdated: 'The countdown caught up to today after two days without a check.',
     tripCountdownStorageError: 'Could not save the torn page. The countdown was not changed.',
     tripProgressOpen: 'Show trip planning progress', tripProgressCalendarLabel: 'Itinerary days and stamp reward', tripProgressCurrentStage: 'Current stage',
     tripProgressChooseDestination: 'Choose a destination', tripProgressSetDates: 'Set your trip dates', tripProgressAddFirstStop: 'Add your first stop',
@@ -1673,12 +1714,12 @@ const TRANSLATIONS = {
     billEmptyTitle: 'No bills yet',
     billEmptyDescription: 'Add your first expense to start tracking trip costs.',
     billEmptyAction: 'Add first expense',
-    multipleCities: 'Multiple cities', addCity: 'Add city', city: 'City', remove: 'Remove', editItem: 'Edit Item', saveItem: 'Save Item',
-    members: 'Trip members', collapseTripStats: 'Collapse trip statistics', expandTripStats: 'Expand trip statistics', addMember: 'Add', memberPlaceholder: 'e.g. Alex', tripInviteFriendsLabel: 'Invite a friend', tripInviteSend: 'Invite', tripInviteSelectFriend: 'Choose a friend to invite', tripInviteLoading: 'Loading friends…', tripInviteNoFriends: 'You have no friends to invite yet.', tripInviteAlreadyMember: '{name} is already in this trip.', tripInviteAlreadyPending: 'An invitation is already waiting for {name}.', tripInviteSent: 'Invitation sent to {name}.', tripInviteLoadError: 'Could not load friends. Try again.', tripInviteSendError: 'Could not send this invitation. Try again.', tripInviteSignIn: 'Sign in with Google to invite friends.', shoppingHaul: 'Shopping Haul', shoppingHaulKicker: 'Shopping haul', shoppingHaulHint: 'Keep every shopping target in one place.', targetItems: 'Target items',
+    multipleCities: 'Multiple cities', addCity: 'Add city', city: 'City', cityDetailsHint: 'Set this city’s destination and dates', remove: 'Remove', editItem: 'Edit Item', saveItem: 'Save Item',
+    members: 'Trip members', collapseTripStats: 'Collapse trip statistics', expandTripStats: 'Expand trip statistics', addMember: 'Add', memberPlaceholder: 'e.g. Alex', tripInviteFriendsLabel: 'Invite a friend', tripInviteSend: 'Invite', tripInviteSelectFriend: 'Choose a friend to invite', tripInviteCustomMember: 'Add custom trip member', tripInviteLoading: 'Loading friends…', tripInviteNoFriends: 'You have no friends to invite yet.', tripInviteAlreadyMember: '{name} is already in this trip.', tripInviteAlreadyPending: 'An invitation is already waiting for {name}.', tripInviteSent: 'Invitation sent to {name}.', tripInviteLoadError: 'Could not load friends. Try again.', tripInviteSendError: 'Could not send this invitation. Try again.', tripInviteSignIn: 'Sign in with Google to invite friends.', shoppingHaul: 'Shopping Haul', shoppingHaulKicker: 'Shopping haul', shoppingHaulHint: 'Keep every shopping target in one place.', targetItems: 'Target items',
     cartTutorialTitle: 'Create a cart item', cartTutorialTripDates: 'This trip needs dates first. Tap Set trip dates to choose them.', cartTutorialTripDatePicker: 'Choose your trip start and end dates.', cartTutorialTripDatesRequired: 'Choose both a start and end date before continuing.', cartTutorialTripDateSave: 'Tap Save & Close to apply the trip dates.', cartTutorialActivityAdd: 'First, add a new item to your itinerary.', cartTutorialCategory: 'Choose Shopping for the activity category.', cartTutorialDate: 'Choose a date for the Shopping stop.', cartTutorialDateRequired: 'A date is required before this stop can be saved.', cartTutorialActivitySave: 'Save this Shopping stop to unlock the cart.', cartTutorialCartAdd: 'Tap Add item to start your first cart entry.', cartTutorialCartStop: 'Choose the Shopping stop for this item.', cartTutorialUrl: 'Optional: paste a product URL to import available details.', cartTutorialName: 'Enter the product name. If the URL fills it in, you can continue without typing.', cartTutorialNameRequired: 'Enter a product name, or provide a product URL that can fill it in.', cartTutorialCartSave: 'Tap Add item to save this product to your trip.', cartTutorialComplete: 'Your cart item has been added.', walletTutorialTitle: 'Add a trip expense', walletTutorialAdd: 'Tap Add Expense to record a trip cost.', walletTutorialName: 'Enter a short name for this expense.', walletTutorialAmount: 'Enter the amount you paid.', walletTutorialSave: 'Tap Add Expense to save this expense to your trip.', walletTutorialNameRequired: 'Enter an expense name before continuing.', walletTutorialAmountRequired: 'Enter a valid amount before continuing.', walletTutorialComplete: 'Your expense has been added to the Wallet.', walletTutorialTargetUnavailable: 'This Wallet tutorial step is unavailable right now. Exit and try again.', cartTutorialContinue: 'Continue', cartTutorialDone: 'Done', cartTutorialExit: 'Exit tutorial', cartTutorialTargetUnavailable: 'This tutorial step is unavailable right now. Exit and try again.',
     packingKicker: 'TRIP PREP', packingTitle: 'Packing list', packingHint: 'Build a checklist that fits your destination and trip.', packingDestination: 'Destination', packingDestinationPlaceholder: 'Where are you going?', packingPassportCountry: 'Passport country', packingVisaHint: '(for visa guidance)', packingPassportPlaceholder: 'e.g. Canada', packingAsk: 'Ask', packingRequestPlaceholder: 'Ask for a packing list, local essentials, weather gear…', packingGenerate: 'Ask Aitinerary for packing suggestions (1 AI credit)', packingChecklist: 'Your checklist', packingChecklistHint: 'Check items as you pack', packingAddLabel: 'Add an item to your packing list', packingAddPlaceholder: 'Add your own item…', packingAddButton: 'Add item', packingDisclaimer: 'Visa, entry, and electrical advice can change. Confirm requirements for your passport with official sources before you travel.', packingGuidanceDestinationChanged: 'Destination changed. Ask Aitinerary again to refresh these reminders.', packingTransitCardTitle: '{card} travel card', packingLocalTransit: 'Local transit card',
     packingProgressTitle: 'Pack for the trip',
-    exportItinerary: 'Download trip', importItinerary: 'Load itinerary', newTrip: 'New trip', sharedTrip: 'Shared trip', shareTrip: 'Share trip',
+    exportItinerary: 'Download trip', importItinerary: 'Load itinerary', newTrip: 'New trip', sharedTrip: 'Shared trip', shareTrip: 'Share trip', shareOptions: 'Share options', shareCopyLink: 'Copy link', shareQrCode: 'QR code',
     simulateTransit: 'Simulate', transitButtonSimulated: 'Simulated', transitSimulationTapHint: 'Tap Simulate to start', transitStopsLegend: 'Stops', transitStopsTimeline: 'Route progress', transitStopMapDetails: 'Stop {number} of {total}', unnamedTransitStop: 'Stop {number} · name unavailable',
   },
   zh: {
@@ -1759,10 +1800,10 @@ const TRANSLATIONS = {
     removeTripTitle: '要移除此行程嗎？',
     removeTripOwnedMessage: '確定要移除「{name}」嗎？此操作會永久刪除行程，並撤銷所有人的存取權。',
     removeTripSharedMessage: '確定要將「{name}」從清單移除嗎？你將離開此共享行程。',
-    holdToDeleteTrip: '按住以刪除',
-    holdToLeaveTrip: '按住以離開',
-    keepHolding: '請持續按住…',
-    holdToConfirmHint: '請按住 {seconds} 秒。',
+    slideToConfirm: '滑動以確認',
+    slideToDeleteTrip: '滑動以確認刪除行程',
+    slideToLeaveTrip: '滑動以確認離開行程',
+    slideToConfirmHint: '將控制鈕滑到底端以確認。',
     cancel: '取消',
     newTripSuccessTitle: '建立成功',
     newTripSuccessMessage: '你的新行程已準備就緒。',
@@ -1805,6 +1846,7 @@ const TRANSLATIONS = {
     tripCountdownStartedAria: '行程已經開始。',
     tripCountdownAlreadyTorn: '今天的日曆頁已撕下，請明天再試。',
     tripCountdownTearComplete: '今天的日曆頁已撕下。',
+    tripCountdownAutoUpdated: '超過兩天未查看，倒數已自動更新至今天。',
     tripCountdownStorageError: '無法儲存撕下的日曆頁，倒數未變更。',
     tripProgressOpen: '查看行程規劃進度', tripProgressCalendarLabel: '行程日期與郵票獎勵', tripProgressCurrentStage: '目前階段',
     tripProgressChooseDestination: '選擇目的地', tripProgressSetDates: '設定行程日期', tripProgressAddFirstStop: '新增第一個行程項目',
@@ -1838,12 +1880,12 @@ const TRANSLATIONS = {
     billEmptyTitle: '尚無帳單',
     billEmptyDescription: '新增第一筆支出，開始記錄旅程花費。',
     billEmptyAction: '新增第一筆支出',
-    multipleCities: '多城市行程', addCity: '新增城市', city: '城市', remove: '移除', editItem: '編輯項目', saveItem: '儲存項目',
-    members: '同行成員', collapseTripStats: '收合行程統計', expandTripStats: '展開行程統計', addMember: '新增', memberPlaceholder: '例如：小明', tripInviteFriendsLabel: '邀請朋友', tripInviteSend: '邀請', tripInviteSelectFriend: '選擇要邀請的朋友', tripInviteLoading: '正在載入朋友…', tripInviteNoFriends: '目前沒有可邀請的朋友。', tripInviteAlreadyMember: '{name} 已是此行程成員。', tripInviteAlreadyPending: '已向 {name} 發出邀請，正在等待回覆。', tripInviteSent: '已向 {name} 發出行程邀請。', tripInviteLoadError: '無法載入朋友清單，請再試一次。', tripInviteSendError: '無法送出行程邀請，請再試一次。', tripInviteSignIn: '請使用 Google 登入以邀請朋友。', shoppingHaul: '購物清單', shoppingHaulKicker: '購物整理', shoppingHaulHint: '把所有想買的商品集中在這裡。', targetItems: '目標商品',
+    multipleCities: '多城市行程', addCity: '新增城市', city: '城市', cityDetailsHint: '設定此城市的目的地與日期', remove: '移除', editItem: '編輯項目', saveItem: '儲存項目',
+    members: '同行成員', collapseTripStats: '收合行程統計', expandTripStats: '展開行程統計', addMember: '新增', memberPlaceholder: '例如：小明', tripInviteFriendsLabel: '邀請朋友', tripInviteSend: '邀請', tripInviteSelectFriend: '選擇要邀請的朋友', tripInviteCustomMember: '新增自訂成員', tripInviteLoading: '正在載入朋友…', tripInviteNoFriends: '目前沒有可邀請的朋友。', tripInviteAlreadyMember: '{name} 已是此行程成員。', tripInviteAlreadyPending: '已向 {name} 發出邀請，正在等待回覆。', tripInviteSent: '已向 {name} 發出行程邀請。', tripInviteLoadError: '無法載入朋友清單，請再試一次。', tripInviteSendError: '無法送出行程邀請，請再試一次。', tripInviteSignIn: '請使用 Google 登入以邀請朋友。', shoppingHaul: '購物清單', shoppingHaulKicker: '購物整理', shoppingHaulHint: '把所有想買的商品集中在這裡。', targetItems: '目標商品',
     cartTutorialTitle: '建立購物清單項目', cartTutorialTripDates: '此行程需要先設定日期。點選「設定行程日期」開始選擇。', cartTutorialTripDatePicker: '選擇行程的開始與結束日期。', cartTutorialTripDatesRequired: '請先選擇開始與結束日期。', cartTutorialTripDateSave: '點選「儲存並關閉」套用行程日期。', cartTutorialActivityAdd: '首先，在行程中新增一個項目。', cartTutorialCategory: '將活動類別選為「購物」。', cartTutorialDate: '選擇購物活動的日期。', cartTutorialDateRequired: '儲存此活動前需要先選擇日期。', cartTutorialActivitySave: '儲存此購物活動以啟用購物清單。', cartTutorialCartAdd: '點選「新增項目」開始建立購物清單項目。', cartTutorialCartStop: '選擇此商品所屬的購物活動。', cartTutorialUrl: '選填：貼上商品網址以匯入可取得的資料。', cartTutorialName: '輸入商品名稱。若網址已自動填入名稱，可直接繼續。', cartTutorialNameRequired: '請輸入商品名稱，或提供可自動填入名稱的商品網址。', cartTutorialCartSave: '點選「新增項目」將商品儲存至行程。', cartTutorialComplete: '商品已加入購物清單。', walletTutorialTitle: '新增旅程支出', walletTutorialAdd: '點選「新增支出」記錄旅程花費。', walletTutorialName: '輸入簡短的支出名稱。', walletTutorialAmount: '輸入支出金額。', walletTutorialSave: '點選「新增支出」將費用儲存至旅程。', walletTutorialNameRequired: '請先輸入支出名稱。', walletTutorialAmountRequired: '請輸入有效的金額。', walletTutorialComplete: '支出已新增至錢包。', walletTutorialTargetUnavailable: '目前無法使用錢包教學步驟，請結束後再試一次。', cartTutorialContinue: '繼續', cartTutorialDone: '完成', cartTutorialExit: '結束教學', cartTutorialTargetUnavailable: '目前無法使用此教學步驟，請結束後再試一次。',
     packingKicker: '出發準備', packingTitle: '行李清單', packingHint: '依照目的地和旅程建立專屬清單。', packingDestination: '目的地', packingDestinationPlaceholder: '你要去哪裡？', packingPassportCountry: '護照簽發國家／地區', packingVisaHint: '（提供簽證參考）', packingPassportPlaceholder: '例如：加拿大', packingAsk: '詢問', packingRequestPlaceholder: '詢問行李清單、當地必需品或天氣裝備…', packingGenerate: '詢問 Aitinerary 行李建議（消耗 1 點 AI 額度）', packingChecklist: '你的清單', packingChecklistHint: '打包時勾選已完成項目', packingAddLabel: '新增行李清單項目', packingAddPlaceholder: '新增自訂項目…', packingAddButton: '新增項目', packingDisclaimer: '簽證、入境和電器資訊可能變動。出發前請向官方來源確認符合護照身分的最新規定。', packingGuidanceDestinationChanged: '目的地已變更。請重新詢問 Aitinerary 以更新提醒。', packingTransitCardTitle: '{card} 交通卡', packingLocalTransit: '當地交通卡',
     packingProgressTitle: '為旅程打包',
-    exportItinerary: '下載行程', importItinerary: '載入行程', newTrip: '新行程', sharedTrip: '共享行程', shareTrip: '分享行程',
+    exportItinerary: '下載行程', importItinerary: '載入行程', newTrip: '新行程', sharedTrip: '共享行程', shareTrip: '分享行程', shareOptions: '分享選項', shareCopyLink: '複製連結', shareQrCode: 'QR code',
     simulateTransit: '開始模擬', transitButtonSimulated: '模擬中', transitSimulationTapHint: '點擊「開始模擬」以開始', transitStopsLegend: '沿途車站', transitStopsTimeline: '路線進度', transitStopMapDetails: '第 {number} 站，共 {total} 站', unnamedTransitStop: '第 {number} 站 · 未提供名稱',
   },
 };
@@ -1851,10 +1893,17 @@ const TRANSLATIONS = {
 const TUTORIAL_STEP_TRANSLATIONS = {
   en: {
     cartTutorialCategoryRequired: 'Choose Shopping before continuing.',
+    cartTutorialOverview: 'The count and progress bar track how many shopping targets you have found. Add one to get started.',
+    walletTutorialScanReceipt: 'You can scan a receipt to help fill expense details. This is optional; continue to enter the expense manually.',
+    cartTutorialProgressText: 'Step {step} of {total}',
+    cartTutorialNext: 'Next',
+    cartTutorialSkip: 'Skip',
+    cartTutorialGotIt: 'Got it',
     walletTutorialCategory: 'Choose the category that best describes this expense.',
     walletTutorialCategoryRequired: 'Choose an expense category before continuing.',
     mapTutorialTitle: 'Explore the Map',
     mapTutorialOverview: 'The map shows itinerary stops that have a location.',
+    mapTutorialPlaceSearch: 'Search for a place to preview it on the map, even if it is not already in your itinerary.',
     mapTutorialOrigin: 'Choose a starting place for a route. You can continue without selecting one.',
     mapTutorialDestination: 'Choose a destination to preview routes between places.',
     mapTutorialDriving: 'After choosing Spot A and Spot B, select Driving to preview a road route. Tap it to try, or continue without choosing locations.',
@@ -1866,6 +1915,7 @@ const TUTORIAL_STEP_TRANSLATIONS = {
     mapTutorialTargetUnavailable: 'This Map tutorial step is unavailable right now. Exit and try again.',
     itineraryTutorialTitle: 'Plan your itinerary',
     itineraryTutorialOverview: 'Your trip days appear here. Select a day to view its schedule.',
+    itineraryTutorialSettings: 'Open Trip Details to add secondary cities and set a separate date range for each stop.',
     itineraryTutorialSchedule: 'Your places and activities appear here in time order. Empty days show where to begin.',
     itineraryTutorialScheduleNoDates: 'Set trip dates to create day cards before adding itinerary items. You can do that later.',
     itineraryTutorialAdd: 'Add a place, activity, or stay to your trip. Continue opens the form; no details are required.',
@@ -1881,6 +1931,7 @@ const TUTORIAL_STEP_TRANSLATIONS = {
     profileTutorialOverview: 'Your traveler profile shows your name, avatar, and traveler personality.',
     profileTutorialEdit: 'Use the pencil on your avatar to customize your avatar, cover, and personality. You can continue without changing anything.',
     profileTutorialTrip: 'Your current trip name, destination, and dates appear here. The QR code beside it lets others join.',
+    profileTutorialQr: 'Tap the QR code to enlarge it for trip members to scan. Private trips also require the trip PIN.',
     profileTutorialTrips: 'Switch between saved trips here, or start a new trip or load one from a file.',
     profileTutorialSettings: 'Choose your language, target currency, font, and conflict-support preference here.',
     profileTutorialComplete: 'You have explored your profile, trip management, and preferences.',
@@ -1888,10 +1939,17 @@ const TUTORIAL_STEP_TRANSLATIONS = {
   },
   zh: {
     cartTutorialCategoryRequired: '請先選擇「購物」類別，再繼續。',
+    cartTutorialOverview: '數量和進度條會追蹤已找到的購物目標。先新增一項開始使用。',
+    walletTutorialScanReceipt: '你可以掃描收據協助填入支出資料；這是選用功能，也可以繼續手動輸入。',
+    cartTutorialProgressText: '第 {step} 步，共 {total} 步',
+    cartTutorialNext: '下一步',
+    cartTutorialSkip: '略過',
+    cartTutorialGotIt: '知道了',
     walletTutorialCategory: '選擇最符合這筆支出的類別。',
     walletTutorialCategoryRequired: '請先選擇支出類別，再繼續。',
     mapTutorialTitle: '探索地圖',
     mapTutorialOverview: '地圖會顯示行程中已設定地點的項目。',
+    mapTutorialPlaceSearch: '搜尋地點並在地圖上預覽，即使該地點尚未加入行程也可以。',
     mapTutorialOrigin: '選擇路線起點；現在不需要選取即可繼續。',
     mapTutorialDestination: '選擇目的地以預覽地點之間的路線。',
     mapTutorialDriving: '選好地點 A 和地點 B 後，選擇「開車」即可預覽行車路線。可點選試用，或不選地點直接繼續。',
@@ -1903,6 +1961,7 @@ const TUTORIAL_STEP_TRANSLATIONS = {
     mapTutorialTargetUnavailable: '目前無法使用此地圖教學步驟，請結束後再試一次。',
     itineraryTutorialTitle: '規劃行程',
     itineraryTutorialOverview: '你的行程日期會顯示在這裡。選擇日期即可查看當天安排。',
+    itineraryTutorialSettings: '開啟「行程詳細資料」即可新增其他城市，並為每個城市設定日期範圍。',
     itineraryTutorialSchedule: '地點和活動會依時間顯示在這裡；空白日期會提示你從哪裡開始。',
     itineraryTutorialScheduleNoDates: '設定行程日期後即可建立日期卡片並新增項目。稍後再設定也可以。',
     itineraryTutorialAdd: '新增地點、活動或住宿。繼續會開啟表單；不必填寫任何資料。',
@@ -1918,6 +1977,7 @@ const TUTORIAL_STEP_TRANSLATIONS = {
     profileTutorialOverview: '你的旅人檔案會顯示名稱、頭像和旅人個性。',
     profileTutorialEdit: '點擊頭像上的鉛筆即可自訂頭像、封面和旅人個性。你也可以不作修改直接繼續。',
     profileTutorialTrip: '目前旅程的名稱、目的地和日期會顯示在這裡。旁邊的 QR 碼可供同行者加入。',
+    profileTutorialQr: '點選 QR 碼可放大，供同行者掃描加入；私人行程也需要輸入行程 PIN。',
     profileTutorialTrips: '在這裡切換已儲存的旅程，也可以建立新旅程或從檔案載入旅程。',
     profileTutorialSettings: '你可以在這裡選擇語言、目標貨幣、字型和行程衝突支援偏好。',
     profileTutorialComplete: '你已了解個人檔案、旅程管理和偏好設定。',
@@ -2666,6 +2726,8 @@ function applyTranslations() {
   renderBillCategoryPills();
   updateTabSearchAIModeUI();
   applyUnmarkedCopyTranslations(document.body);
+  refreshAppSelectWidget(tripMemberPickerInviteSelect);
+  syncTripMemberPickerInviteControls();
 }
 
 function updateSettingsButtonLabel() {
@@ -3135,43 +3197,101 @@ async function restoreAccountProfile(account) {
   }
 }
 
-function setTripMemberAvatarsExpanded(expanded) {
-  tripMemberAvatars.classList.toggle('is-expanded', expanded);
+function setTripMemberPickerExpanded(expanded) {
   const overflowButton = tripMemberAvatars.querySelector('.trip-member-avatar-overflow');
   if (!overflowButton) return;
-  if (expanded) {
-    overflowButton.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>';
-  } else {
-    overflowButton.textContent = `+${overflowButton.dataset.extraMembers}`;
-  }
   overflowButton.setAttribute('aria-expanded', String(expanded));
-  overflowButton.setAttribute(
-    'aria-label',
-    expanded
-      ? (state.language === 'zh' ? '收起其他旅伴' : 'Hide extra trip members')
-      : (state.language === 'zh' ? '查看所有旅伴' : 'Show all trip members'),
-  );
+}
+
+function getTripMemberPresence(uid, name) {
+  if (uid && activeOnlineMembers?.[uid]) return activeOnlineMembers[uid];
+  const memberName = String(name || '').trim().toLowerCase();
+  if (!memberName) return null;
+  return Object.values(activeOnlineMembers || {}).find((member) => (
+    member?.name?.trim().toLowerCase() === memberName
+  )) || null;
+}
+
+function updateTripMemberPresenceIndicators() {
+  const now = Date.now();
+  tripMemberAvatars.querySelectorAll('.trip-member-avatar-wrapper').forEach((wrapper) => {
+    const presence = getTripMemberPresence(wrapper.dataset.memberUid, wrapper.dataset.memberName);
+    const isOnline = wrapper.dataset.memberIsMe === 'true' || Boolean(presence);
+    const indicator = wrapper.querySelector('.online-indicator');
+    if (isOnline && !indicator) {
+      const onlineIndicator = document.createElement('span');
+      onlineIndicator.className = 'online-indicator';
+      wrapper.appendChild(onlineIndicator);
+    } else if (!isOnline) {
+      indicator?.remove();
+    }
+
+    const emojiTarget = typeof presence?.emojiTarget === 'string'
+      ? presence.emojiTarget.trim().toLowerCase()
+      : '';
+    const hasIncomingEmoji = presence?.emoji
+      && presence.emojiTime
+      && now - presence.emojiTime < 5000
+      && (!emojiTarget || emojiTarget === userProfile.name.trim().toLowerCase());
+    const existingBubble = wrapper.querySelector('.speech-bubble');
+    if (!hasIncomingEmoji) {
+      existingBubble?.remove();
+      return;
+    }
+
+    const emojiKey = `${presence.emoji}:${presence.emojiTime}`;
+    if (existingBubble?.dataset.emojiKey === emojiKey) return;
+    existingBubble?.remove();
+    const bubble = document.createElement('div');
+    bubble.className = 'speech-bubble';
+    bubble.dataset.emojiKey = emojiKey;
+    bubble.textContent = presence.emoji;
+    wrapper.appendChild(bubble);
+    const remaining = Math.min(5000, Math.max(0, 5000 - (now - presence.emojiTime)));
+    setTimeout(() => bubble.remove(), remaining);
+  });
 }
 
 function renderTripMemberAvatars() {
   if (!tripMemberAvatars) return;
-  tripMemberAvatars.innerHTML = '';
-  tripMemberAvatars.classList.remove('is-expanded');
-
+  const pickerWasOpen = !tripMembersPopover.classList.contains('hidden')
+    && !tripMembersPopover.classList.contains('is-closing');
   const currentUserName = userProfile.name || (state.language === 'zh' ? '旅人' : 'Traveler');
-  const accessMembers = Object.entries(activeAccessMembers).filter(([, member]) => member?.name?.trim());
+  const accessMembers = Object.entries(activeAccessMembers)
+    .filter(([, member]) => member?.name?.trim())
+    .sort(([uidA], [uidB]) => uidA.localeCompare(uidB));
   const currentUid = userProfile.uid || '';
   const currentMemberName = accessMembers.find(([uid]) => uid === currentUid)?.[1].name.trim()
     || activeOnlineMembers?.[currentUid]?.name?.trim()
     || currentUserName;
   const memberNames = [...new Map([
     currentMemberName,
-    ...accessMembers.map(([, member]) => member.name.trim()),
     ...(state.members || []).filter((name) => typeof name === 'string' && name.trim()),
+    ...accessMembers.map(([, member]) => member.name.trim()),
   ].map((name) => name.trim()).filter(Boolean).map((name) => [name.toLowerCase(), name])).values()];
+  const renderSignature = JSON.stringify({
+    activeTripId: state.activeTripId,
+    language: state.language,
+    currentUser: [userProfile.uid, userProfile.name, userProfile.avatarId],
+    currentMemberName,
+    ownerUid: activeTripOwnerUid,
+    canManageMembers: creatingTripDraft || ownedTripIds.has(state.activeTripId),
+    members: state.members || [],
+    accessMembers: accessMembers.map(([uid, member]) => [uid, member.name.trim()]),
+    memberNames,
+    memberProfiles: state.memberProfiles || {},
+    avatarOverrides: [...tripMemberAvatarOverrides],
+  });
+  if (renderSignature === tripMemberAvatarsRenderSignature
+    && tripMemberAvatars.childElementCount > 0) {
+    updateTripMemberPresenceIndicators();
+    return;
+  }
+  tripMemberAvatarsRenderSignature = renderSignature;
+  tripMemberAvatars.replaceChildren();
 
   memberNames.forEach((name) => {
-    const matchingAccessMember = Object.entries(activeAccessMembers).find(([, member]) => (
+    const matchingAccessMember = accessMembers.find(([, member]) => (
       member?.name?.trim().toLowerCase() === name.trim().toLowerCase()
     ));
     const matchingPresence = Object.entries(activeOnlineMembers || {}).find(([, member]) => (
@@ -3194,6 +3314,10 @@ function renderTripMemberAvatars() {
     const avatarId = isMe
       ? userProfile.avatarId
       : tripMemberAvatarOverrides.get(memberAvatarKey) || state.memberProfiles?.[matchingProfileName];
+    wrapper.dataset.memberUid = memberUid;
+    wrapper.dataset.memberName = name;
+    wrapper.dataset.memberAvatarId = avatarId || '';
+    wrapper.dataset.memberIsMe = String(isMe);
     image.alt = name;
     image.title = name;
     image.dataset.memberIdentity = memberAvatarKey;
@@ -3220,57 +3344,364 @@ function renderTripMemberAvatars() {
         name,
         avatarId,
         uid: memberUid,
-        isOnline: Boolean(matchingPresence),
+        isOnline: Boolean(getTripMemberPresence(memberUid, name)),
       }));
       profileButton.appendChild(image);
       wrapper.appendChild(profileButton);
     }
 
-    // Check if the current member is online
-    const memberPresence = matchingPresence?.[1];
-    const isOnline = isMe || !!memberPresence;
-
-    if (isOnline) {
-      const dot = document.createElement('span');
-      dot.className = 'online-indicator';
-      wrapper.appendChild(dot);
-    }
-
-    // Render incoming speech bubble above this online member's avatar
-    const now = Date.now();
-
-    // Check if this specific member sent an emoji targeted to us OR targeted to everyone
-    const hasIncomingEmoji = memberPresence && memberPresence.emoji && memberPresence.emojiTime
-      && (now - memberPresence.emojiTime) < 5000
-      && (!memberPresence.emojiTarget || memberPresence.emojiTarget.trim().toLowerCase() === userProfile.name.trim().toLowerCase());
-
-    if (hasIncomingEmoji) {
-      const bubble = document.createElement('div');
-      bubble.className = 'speech-bubble';
-      bubble.textContent = memberPresence.emoji;
-      wrapper.appendChild(bubble);
-
-      // Fade/Auto remove
-      setTimeout(() => {
-        bubble.remove();
-      }, 5000);
-    }
-
     tripMemberAvatars.appendChild(wrapper);
   });
-  if (memberNames.length > 2) {
+  updateTripMemberPresenceIndicators();
+  const showMemberPickerButton = memberNames.length > 2
+    || Boolean(state.activeTripId && memberNames.length);
+  if (showMemberPickerButton) {
     const overflowBadge = document.createElement('button');
     overflowBadge.type = 'button';
     overflowBadge.className = 'trip-member-avatar-overflow';
-    overflowBadge.dataset.extraMembers = String(memberNames.length - 2);
-    overflowBadge.setAttribute('aria-controls', 'tripMemberAvatars');
+    overflowBadge.dataset.extraMembers = String(Math.max(0, memberNames.length - 2));
+    overflowBadge.setAttribute('aria-controls', 'tripMembersPopover');
+    overflowBadge.setAttribute('aria-haspopup', 'dialog');
+    overflowBadge.setAttribute('aria-expanded', 'false');
+    overflowBadge.setAttribute(
+      'aria-label',
+      memberNames.length > 2
+        ? friendText('View trip members', '查看行程成員')
+        : friendText('View or add trip members', '查看或新增行程成員'),
+    );
+    overflowBadge.textContent = memberNames.length > 2 ? `+${overflowBadge.dataset.extraMembers}` : '+';
     overflowBadge.addEventListener('click', () => {
-      setTripMemberAvatarsExpanded(!tripMemberAvatars.classList.contains('is-expanded'));
+      if (tripMembersPopover.classList.contains('is-open')) {
+        closeTripMembersPicker(false);
+      } else {
+        openTripMembersPicker(overflowBadge);
+      }
     });
     tripMemberAvatars.appendChild(overflowBadge);
-    setTripMemberAvatarsExpanded(false);
   }
   tripMemberStrip.classList.toggle('hidden', memberNames.length === 0);
+  if (pickerWasOpen) {
+    if (showMemberPickerButton) {
+      tripMemberPickerReturnFocus = tripMemberAvatars.querySelector('.trip-member-avatar-overflow');
+      setTripMemberPickerExpanded(true);
+      const membersSignature = getTripMemberPickerMembersSignature();
+      if (membersSignature !== tripMemberPickerMembersSignature) {
+        tripMemberPickerMembersSignature = membersSignature;
+        const members = renderTripMemberPickerRows();
+        tripMembersStatus.textContent = '';
+        void loadTripMemberPickerRelationships(members);
+      }
+    } else {
+      closeTripMembersPicker(false);
+    }
+  }
+}
+
+function getTripMemberPickerMembersSignature() {
+  return JSON.stringify([...tripMemberAvatars.querySelectorAll('.trip-member-avatar-wrapper')].map(({ dataset }) => [
+    dataset.memberUid || '',
+    dataset.memberName || '',
+    dataset.memberAvatarId || '',
+    dataset.memberIsMe === 'true',
+  ]));
+}
+
+function renderTripMemberPickerRows() {
+  tripMembersList.replaceChildren();
+  return [...tripMemberAvatars.querySelectorAll('.trip-member-avatar-wrapper')].map((wrapper) => {
+    const member = {
+      uid: wrapper.dataset.memberUid || '',
+      name: wrapper.dataset.memberName || '',
+      avatarId: wrapper.dataset.memberAvatarId || '',
+      isMe: wrapper.dataset.memberIsMe === 'true',
+      relationship: 'checking',
+      status: document.createElement('span'),
+      action: null,
+    };
+    const row = document.createElement('div');
+    row.className = 'trip-member-picker-row';
+    row.setAttribute('role', 'listitem');
+
+    const avatar = createTripMemberAvatar(member.name, 'trip-member-picker-avatar', member.avatarId);
+    let avatarControl = avatar;
+    if (!member.isMe) {
+      avatarControl = document.createElement('button');
+      avatarControl.type = 'button';
+      avatarControl.className = 'trip-member-picker-avatar-button';
+      avatarControl.setAttribute(
+        'aria-label',
+        state.language === 'zh' ? `查看 ${member.name} 的個人檔案` : `View ${member.name}'s profile`,
+      );
+      avatarControl.title = member.name;
+      avatarControl.addEventListener('click', () => openTripMemberProfile({
+        name: member.name,
+        avatarId: member.avatarId,
+        uid: member.uid,
+        isOnline: Boolean(activeOnlineMembers?.[member.uid]),
+      }));
+      avatarControl.appendChild(avatar);
+    }
+
+    const copy = document.createElement('div');
+    copy.className = 'trip-member-picker-copy';
+    const name = document.createElement('strong');
+    name.className = 'trip-member-picker-name';
+    name.textContent = member.name;
+    member.status.className = 'trip-member-picker-member-status';
+    copy.append(name, member.status);
+    row.append(avatarControl, copy);
+
+    if (member.isMe) {
+      const actions = document.createElement('div');
+      actions.className = 'trip-member-picker-actions';
+      const selfLabel = document.createElement('span');
+      selfLabel.className = 'trip-member-picker-self';
+      selfLabel.textContent = friendText('You', '你');
+      actions.appendChild(selfLabel);
+      row.appendChild(actions);
+    } else {
+      const actions = document.createElement('div');
+      actions.className = 'trip-member-picker-actions';
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'trip-member-picker-action';
+      action.disabled = true;
+      action.addEventListener('click', () => {
+        void sendTripMemberPickerRequest(member);
+      });
+      member.action = action;
+      copy.appendChild(action);
+      if ((creatingTripDraft || ownedTripIds.has(state.activeTripId))
+        && !member.isMe
+        && (!member.uid || member.uid !== activeTripOwnerUid)) {
+        const removeButton = document.createElement('button');
+        removeButton.type = 'button';
+        removeButton.className = 'trip-member-picker-remove';
+        removeButton.textContent = '×';
+        removeButton.title = friendText('Remove from trip', '從行程移除');
+        removeButton.setAttribute(
+          'aria-label',
+          friendText(`Remove ${member.name} from this trip`, `從此行程移除 ${member.name}`),
+        );
+        removeButton.addEventListener('click', () => {
+          void removeTripMemberFromPlan(
+            member.name,
+            member.uid,
+            removeButton,
+            tripMemberPickerInviteStatus,
+          );
+        });
+        actions.appendChild(removeButton);
+      }
+      row.appendChild(actions);
+      setTripMemberPickerRelationship(member, 'checking');
+    }
+
+    tripMembersList.appendChild(row);
+    return member;
+  });
+}
+
+function setTripMemberPickerRelationship(member, relationship, message = '') {
+  member.relationship = relationship;
+  member.status.textContent = message || ({
+    friends: friendText('Friends', '已是朋友'),
+    'outgoing-pending': friendText('Request sent', '已送出邀請'),
+    'incoming-pending': friendText('They sent a request', '對方已送出邀請'),
+    declined: friendText('Request declined', '邀請已拒絕'),
+    unavailable: friendText('Unavailable', '無法新增'),
+  }[relationship] || '');
+  member.status.hidden = !message;
+  if (!member.action) return;
+
+  const icon = relationship === 'unavailable'
+    ? ''
+    : relationship === 'friends'
+    ? '<path d="m5 12 4 4L19 6"/>'
+    : relationship === 'outgoing-pending'
+      ? '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+      : '<path d="M12 5v14M5 12h14"/>';
+  const actionLabel = ({
+    friends: friendText('Friends', '已是朋友'),
+    'outgoing-pending': friendText('Request sent', '已送出邀請'),
+    'incoming-pending': friendText('Accept request', '接受邀請'),
+    declined: friendText('Add friend', '加朋友'),
+    unavailable: friendText('Unavailable', '無法新增'),
+  }[relationship] || friendText('Add friend', '加朋友'));
+  member.action.innerHTML = icon
+    ? `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span></span>`
+    : '<span></span>';
+  member.action.querySelector('span').textContent = actionLabel;
+  member.action.classList.toggle('is-friend', relationship === 'friends');
+  member.action.classList.toggle('is-pending', relationship === 'outgoing-pending');
+  member.action.disabled = !['none', 'declined', 'incoming-pending'].includes(relationship);
+  member.action.setAttribute('aria-label', ({
+    friends: friendText(`${member.name} is already your friend`, `${member.name} 已是你的朋友`),
+    'outgoing-pending': friendText(`Friend request sent to ${member.name}`, `已向 ${member.name} 送出交友邀請`),
+    'incoming-pending': friendText(`Accept ${member.name}'s friend request`, `接受 ${member.name} 的交友邀請`),
+    declined: friendText(`Send another friend request to ${member.name}`, `再次向 ${member.name} 送出交友邀請`),
+    unavailable: friendText(`Cannot add ${member.name} right now`, `目前無法新增 ${member.name}`),
+  }[relationship] || friendText(`Add ${member.name} as a friend`, `新增 ${member.name} 為朋友`)));
+}
+
+async function loadTripMemberPickerRelationships(members) {
+  const requestId = ++tripMemberPickerRequestId;
+  const account = window.itinerarySync?.getCurrentUser?.();
+  if (!account?.uid || account.anonymous) {
+    tripMembersStatus.textContent = friendText(
+      'Sign in with Google to add trip members as friends.',
+      '請使用 Google 登入以新增行程成員為朋友。',
+    );
+    members.forEach((member) => {
+      if (!member.isMe) setTripMemberPickerRelationship(member, 'unavailable');
+    });
+    return;
+  }
+  if (!state.activeTripId) {
+    tripMembersStatus.textContent = friendText('No active trip is available.', '目前沒有可用的行程。');
+    members.forEach((member) => {
+      if (!member.isMe) setTripMemberPickerRelationship(member, 'unavailable');
+    });
+    return;
+  }
+
+  const unresolvedMembers = members.filter((member) => !member.isMe && !member.uid);
+  let friendLookupFailed = false;
+  if (unresolvedMembers.length) {
+    try {
+      const overview = await loadFriendOverview(false, true);
+      unresolvedMembers.forEach((member) => {
+        member.uid = findUniqueFriendUidByName(overview.friends, member.name);
+      });
+    } catch (error) {
+      console.error('Could not resolve trip members for friend actions', error);
+      friendLookupFailed = true;
+    }
+  }
+  if (requestId !== tripMemberPickerRequestId
+    || tripMembersPopover.classList.contains('hidden')
+    || tripMembersPopover.classList.contains('is-closing')) return;
+
+  await Promise.all(members.filter((member) => !member.isMe).map(async (member) => {
+    if (!member.uid) {
+      setTripMemberPickerRelationship(
+        member,
+        'unavailable',
+        friendLookupFailed && unresolvedMembers.includes(member)
+          ? friendText('Could not check friend status.', '無法確認朋友狀態。')
+          : '',
+      );
+      return;
+    }
+    try {
+      const result = await getFriendCallable('getFriendOverview')({
+        targetUid: member.uid,
+        tripId: state.activeTripId,
+      });
+      if (requestId !== tripMemberPickerRequestId
+        || tripMembersPopover.classList.contains('hidden')
+        || tripMembersPopover.classList.contains('is-closing')) return;
+      setTripMemberPickerRelationship(member, result.data?.relationship || 'none');
+    } catch (error) {
+      console.error(`Could not check friend status for trip member ${member.name}`, error);
+      if (requestId !== tripMemberPickerRequestId
+        || tripMembersPopover.classList.contains('hidden')
+        || tripMembersPopover.classList.contains('is-closing')) return;
+      setTripMemberPickerRelationship(
+        member,
+        'unavailable',
+        friendText('Could not check friend status.', '無法確認朋友狀態。'),
+      );
+    }
+  }));
+  if (requestId === tripMemberPickerRequestId
+    && !tripMembersPopover.classList.contains('hidden')
+    && !tripMembersPopover.classList.contains('is-closing')) {
+    tripMembersStatus.textContent = '';
+  }
+}
+
+function openTripMembersPicker(trigger) {
+  if (tripMemberPickerCloseTimer !== null) {
+    clearTimeout(tripMemberPickerCloseTimer);
+    tripMemberPickerCloseTimer = null;
+  }
+  tripMemberPickerReturnFocus = trigger || document.activeElement;
+  tripMembersPopover.classList.remove('hidden', 'is-closing', 'is-open');
+  tripMembersPopover.removeAttribute('inert');
+  tripMembersPopover.setAttribute('aria-hidden', 'false');
+  setTripMemberPickerExpanded(true);
+  requestAnimationFrame(() => {
+    if (!tripMembersPopover.classList.contains('hidden')
+      && !tripMembersPopover.classList.contains('is-closing')) {
+      tripMembersPopover.classList.add('is-open');
+    }
+  });
+  updateTripFriendInvitePicker();
+  tripMemberPickerNameInput.value = '';
+  tripMemberPickerInviteSelect.value = '';
+  tripMemberPickerInviteStatus.textContent = '';
+  setTripMemberPickerEntryMode('friend');
+  const members = renderTripMemberPickerRows();
+  tripMemberPickerMembersSignature = getTripMemberPickerMembersSignature();
+  tripMembersStatus.textContent = '';
+  void loadTripMemberPickerRelationships(members);
+}
+
+function closeTripMembersPicker(restoreFocus = true) {
+  if (tripMembersPopover.classList.contains('hidden')) return;
+  tripMemberPickerMembersSignature = '';
+  if (!tripMembersPopover.classList.contains('is-closing')) {
+    tripMembersPopover.classList.remove('is-open');
+    tripMembersPopover.classList.add('is-closing');
+    tripMembersPopover.setAttribute('inert', '');
+    tripMembersPopover.setAttribute('aria-hidden', 'true');
+    const closeDelay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 200;
+    tripMemberPickerCloseTimer = window.setTimeout(() => {
+      tripMembersPopover.classList.remove('is-closing');
+      tripMembersPopover.classList.add('hidden');
+      tripMemberPickerCloseTimer = null;
+    }, closeDelay);
+  }
+  tripMemberPickerRequestId += 1;
+  setTripMemberPickerExpanded(false);
+  if (restoreFocus && tripMemberPickerReturnFocus?.isConnected) tripMemberPickerReturnFocus.focus();
+  tripMemberPickerReturnFocus = null;
+}
+
+async function sendTripMemberPickerRequest(member) {
+  if (!member.uid || !['none', 'declined', 'incoming-pending'].includes(member.relationship)) return;
+  const previousRelationship = member.relationship;
+  member.action.disabled = true;
+  member.status.hidden = false;
+  member.status.textContent = friendText('Updating friend request…', '正在更新交友邀請…');
+  try {
+    const result = previousRelationship === 'incoming-pending'
+      ? await getFriendCallable('respondToFriendRequest')({ senderUid: member.uid, accept: true })
+      : await getFriendCallable('sendFriendRequest')({
+        targetUid: member.uid,
+        tripId: state.activeTripId,
+      });
+    const relationship = result.data?.relationship || 'outgoing-pending';
+    setTripMemberPickerRelationship(member, relationship);
+    try {
+      await loadFriendOverview(true);
+    } catch (error) {
+      console.error('Friend request changed, but friend count could not refresh', error);
+      member.status.hidden = false;
+      member.status.textContent = friendText(
+        'Request updated, but friend count could not refresh.',
+        '邀請已更新，但無法重新載入朋友數量。',
+      );
+    }
+  } catch (error) {
+    console.error('Could not update trip member friend request', error);
+    setTripMemberPickerRelationship(
+      member,
+      previousRelationship,
+      friendText('Could not update friend request. Try again.', '無法更新交友邀請，請再試一次。'),
+    );
+  }
 }
 
 function renderUserProfile() {
@@ -4142,6 +4573,43 @@ function hideAmbientNotificationToast(advance = true) {
   }
 }
 
+let successConfettiLayer = null;
+
+function fireSuccessConfetti(target = null) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+
+  const bounds = target instanceof Element ? target.getBoundingClientRect() : null;
+  const originX = bounds?.width ? bounds.left + bounds.width / 2 : window.innerWidth / 2;
+  const originY = bounds?.height ? bounds.top + bounds.height / 2 : window.innerHeight / 2;
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--theme-accent').trim();
+  const colors = [accent || '#0071e3', '#e8b94f', '#d97791', '#244798', '#36b77a'];
+  const layer = document.createElement('div');
+  layer.className = 'success-confetti-layer';
+  layer.setAttribute('aria-hidden', 'true');
+
+  successConfettiLayer?.remove();
+  successConfettiLayer = layer;
+  for (let index = 0; index < 28; index += 1) {
+    const angle = Math.random() * Math.PI * 2;
+    const distance = 80 + Math.random() * 130;
+    const particle = document.createElement('span');
+    particle.style.left = `${originX}px`;
+    particle.style.top = `${originY}px`;
+    particle.style.setProperty('--confetti-x', `${Math.round(Math.cos(angle) * distance)}px`);
+    particle.style.setProperty('--confetti-y', `${Math.round(Math.sin(angle) * distance + 30)}px`);
+    particle.style.setProperty('--confetti-rotate', `${Math.round((Math.random() - 0.5) * 540)}deg`);
+    particle.style.setProperty('--confetti-delay', `${Math.round(Math.random() * 80)}ms`);
+    particle.style.setProperty('--confetti-color', colors[index % colors.length]);
+    particle.style.setProperty('--confetti-size', `${4 + Math.round(Math.random() * 4)}px`);
+    layer.appendChild(particle);
+  }
+  document.body.appendChild(layer);
+  window.setTimeout(() => {
+    if (successConfettiLayer === layer) successConfettiLayer = null;
+    layer.remove();
+  }, 1100);
+}
+
 function showItineraryDayCompleteToast(completedCount, remainingCount, tripStampUnlocked = false, multipleTripStamps = false) {
   if (!itineraryDayCompleteToast) return;
   clearTimeout(itineraryDayCompleteToastTimer);
@@ -4159,6 +4627,7 @@ function showItineraryDayCompleteToast(completedCount, remainingCount, tripStamp
     .replace('{remaining}', String(remainingCount));
   itineraryDayCompleteToast.setAttribute('aria-hidden', 'false');
   itineraryDayCompleteToast.classList.add('is-visible');
+  if (remainingCount === 0 || tripStampUnlocked) fireSuccessConfetti();
   itineraryDayCompleteToastTimer = window.setTimeout(() => {
     itineraryDayCompleteToast.classList.remove('is-visible');
     itineraryDayCompleteToast.setAttribute('aria-hidden', 'true');
@@ -4461,12 +4930,17 @@ async function loadFriendOverview(force = false, includeFriends = false) {
     return friendOverviewCache;
   }
   const requestFriends = includeFriends && !account.anonymous;
-  if (friendOverviewPromise) {
-    if (!force) return friendOverviewPromise;
+  while (friendOverviewPromise) {
+    const pendingRequest = friendOverviewPromiseRequest;
+    if (!force
+      && pendingRequest?.uid === account.uid
+      && pendingRequest.tripId === tripId
+      && (!requestFriends || pendingRequest.includesFriends)) return friendOverviewPromise;
+    const pendingPromise = friendOverviewPromise;
     try {
-      await friendOverviewPromise;
+      await pendingPromise;
     } catch (error) {
-      console.error('Previous friend overview request failed before refresh', error);
+      console.error('Previous friend overview request failed before retry', error);
     }
   }
   if (!force
@@ -4475,18 +4949,24 @@ async function loadFriendOverview(force = false, includeFriends = false) {
     && Date.now() - friendOverviewFetchedAt < 60000
     && (!requestFriends || friendOverviewCache.friendsLoaded)) return friendOverviewCache;
 
-  friendOverviewPromise = (async () => {
+  const request = { uid: account.uid, tripId, includesFriends: requestFriends };
+  const requestToken = {};
+  const pendingPromise = Promise.resolve().then(async () => {
     try {
       const result = await getFriendCallable('getFriendOverview')({
         currentTripId: tripId,
         includeFriends: requestFriends,
       });
+      const hasMatchingCache = friendOverviewCache.uid === account.uid
+        && friendOverviewCache.tripId === tripId;
       const overview = {
         uid: account.uid,
         tripId,
         friendCount: Number.isInteger(result.data?.friendCount) ? Math.max(0, result.data.friendCount) : 0,
-        friends: Array.isArray(result.data?.friends) ? result.data.friends : [],
-        friendsLoaded: requestFriends,
+        friends: requestFriends
+          ? (Array.isArray(result.data?.friends) ? result.data.friends : [])
+          : (hasMatchingCache ? friendOverviewCache.friends : []),
+        friendsLoaded: requestFriends || (hasMatchingCache && friendOverviewCache.friendsLoaded),
         incomingRequests: Array.isArray(result.data?.incomingRequests) ? result.data.incomingRequests : [],
         incomingTripInvitations: Array.isArray(result.data?.incomingTripInvitations) ? result.data.incomingTripInvitations : [],
         notifications: normalizeSystemNotifications(result.data?.notifications, tripId),
@@ -4504,10 +4984,15 @@ async function loadFriendOverview(force = false, includeFriends = false) {
       }
       return overview;
     } finally {
-      friendOverviewPromise = null;
+      if (friendOverviewPromiseRequest?.token === requestToken) {
+        friendOverviewPromise = null;
+        friendOverviewPromiseRequest = null;
+      }
     }
-  })();
-  return friendOverviewPromise;
+  });
+  friendOverviewPromise = pendingPromise;
+  friendOverviewPromiseRequest = { ...request, token: requestToken };
+  return pendingPromise;
 }
 
 function setFriendRequestStatus(message) {
@@ -5144,8 +5629,139 @@ function closeFriendList() {
   if (friendListReturnFocus?.isConnected) friendListReturnFocus.focus();
 }
 
-let friendRemoveHoldTimer = null;
-let friendRemoveHoldCompleted = false;
+function bindSlideConfirm(slider, onConfirm) {
+  const label = slider.querySelector('.sld-say');
+  const doneLabel = slider.querySelector('.sld-done-label');
+  let progress = 0;
+  let drag = null;
+  let completed = false;
+  let settleTimer = null;
+
+  const travel = () => Math.max(1, slider.clientWidth - 56);
+  const setProgress = (value) => {
+    progress = Math.min(1, Math.max(0, value));
+    slider.style.setProperty('--slide-x', `${progress * travel()}px`);
+    slider.style.setProperty('--slide-progress', String(progress));
+    label.style.opacity = String(Math.max(0, 1 - progress * 1.8));
+    slider.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+    slider.setAttribute('aria-valuetext', `${Math.round(progress * 100)}%`);
+  };
+  const reset = () => {
+    if (settleTimer !== null) window.clearTimeout(settleTimer);
+    drag = null;
+    completed = false;
+    slider.classList.add('is-settling');
+    slider.removeAttribute('data-done');
+    slider.removeAttribute('aria-disabled');
+    slider.tabIndex = 0;
+    slider.style.setProperty('--slide-anchor', '0px');
+    setProgress(0);
+    settleTimer = window.setTimeout(() => {
+      slider.classList.remove('is-settling');
+      settleTimer = null;
+    }, 340);
+  };
+  const finish = () => {
+    if (completed || progress < 1) return;
+    completed = true;
+    if (settleTimer !== null) window.clearTimeout(settleTimer);
+    slider.classList.remove('is-settling');
+    slider.dataset.done = 'true';
+    slider.setAttribute('aria-disabled', 'true');
+    slider.setAttribute('aria-valuenow', '100');
+    slider.setAttribute('aria-valuetext', doneLabel.textContent);
+    slider.tabIndex = -1;
+    slider.style.setProperty('--slide-anchor', `${travel()}px`);
+    slider.style.setProperty('--slide-x', '0px');
+    slider.style.setProperty('--slide-progress', '0');
+    label.style.opacity = '0';
+    onConfirm();
+  };
+  const onPointerMove = (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    event.preventDefault();
+    const distance = (event.clientX - drag.x) / drag.scale / travel();
+    setProgress(drag.progress + distance);
+  };
+  const onPointerUp = (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    drag = null;
+    if (progress === 1) finish();
+    else reset();
+  };
+  const onPointerCancel = (event) => {
+    if (drag && event.pointerId === drag.id) reset();
+  };
+  const onPointerDown = (event) => {
+    if (completed || slider.getAttribute('aria-disabled') === 'true'
+      || event.button !== 0 || event.isPrimary === false
+      || !(event.target instanceof Element) || !event.target.closest('.sld-grip')) return;
+    event.preventDefault();
+    if (settleTimer !== null) window.clearTimeout(settleTimer);
+    settleTimer = null;
+    slider.classList.remove('is-settling');
+    slider.focus({ preventScroll: true });
+    const bounds = slider.getBoundingClientRect();
+    drag = {
+      id: event.pointerId,
+      x: event.clientX,
+      progress,
+      scale: bounds.width / (slider.offsetWidth || 1),
+    };
+  };
+  const onKeyDown = (event) => {
+    if (completed) return;
+    let next;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowUp':
+        next = progress + 0.1;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        next = progress - 0.1;
+        break;
+      case 'PageUp':
+        next = progress + 0.25;
+        break;
+      case 'PageDown':
+        next = progress - 0.25;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    setProgress(next);
+    if (progress === 1) finish();
+  };
+
+  slider.addEventListener('pointerdown', onPointerDown);
+  slider.addEventListener('keydown', onKeyDown);
+  slider.addEventListener('contextmenu', (event) => event.preventDefault());
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerCancel);
+  window.addEventListener('blur', () => { if (drag && !completed) reset(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && drag && !completed) reset();
+  });
+  setProgress(0);
+  return { reset };
+}
+
+const friendRemoveSliderControl = bindSlideConfirm(friendRemoveSlider, () => {
+  const message = friendText('Removing friend…', '正在移除朋友…');
+  friendRemoveSlider.querySelector('.sld-done-label').textContent = message;
+  friendRemoveStatus.textContent = message;
+  friendRemoveStatus.classList.add('visually-hidden');
+  void confirmFriendRemoval();
+});
 
 function openFriendRemoveConfirmation(friend, trigger) {
   pendingFriendRemoval = friend;
@@ -5155,82 +5771,35 @@ function openFriendRemoveConfirmation(friend, trigger) {
     `Remove ${friend.name} from your friends? Your shared plans and trip access will stay unchanged.`,
     `確定要從朋友清單移除 ${friend.name} 嗎？你們的共同行程和行程存取權不會改變。`,
   );
-  resetFriendRemoveHold();
+  resetFriendRemoveSlider();
   friendRemoveCancel.textContent = friendText('Cancel', '取消');
   friendRemoveModal.classList.remove('hidden');
-  requestAnimationFrame(() => friendRemoveHoldButton.focus());
+  requestAnimationFrame(() => friendRemoveSlider.focus());
 }
 
 function closeFriendRemoveConfirmation() {
   friendRemoveModal.classList.add('hidden');
-  resetFriendRemoveHold();
+  resetFriendRemoveSlider();
   pendingFriendRemoval = null;
   if (friendRemoveReturnFocus?.isConnected) friendRemoveReturnFocus.focus();
   else closeFriendListBtn.focus();
   friendRemoveReturnFocus = null;
 }
 
-function getFriendRemoveHoldDurationMs() {
-  const duration = Number.parseFloat(
-    getComputedStyle(friendRemoveHoldButton).getPropertyValue('--trip-remove-hold-duration'),
+function resetFriendRemoveSlider(preserveStatus = false) {
+  friendRemoveSliderControl.reset();
+  friendRemoveSlider.setAttribute('aria-label', friendText(
+    'Slide to confirm friend removal',
+    '滑動以確認移除朋友',
+  ));
+  friendRemoveSlideHint.textContent = friendText(
+    'Slide the control all the way to confirm removing this friend.',
+    '將控制鈕滑到底端以確認移除朋友。',
   );
-  return Number.isFinite(duration) && duration > 0 ? duration : 1500;
-}
-
-function setFriendRemoveHoldLabel(text) {
-  friendRemoveHoldLabel.textContent = text;
-  friendRemoveHoldFillLabel.textContent = text;
-}
-
-function resetFriendRemoveHold(preserveStatus = false) {
-  if (friendRemoveHoldTimer !== null) {
-    clearTimeout(friendRemoveHoldTimer);
-    friendRemoveHoldTimer = null;
-  }
-  friendRemoveHoldCompleted = false;
-  friendRemoveHoldButton.classList.remove('is-holding', 'is-complete');
-  friendRemoveHoldButton.disabled = false;
-  friendRemoveHoldButton.removeAttribute('aria-busy');
-  setFriendRemoveHoldLabel(friendText('Hold to remove friend', '按住以移除朋友'));
-  friendRemoveHoldHint.textContent = friendText(
-    'Press and hold for {seconds} seconds to remove this friend.',
-    '請按住 {seconds} 秒以移除這位朋友。',
-  ).replace('{seconds}', String(getFriendRemoveHoldDurationMs() / 1000));
+  friendRemoveSlider.querySelector('.sld-say').textContent = friendText('Slide to confirm', '滑動以確認');
+  friendRemoveSlider.querySelector('.sld-done-label').textContent = friendText('Removing friend…', '正在移除朋友…');
   friendRemoveStatus.classList.remove('visually-hidden');
   if (!preserveStatus) friendRemoveStatus.textContent = '';
-}
-
-function cancelFriendRemoveHold() {
-  if (friendRemoveHoldTimer === null) return;
-  clearTimeout(friendRemoveHoldTimer);
-  friendRemoveHoldTimer = null;
-  friendRemoveHoldButton.classList.remove('is-holding', 'is-complete');
-  setFriendRemoveHoldLabel(friendText('Hold to remove friend', '按住以移除朋友'));
-  friendRemoveStatus.textContent = '';
-  friendRemoveStatus.classList.remove('visually-hidden');
-}
-
-function startFriendRemoveHold(event) {
-  if (event.type === 'pointerdown' && event.button !== 0) return;
-  if (friendRemoveHoldTimer !== null || friendRemoveHoldCompleted || friendRemoveHoldButton.disabled) return;
-
-  event.preventDefault();
-  friendRemoveHoldButton.classList.add('is-holding');
-  setFriendRemoveHoldLabel(friendText('Keep holding…', '請持續按住…'));
-  friendRemoveStatus.textContent = friendText('Keep holding…', '請持續按住…');
-  friendRemoveStatus.classList.add('visually-hidden');
-  friendRemoveHoldTimer = window.setTimeout(() => {
-    friendRemoveHoldTimer = null;
-    friendRemoveHoldCompleted = true;
-    friendRemoveHoldButton.classList.remove('is-holding');
-    friendRemoveHoldButton.classList.add('is-complete');
-    friendRemoveHoldButton.disabled = true;
-    friendRemoveHoldButton.setAttribute('aria-busy', 'true');
-    setFriendRemoveHoldLabel(friendText('Removing friend…', '正在移除朋友…'));
-    friendRemoveStatus.textContent = friendText('Removing friend…', '正在移除朋友…');
-    friendRemoveStatus.classList.add('visually-hidden');
-    void confirmFriendRemoval();
-  }, getFriendRemoveHoldDurationMs());
 }
 
 async function confirmFriendRemoval() {
@@ -5254,7 +5823,7 @@ async function confirmFriendRemoval() {
     closeFriendRemoveConfirmation();
   } catch (error) {
     console.error('Could not remove friend', error);
-    resetFriendRemoveHold(true);
+    resetFriendRemoveSlider(true);
     friendRemoveStatus.textContent = friendText(
       'Could not remove this friend. Try again.',
       '無法移除這位朋友，請再試一次。',
@@ -5370,9 +5939,7 @@ async function refreshTripMemberRelationship() {
       target.avatarId = memberProfile.avatarId;
       const memberAvatarKey = target.uid || target.name.trim().toLocaleLowerCase();
       tripMemberAvatarOverrides.set(memberAvatarKey, target.avatarId);
-      const tripMemberAvatar = [...tripMemberAvatars.querySelectorAll('.trip-member-avatar')]
-        .find((image) => image.dataset.memberIdentity === memberAvatarKey);
-      if (tripMemberAvatar) setTravelerAvatarImage(tripMemberAvatar, target.avatarId, target.name);
+      renderTripMemberAvatars();
       setTravelerAvatarImage(tripMemberProfileAvatar, target.avatarId, target.name);
     }
     tripMemberProfilePersonality.textContent = getTravelerPersonalityLabel(memberProfile?.travelerPersonality);
@@ -5723,28 +6290,65 @@ friendRequestsModal.addEventListener('click', (event) => {
 friendListModal.addEventListener('click', (event) => {
   if (event.target === friendListModal) closeFriendList();
 });
+document.addEventListener('pointerdown', (event) => {
+  if (tripMembersPopover.classList.contains('hidden')) return;
+  const target = event.target instanceof Element ? event.target : null;
+  const inviteMenu = tripMemberPickerInviteWidget
+    && !tripMemberPickerInviteWidget.menu.hidden
+    && tripMemberPickerInviteWidget.menu.parentElement === document.body
+    ? tripMemberPickerInviteWidget.menu
+    : null;
+  if (target
+    && (tripMembersPopover.contains(target)
+      || target.closest('.trip-member-avatar-overflow')
+      || inviteMenu?.contains(target))) return;
+  closeTripMembersPicker(false);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (itineraryShareMenu.classList.contains('hidden')) return;
+  const target = event.target instanceof Node ? event.target : null;
+  if (target && itineraryShareMenuAnchor.contains(target)) return;
+  closeItineraryShareMenu(false);
+});
+itineraryShareMenuAnchor.addEventListener('focusout', (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  const touchFocusedOption = target?.closest('.itinerary-share-menu-option')
+    && (!event.relatedTarget || event.relatedTarget === document.body);
+  if (itineraryShareMenu.classList.contains('hidden')
+    || touchFocusedOption
+    || (event.relatedTarget && itineraryShareMenuAnchor.contains(event.relatedTarget))) return;
+  requestAnimationFrame(() => {
+    if (itineraryShareMenu.classList.contains('hidden')
+      || itineraryShareMenu.classList.contains('is-closing')
+      || itineraryShareMenuAnchor.contains(document.activeElement)) return;
+    closeItineraryShareMenu(false);
+  });
+});
+tripMemberStrip.addEventListener('focusout', (event) => {
+  if (tripMembersPopover.classList.contains('hidden')
+    || (event.relatedTarget && tripMemberStrip.contains(event.relatedTarget))) return;
+  const inviteMenu = tripMemberPickerInviteWidget
+    && !tripMemberPickerInviteWidget.menu.hidden
+    && tripMemberPickerInviteWidget.menu.parentElement === document.body
+    ? tripMemberPickerInviteWidget.menu
+    : null;
+  if (inviteMenu && event.relatedTarget instanceof Node && inviteMenu.contains(event.relatedTarget)) return;
+  const blurredTarget = event.target;
+  requestAnimationFrame(() => {
+    if (tripMembersPopover.classList.contains('hidden')
+      || tripMembersPopover.classList.contains('is-closing')
+      || inviteMenu?.contains(document.activeElement)
+      || !blurredTarget.isConnected
+      || tripMemberStrip.contains(document.activeElement)
+      || document.activeElement === document.body) return;
+    closeTripMembersPicker(false);
+  });
+});
 travelerCountriesDialog.addEventListener('click', (event) => {
   if (event.target === travelerCountriesDialog) travelerCountriesDialog.close();
 });
 friendRemoveModal.addEventListener('click', (event) => {
   if (event.target === friendRemoveModal) closeFriendRemoveConfirmation();
-});
-friendRemoveHoldButton.addEventListener('pointerdown', startFriendRemoveHold);
-friendRemoveHoldButton.addEventListener('pointerup', cancelFriendRemoveHold);
-friendRemoveHoldButton.addEventListener('pointercancel', cancelFriendRemoveHold);
-friendRemoveHoldButton.addEventListener('pointerleave', cancelFriendRemoveHold);
-friendRemoveHoldButton.addEventListener('blur', cancelFriendRemoveHold);
-friendRemoveHoldButton.addEventListener('contextmenu', (event) => event.preventDefault());
-friendRemoveHoldButton.addEventListener('keydown', (event) => {
-  if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) startFriendRemoveHold(event);
-});
-friendRemoveHoldButton.addEventListener('keyup', (event) => {
-  if (event.key === ' ' || event.key === 'Enter') cancelFriendRemoveHold();
-});
-window.addEventListener('pointerup', cancelFriendRemoveHold);
-window.addEventListener('blur', cancelFriendRemoveHold);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') cancelFriendRemoveHold();
 });
 closeTripMemberProfileBtn.addEventListener('click', closeTripMemberProfile);
 tripMemberProfileModal.addEventListener('click', (event) => {
@@ -5771,8 +6375,12 @@ document.addEventListener('keydown', (event) => {
       tripMemberPassportDialog.close();
       return;
     }
-    if (tripMemberAvatars?.classList.contains('is-expanded')) {
-      setTripMemberAvatarsExpanded(false);
+    if (!itineraryShareMenu.classList.contains('hidden')) {
+      closeItineraryShareMenu();
+      return;
+    }
+    if (!tripMembersPopover.classList.contains('hidden')) {
+      closeTripMembersPicker();
       return;
     }
     if (!friendRemoveModal.classList.contains('hidden')) {
@@ -6056,6 +6664,7 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     sectionTitle.textContent = title;
     const tiles = document.createElement('div');
     tiles.className = 'avatar-feature-tiles';
+    if (layerKey === 'hairColor') tiles.classList.add('avatar-hair-color-grid');
     [...options].sort((first, second) => first.index - second.index).forEach((option) => {
       const value = option.value ?? option.index;
       const tile = document.createElement('button');
@@ -6205,14 +6814,14 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
     status.className = 'traveler-cover-palette-status';
     status.setAttribute('aria-live', 'polite');
     [
-      ['lagoon', 'profilePaletteLagoon'],
       ['citrus', 'profilePaletteCitrus'],
+      ['lagoon', 'profilePaletteLagoon'],
+      ['aurora', 'profilePaletteAurora'],
       ['coast', 'profilePaletteCoast'],
+      ['midnight', 'profilePaletteMidnight'],
+      ['orchid', 'profilePaletteOrchid'],
       ['dusk', 'profilePaletteDusk'],
       ['ember', 'profilePaletteEmber'],
-      ['orchid', 'profilePaletteOrchid'],
-      ['aurora', 'profilePaletteAurora'],
-      ['midnight', 'profilePaletteMidnight'],
     ].forEach(([palette, labelKey]) => {
       const option = document.createElement('button');
       option.type = 'button';
@@ -6265,7 +6874,7 @@ function renderTravelerAvatarGrid(targetGrid = travelerAvatarGrid) {
         createGeneratedFeatureSection('Hair styles', 'hair', 'hairLayer', availableHairOptions),
         createGeneratedFeatureSection('Hair color', 'color', 'hairColor', AVATAR_RENDERER.colors.hair.map((value, index) => ({
           index,
-          name: ['Black', 'Dark brown', 'Brown', 'Caramel', 'Golden blonde', 'Silver', 'Copper', 'Auburn'][index],
+          name: ['Black', 'Dark brown', 'Brown', 'Auburn', 'Copper', 'Caramel', 'Golden blonde', 'Silver'][index],
           value,
         }))),
       ),
@@ -7224,8 +7833,16 @@ function openProfileFromAvatar() {
 conflictResolutionToggle.checked = state.conflictResolutionAssistance !== false;
 conflictResolutionToggle.addEventListener('change', () => {
   state.conflictResolutionAssistance = conflictResolutionToggle.checked;
-  saveState();
-  render();
+  try {
+    localStorage.setItem(SCHEDULE_CONFLICT_ASSISTANCE_KEY, String(state.conflictResolutionAssistance));
+  } catch (error) {
+    console.warn('Could not save conflict support preference', error);
+  }
+  saveState({ scheduleCloudSave: false });
+  const selectedDate = getTripDays()[selectedDayIndex];
+  renderScheduleConflictAlerts(selectedDate
+    ? state.activities.filter((activity) => isActivityOnDate(activity, selectedDate))
+    : []);
 });
 
 function setTodayCardVisible(isVisible, persist = false) {
@@ -7552,14 +8169,28 @@ function updateCollaborationStatus(status) {
 }
 
 function updateTripPrivacyChoice(isOwner, isPrivate) {
-  tripPrivacyChoice.classList.toggle('hidden', !isOwner);
-  tripPinEnabledInput.checked = isPrivate;
-  tripOwnerPinField.classList.toggle('hidden', !isPrivate);
-  tripPrivacySettings.classList.toggle('hidden', !isOwner || !isPrivate);
+  const canManage = isOwner && canManageTripPrivacy();
+  tripPrivacyChoice.classList.toggle('hidden', !canManage);
+  tripPinEnabledInput.checked = canManage && isPrivate;
+  tripPinEnabledInput.disabled = !canManage;
+  tripOwnerPinField.classList.toggle('hidden', !canManage || !isPrivate);
+  tripOwnerPinInput.disabled = !canManage;
+  tripOwnerPinVisibility.disabled = !canManage;
+  if (!canManage) tripOwnerPinVisibility.hidden = true;
+  tripPrivacySettings.classList.toggle('hidden', !canManage || !isPrivate);
+  if (!canManage) tripPrivacyStatus.textContent = '';
   updateTripOwnerPinDigits();
   tripPrivacyChoice.querySelectorAll('[data-trip-privacy]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.tripPrivacy === (isPrivate ? 'private' : 'public')));
   });
+}
+
+function canManageTripPrivacy() {
+  const uid = window.itinerarySync?.getCurrentUser?.()?.uid || '';
+  return creatingTripDraft || Boolean(uid && (
+    activeTripOwnerUid === uid
+    || (ownershipUid === uid && ownedTripIds.has(state.activeTripId))
+  ));
 }
 
 function hasUnmatchedLegacyAttachments(localTrip, remoteTrip) {
@@ -7868,6 +8499,26 @@ tripRecoveryDialog.addEventListener('close', () => {
   tripRecoveryContext = null;
 });
 
+function preserveNewerActivityCompletions(localActivities, remoteActivities) {
+  if (!Array.isArray(remoteActivities)) return remoteActivities;
+  const localActivitiesById = new Map(
+    (Array.isArray(localActivities) ? localActivities : [])
+      .filter((activity) => activity && typeof activity.id === 'string')
+      .map((activity) => [activity.id, activity]),
+  );
+  return remoteActivities.map((remoteActivity) => {
+    const localActivity = localActivitiesById.get(remoteActivity?.id);
+    const localUpdatedAt = Number(localActivity?.completionUpdatedAt) || 0;
+    const remoteUpdatedAt = Number(remoteActivity?.completionUpdatedAt) || 0;
+    if (!localActivity || localUpdatedAt <= remoteUpdatedAt) return remoteActivity;
+    return {
+      ...remoteActivity,
+      completed: Boolean(localActivity.completed),
+      completionUpdatedAt: localUpdatedAt,
+    };
+  });
+}
+
 function applyRemoteTrip(remoteState) {
   if (!remoteState || typeof remoteState !== 'object') return;
   if (saveRevisionTripId === state.activeTripId && localSaveRevision > syncedSaveRevision) {
@@ -7886,8 +8537,9 @@ function applyRemoteTrip(remoteState) {
   const tripLibrary = state.tripLibrary || [];
   const activeTripId = state.activeTripId;
   const remotePackingBoardItemCount = Array.isArray(remoteState.packingBoardItems) ? remoteState.packingBoardItems.length : 0;
+  const activities = preserveNewerActivityCompletions(state.activities, remoteState.activities);
   Object.keys(state).forEach((key) => delete state[key]);
-  Object.assign(state, remoteState, { tripLibrary, activeTripId });
+  Object.assign(state, remoteState, { activities, tripLibrary, activeTripId });
   if (!creatingTripDraft) syncCurrentTripToLibrary();
   persistStateLocally({ cloudSaved: true });
   init(false, selectedDate);
@@ -7901,6 +8553,7 @@ async function connectActiveTrip() {
   const tripId = state.activeTripId;
   activeAccessMembers = {};
   activeTripOwnerUid = '';
+  activeTripAccessUid = '';
   const shareUrl = new URL(window.location.href);
   shareUrl.searchParams.set('trip', tripId);
   window.history.replaceState(null, '', shareUrl);
@@ -7933,6 +8586,7 @@ async function connectActiveTrip() {
       setTripLikeSummary(tripId, { isMember: access.access === true });
       setTripOwnership(tripId, access.owner === true, access.uid);
       activeTripPinEnabled = access.pinEnabled === true;
+      activeTripAccessUid = access.access === true ? access.uid || '' : '';
       if (!creatingTripDraft && (activeTripAccessId !== tripId || tripSettings.classList.contains('hidden'))) {
         resetTripOwnerPin();
         updateTripPrivacyChoice(access.owner === true, activeTripPinEnabled);
@@ -7943,6 +8597,7 @@ async function connectActiveTrip() {
       renderMembers();
     },
     onAccessRevoked: () => {
+      activeTripAccessUid = '';
       setTripLikeSummary(tripId, { isMember: false });
       setTripOwnership(tripId, false, window.itinerarySync.getUid());
       exitCurrentSharedTrip(tripId);
@@ -8072,19 +8727,54 @@ async function shareActiveTripLink() {
       await window.itineraryNative.share(shareData);
       return;
     }
-    if (navigator.share) {
+    if (typeof navigator.share === 'function') {
       await navigator.share(shareData);
       return;
     }
-    await navigator.clipboard.writeText(shareData.url);
-    const originalTitle = itineraryShareTripBtn.title;
-    itineraryShareTripBtn.title = state.language === 'zh' ? '連結已複製' : 'Link copied';
-    setTimeout(() => { itineraryShareTripBtn.title = originalTitle; }, 1800);
+    window.prompt(state.language === 'zh' ? '複製此行程連結' : 'Copy this trip link', shareData.url);
   } catch (error) {
     if (error?.name !== 'AbortError') {
       window.prompt(state.language === 'zh' ? '複製此行程連結' : 'Copy this trip link', shareData.url);
     }
   }
+}
+
+function openItineraryShareMenu() {
+  if (itineraryShareMenuCloseTimer !== null) {
+    clearTimeout(itineraryShareMenuCloseTimer);
+    itineraryShareMenuCloseTimer = null;
+  }
+  itineraryShareMenuAnchor.closest('.itinerary-trip-header')?.classList.add('is-share-menu-open');
+  itineraryShareMenu.classList.remove('hidden', 'is-closing', 'is-open');
+  itineraryShareMenu.removeAttribute('inert');
+  itineraryShareMenu.setAttribute('aria-hidden', 'false');
+  itineraryShareTripBtn.setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => {
+    if (!itineraryShareMenu.classList.contains('hidden')
+      && !itineraryShareMenu.classList.contains('is-closing')) {
+      itineraryShareMenu.classList.add('is-open');
+    }
+  });
+  itineraryShareCopyLinkBtn.focus({ preventScroll: true });
+}
+
+function closeItineraryShareMenu(restoreFocus = true) {
+  if (itineraryShareMenu.classList.contains('hidden')) return;
+  if (!itineraryShareMenu.classList.contains('is-closing')) {
+    itineraryShareMenu.classList.remove('is-open');
+    itineraryShareMenu.classList.add('is-closing');
+    itineraryShareMenu.setAttribute('inert', '');
+    itineraryShareMenu.setAttribute('aria-hidden', 'true');
+    const closeDelay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 180;
+    itineraryShareMenuCloseTimer = window.setTimeout(() => {
+      itineraryShareMenu.classList.remove('is-closing');
+      itineraryShareMenu.classList.add('hidden');
+      itineraryShareMenuAnchor.closest('.itinerary-trip-header')?.classList.remove('is-share-menu-open');
+      itineraryShareMenuCloseTimer = null;
+    }, closeDelay);
+  }
+  itineraryShareTripBtn.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) itineraryShareTripBtn.focus({ preventScroll: true });
 }
 
 function updatePinDigits(input, digits) {
@@ -8216,7 +8906,7 @@ tripAccessForm.addEventListener('submit', async (event) => {
   try {
     if (joining) {
       await window.itinerarySync.joinTrip(state.activeTripId, pin, memberName, userProfile.avatarId);
-      await connectActiveTrip();
+      if (await connectActiveTrip()) fireSuccessConfetti();
     } else {
       await window.itinerarySync.setTripPin(tripPinTargetId || state.activeTripId, pin);
       tripAccessError.classList.add('is-success');
@@ -8228,6 +8918,7 @@ tripAccessForm.addEventListener('submit', async (event) => {
         tripAccessError.textContent = state.language === 'zh' ? `連結已複製。請將密碼 ${pin} 另外傳給朋友。` : `Link copied. Send PIN ${pin} to your friend separately.`;
       }
       if (tripAccessModal.dataset.mode === 'create') closeTripAccessBtn.classList.remove('hidden');
+      fireSuccessConfetti(tripAccessModal.querySelector('.trip-access-modal'));
     }
   } catch (error) {
     tripAccessError.classList.remove('is-success');
@@ -8266,6 +8957,7 @@ function exitCurrentSharedTrip(exitedTripId = state.activeTripId) {
   }
   activeAccessMembers = {};
   activeTripOwnerUid = '';
+  activeTripAccessUid = '';
   tripAccessModal.classList.add('hidden');
   document.body.classList.remove('trip-access-pending');
   clearRequestedTrip();
@@ -8318,6 +9010,16 @@ function init(skipCollaboration = false, selectedDateToRestore = '') {
   if (!Array.isArray(state.aiSearchHistory)) state.aiSearchHistory = [];
   if (!state.walletTargetCurrency) state.walletTargetCurrency = 'HKD';
   if (typeof state.conflictResolutionAssistance !== 'boolean') state.conflictResolutionAssistance = true;
+  try {
+    const savedConflictSupport = localStorage.getItem(SCHEDULE_CONFLICT_ASSISTANCE_KEY);
+    if (savedConflictSupport === 'true' || savedConflictSupport === 'false') {
+      state.conflictResolutionAssistance = savedConflictSupport === 'true';
+    } else {
+      localStorage.setItem(SCHEDULE_CONFLICT_ASSISTANCE_KEY, String(state.conflictResolutionAssistance));
+    }
+  } catch (error) {
+    console.warn('Could not restore conflict support preference', error);
+  }
   if (!Array.isArray(state.cities)) state.cities = [];
   if (!Array.isArray(state.members)) state.members = [];
   if (!state.memberProfiles || typeof state.memberProfiles !== 'object') state.memberProfiles = {};
@@ -8384,7 +9086,6 @@ function cancelNewTripDraft() {
   tripDestinationInput.value = state.tripDestination || '';
   tripStartDateInput.value = state.tripStartDate || '';
   tripEndDateInput.value = state.tripEndDate || '';
-  memberNameInput.value = '';
   renderMembers();
   renderCityPeriods();
 }
@@ -8394,6 +9095,7 @@ function openNewTripSuccessModal() {
   newTripSuccessModal.classList.remove('hidden');
   void newTripSuccessCard.offsetWidth;
   newTripSuccessCard.classList.add('is-celebrating');
+  fireSuccessConfetti(newTripSuccessCard);
   requestAnimationFrame(() => newTripSuccessDoneBtn.focus());
 }
 
@@ -8424,6 +9126,10 @@ settingsBtn.addEventListener('click', () => {
     newTripBtn.click();
     return;
   }
+  if (tripSettings.classList.contains('hidden')) {
+    const isOwner = canManageTripPrivacy();
+    updateTripPrivacyChoice(isOwner, isOwner ? tripPinEnabledInput.checked : activeTripPinEnabled);
+  }
   tripSettings.classList.toggle('hidden');
   setTripSettingsExpanded(!tripSettings.classList.contains('hidden'));
 });
@@ -8432,7 +9138,7 @@ closeSettingsBtn.addEventListener('click', async () => {
   const draftTrip = creatingTripDraft && newTripDraft ? newTripDraft : null;
   const draftPrivacyEnabled = Boolean(draftTrip && tripPinEnabledInput.checked);
   const draftPrivacyPin = draftTrip ? tripOwnerPinInput.value.trim() : '';
-  if (!tripPrivacyChoice.classList.contains('hidden')) {
+  if (canManageTripPrivacy() && !tripPrivacyChoice.classList.contains('hidden')) {
     const enabled = tripPinEnabledInput.checked;
     const pin = tripOwnerPinInput.value.trim();
     if (enabled && (draftTrip || !activeTripPinEnabled) && !/^\d{4}$/.test(pin)) {
@@ -8469,7 +9175,10 @@ closeSettingsBtn.addEventListener('click', async () => {
   }
   tripSettings.classList.add('hidden');
   setTripSettingsExpanded(false);
-  if (!creatingTripDraft || !newTripDraft) return;
+  if (!creatingTripDraft || !newTripDraft) {
+    render();
+    return;
+  }
   const tripLibrary = state.tripLibrary || [];
   const committedTrip = newTripDraft;
   creatingTripDraft = false;
@@ -8511,6 +9220,10 @@ closeSettingsBtn.addEventListener('click', async () => {
 });
 
 tripPrivacyChoice.addEventListener('click', (event) => {
+  if (!canManageTripPrivacy()) {
+    updateTripPrivacyChoice(false, activeTripPinEnabled);
+    return;
+  }
   if (!(event.target instanceof Element)) return;
   const choice = event.target.closest('[data-trip-privacy]');
   if (!choice) return;
@@ -8522,7 +9235,11 @@ tripPrivacyChoice.addEventListener('click', (event) => {
 });
 
 tripPinEnabledInput.addEventListener('change', () => {
-  updateTripPrivacyChoice(!tripPrivacyChoice.classList.contains('hidden'), tripPinEnabledInput.checked);
+  if (!canManageTripPrivacy()) {
+    updateTripPrivacyChoice(false, activeTripPinEnabled);
+    return;
+  }
+  updateTripPrivacyChoice(true, tripPinEnabledInput.checked);
   tripPrivacyStatus.textContent = tripPinEnabledInput.checked
     ? (!creatingTripDraft && activeTripPinEnabled
       ? friendText(
@@ -8577,8 +9294,128 @@ tripOwnerPinVisibility.addEventListener('click', () => {
   tripOwnerPinInput.focus();
 });
 
+let cartPress = null;
+let suppressCartTabClickUntil = 0;
+
+function clearCartPress() {
+  if (!cartPress) return;
+  clearTimeout(cartPress.timer);
+  document.removeEventListener('pointerup', cartPress.release);
+  document.removeEventListener('pointercancel', cartPress.release);
+  document.removeEventListener('pointermove', cartPress.move);
+  cartPress = null;
+}
+
+function positionCartToolsPanel() {
+  const tabBounds = cartTab.getBoundingClientRect();
+  const isMobile = window.matchMedia('(max-width: 959px)').matches;
+  cartToolsPanel.classList.toggle('is-desktop', !isMobile);
+  cartToolsPanel.classList.remove('is-desktop-left');
+
+  if (isMobile) {
+    const halfWidth = cartToolsPanel.offsetWidth / 2;
+    const center = Math.min(window.innerWidth - halfWidth - 12, Math.max(halfWidth + 12, tabBounds.left + tabBounds.width / 2));
+    cartToolsPanel.style.left = `${center}px`;
+    cartToolsPanel.style.top = `${Math.max(12, tabBounds.top - 10)}px`;
+    return;
+  }
+
+  const openLeft = tabBounds.right + cartToolsPanel.offsetWidth + 24 > window.innerWidth;
+  cartToolsPanel.classList.toggle('is-desktop-left', openLeft);
+  cartToolsPanel.style.left = `${openLeft ? tabBounds.left - 12 : tabBounds.right + 12}px`;
+  cartToolsPanel.style.top = `${tabBounds.top + tabBounds.height / 2}px`;
+}
+
+function closeCartToolsPanel(restoreFocus = false) {
+  cartToolsPanel.hidden = true;
+  cartToolsPanel.classList.remove('is-open', 'is-desktop', 'is-desktop-left');
+  cartTab.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) cartTab.focus({ preventScroll: true });
+}
+
+function openCartToolsPanel(focusFirst = false) {
+  cartToolsPanel.hidden = false;
+  positionCartToolsPanel();
+  cartTab.setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => {
+    if (!cartToolsPanel.hidden) cartToolsPanel.classList.add('is-open');
+  });
+  if (focusFirst) cartToolsOptions[0]?.focus({ preventScroll: true });
+}
+
+cartTab.addEventListener('pointerdown', (event) => {
+  if (!event.isPrimary || event.button !== 0) return;
+  clearCartPress();
+
+  const pointerId = event.pointerId;
+  const startX = event.clientX;
+  const startY = event.clientY;
+  const release = (pointerEvent) => {
+    if (pointerEvent.pointerId === pointerId) clearCartPress();
+  };
+  const move = (pointerEvent) => {
+    if (pointerEvent.pointerId === pointerId
+      && Math.hypot(pointerEvent.clientX - startX, pointerEvent.clientY - startY) > 10) {
+      clearCartPress();
+    }
+  };
+  cartPress = {
+    release,
+    move,
+    timer: window.setTimeout(() => {
+      suppressCartTabClickUntil = Date.now() + 700;
+      openCartToolsPanel();
+    }, 520),
+  };
+  document.addEventListener('pointerup', release);
+  document.addEventListener('pointercancel', release);
+  document.addEventListener('pointermove', move);
+});
+
+cartTab.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  suppressCartTabClickUntil = Date.now() + 700;
+  openCartToolsPanel(true);
+});
+cartTab.addEventListener('keydown', (event) => {
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault();
+    openCartToolsPanel(true);
+  }
+});
+cartToolsPanel.addEventListener('click', (event) => {
+  const option = event.target.closest('[data-cart-view]');
+  if (!option) return;
+  const viewName = option.dataset.cartView;
+  closeCartToolsPanel();
+  setActiveAppView(viewName);
+  cartTab.focus({ preventScroll: true });
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!cartToolsPanel.hidden
+    && !cartToolsPanel.contains(event.target)
+    && !cartTab.contains(event.target)) {
+    closeCartToolsPanel();
+  }
+}, true);
+document.addEventListener('keydown', (event) => {
+  if (!cartToolsPanel.hidden && event.key === 'Escape') {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeCartToolsPanel(true);
+  }
+});
+window.addEventListener('resize', () => {
+  if (!cartToolsPanel.hidden) positionCartToolsPanel();
+}, { passive: true });
+
 appTabs.forEach((tab) => {
-  tab.addEventListener('click', () => {
+  tab.addEventListener('click', (event) => {
+    if (tab === cartTab && Date.now() < suppressCartTabClickUntil) {
+      event.preventDefault();
+      return;
+    }
+    closeCartToolsPanel();
     closeMobileSettingsMenu();
     closeMobileTabSearch();
     if (tab.dataset.appTab === 'aitinerary') openAIPlanner();
@@ -9072,6 +9909,7 @@ function getActivityCategoryPillTarget() {
 }
 
 function getCartTutorialTarget(step) {
+  if (step === 'cart-overview') return shoppingHaulCount;
   if (step === 'trip-dates') return emptySetTripDatesBtn;
   if (step === 'trip-date-picker') return tripDateRangeInput._flatpickr?.altInput || tripDateRangeInput;
   if (step === 'trip-date-save') return document.getElementById('closeSettingsBtn');
@@ -9085,11 +9923,13 @@ function getCartTutorialTarget(step) {
   if (step === 'cart-name') return shoppingHaulName;
   if (step === 'cart-save') return shoppingHaulSubmitBtn;
   if (step === 'wallet-add') return addExpenseBtn;
+  if (step === 'wallet-scan') return expenseScanReceiptBtn;
   if (step === 'wallet-name') return document.getElementById('billTitle');
   if (step === 'wallet-amount') return document.getElementById('billAmount');
   if (step === 'wallet-category') return getBillCategoryPillTarget();
   if (step === 'wallet-save') return document.getElementById('expenseSubmitBtn');
   if (step === 'map-overview') return tripMapEl;
+  if (step === 'map-place-search') return mapPlaceSearchToggle;
   if (step === 'map-origin') return spotAChoice;
   if (step === 'map-destination') return spotBChoice;
   if (step === 'map-driving') return document.querySelector('[data-route-mode="DRIVING"]');
@@ -9098,6 +9938,7 @@ function getCartTutorialTarget(step) {
   if (step === 'map-route-details') return document.getElementById('routeSheetHandle');
   if (step === 'map-save') return saveSuggestedRouteBtn;
   if (step === 'itinerary-overview') return getTripDays().length ? dayStrip : document.getElementById('itineraryBannerDestination');
+  if (step === 'itinerary-settings') return settingsBtn;
   if (step === 'itinerary-schedule') {
     return emptyState.getClientRects().length
       ? emptyState
@@ -9116,9 +9957,41 @@ function getCartTutorialTarget(step) {
       || document.getElementById('travelerProfileAvatar');
   }
   if (step === 'profile-trip') return profileTripName;
+  if (step === 'profile-qr') return openProfileQrBtn;
   if (step === 'profile-trips') return document.getElementById('profileTripLibraryTitle');
   if (step === 'profile-settings') return getAppSelectTrigger(document.getElementById('languageSelect'));
   return null;
+}
+
+function updateCartTutorialProgress(step) {
+  const stepIndex = cartTutorialProgressSteps.indexOf(step);
+  if (stepIndex < 0 || !cartTutorialProgressSteps.length) {
+    cartTutorialProgress.classList.add('hidden');
+    cartTutorialContinueBtn.textContent = t('cartTutorialNext');
+    return;
+  }
+
+  const total = cartTutorialProgressSteps.length;
+  const current = stepIndex + 1;
+  const progressText = t('cartTutorialProgressText')
+    .replace('{step}', String(current))
+    .replace('{total}', String(total));
+  cartTutorialProgress.setAttribute('aria-valuemax', String(total));
+  cartTutorialProgress.setAttribute('aria-valuenow', String(current));
+  cartTutorialProgress.setAttribute('aria-valuetext', progressText);
+  cartTutorialProgressText.textContent = progressText;
+  cartTutorialProgress.replaceChildren(...cartTutorialProgressSteps.map((_, index) => {
+    const segment = document.createElement('span');
+    segment.className = 'cart-tutorial-progress-segment';
+    if (index < stepIndex) segment.classList.add('is-complete');
+    if (index === stepIndex) segment.classList.add('is-current');
+    return segment;
+  }));
+  cartTutorialProgress.appendChild(cartTutorialProgressText);
+  cartTutorialProgress.classList.remove('hidden');
+  cartTutorialContinueBtn.textContent = t(
+    current === total ? 'cartTutorialGotIt' : 'cartTutorialNext',
+  );
 }
 
 function positionCartTutorialCoachmark() {
@@ -9294,6 +10167,7 @@ function showCartTutorialStep(step, messageOverride = '') {
         : step.startsWith('profile-') ? 'profileTutorialTitle' : 'cartTutorialTitle';
   cartTutorialCoachmark.querySelector('#cartTutorialTitle').textContent = t(tutorialTitle);
   cartTutorialMessage.textContent = t(messageOverride || ({
+    'cart-overview': 'cartTutorialOverview',
     'trip-dates': 'cartTutorialTripDates',
     'trip-date-picker': 'cartTutorialTripDatePicker',
     'trip-date-save': 'cartTutorialTripDateSave',
@@ -9307,11 +10181,13 @@ function showCartTutorialStep(step, messageOverride = '') {
     'cart-name': 'cartTutorialName',
     'cart-save': 'cartTutorialCartSave',
     'wallet-add': 'walletTutorialAdd',
+    'wallet-scan': 'walletTutorialScanReceipt',
     'wallet-name': 'walletTutorialName',
     'wallet-amount': 'walletTutorialAmount',
     'wallet-category': 'walletTutorialCategory',
     'wallet-save': 'walletTutorialSave',
     'map-overview': 'mapTutorialOverview',
+    'map-place-search': 'mapTutorialPlaceSearch',
     'map-origin': 'mapTutorialOrigin',
     'map-destination': 'mapTutorialDestination',
     'map-driving': 'mapTutorialDriving',
@@ -9320,6 +10196,7 @@ function showCartTutorialStep(step, messageOverride = '') {
     'map-route-details': 'mapTutorialRouteDetails',
     'map-save': 'mapTutorialSave',
     'itinerary-overview': 'itineraryTutorialOverview',
+    'itinerary-settings': 'itineraryTutorialSettings',
     'itinerary-schedule': getTripDays().length ? 'itineraryTutorialSchedule' : 'itineraryTutorialScheduleNoDates',
     'itinerary-add': 'itineraryTutorialAdd',
     'itinerary-date': 'itineraryTutorialDate',
@@ -9331,13 +10208,14 @@ function showCartTutorialStep(step, messageOverride = '') {
     'profile-overview': 'profileTutorialOverview',
     'profile-edit': 'profileTutorialEdit',
     'profile-trip': 'profileTutorialTrip',
+    'profile-qr': 'profileTutorialQr',
     'profile-trips': 'profileTutorialTrips',
     'profile-settings': 'profileTutorialSettings',
   })[step]);
-  const canContinue = ['trip-dates', 'trip-date-picker', 'trip-date-save', 'activity-add', 'activity-date', 'activity-category', 'activity-save', 'cart-add', 'cart-stop', 'cart-url', 'cart-name', 'cart-save', 'wallet-name', 'wallet-amount', 'wallet-category', 'map-overview', 'map-origin', 'map-destination', 'map-driving', 'map-transit', 'map-date-pills', 'map-route-details', 'map-save', 'itinerary-overview', 'itinerary-schedule', 'itinerary-add', 'itinerary-date', 'itinerary-name', 'itinerary-location', 'itinerary-location-suggestions', 'itinerary-category', 'itinerary-save', 'profile-overview', 'profile-edit', 'profile-trip', 'profile-trips', 'profile-settings'].includes(step);
+  const canContinue = ['trip-dates', 'trip-date-picker', 'trip-date-save', 'activity-add', 'activity-date', 'activity-category', 'activity-save', 'cart-overview', 'cart-add', 'cart-stop', 'cart-url', 'cart-name', 'cart-save', 'wallet-name', 'wallet-scan', 'wallet-amount', 'wallet-category', 'map-overview', 'map-place-search', 'map-origin', 'map-destination', 'map-driving', 'map-transit', 'map-date-pills', 'map-route-details', 'map-save', 'itinerary-overview', 'itinerary-settings', 'itinerary-schedule', 'itinerary-add', 'itinerary-date', 'itinerary-name', 'itinerary-location', 'itinerary-location-suggestions', 'itinerary-category', 'itinerary-save', 'profile-overview', 'profile-edit', 'profile-trip', 'profile-qr', 'profile-trips', 'profile-settings'].includes(step);
   cartTutorialContinueBtn.classList.toggle('hidden', !canContinue);
-  cartTutorialContinueBtn.textContent = t('cartTutorialContinue');
-  cartTutorialExitBtn.textContent = t('cartTutorialExit');
+  updateCartTutorialProgress(step);
+  cartTutorialExitBtn.textContent = t('cartTutorialSkip');
   cartTutorialExitBtn.classList.remove('hidden');
 
   const positionTarget = (attempt = 0) => {
@@ -9392,7 +10270,9 @@ function clearCartTutorial(hideCoachmark = true) {
   cartTutorialCurrentTarget = null;
   cartTutorialCurrentStep = '';
   cartTutorialActive = false;
+  cartTutorialProgressSteps = [];
   itineraryTutorialScrollPosition = null;
+  cartTutorialProgress.classList.add('hidden');
   if ([...shoppingHaulActivity.options].some((option) => option.value === '__cart_tutorial_preview__')) {
     renderShoppingHaul();
   }
@@ -9424,7 +10304,7 @@ function finishCartTutorial() {
 function completeCartTutorial() {
   clearCartTutorial(false);
   cartTutorialMessage.textContent = t('cartTutorialComplete');
-  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.textContent = t('cartTutorialGotIt');
   cartTutorialContinueBtn.classList.remove('hidden');
   cartTutorialExitBtn.classList.add('hidden');
   cartTutorialCoachmark.classList.remove('hidden');
@@ -9435,7 +10315,7 @@ function completeCartTutorial() {
 function completeWalletTutorial() {
   clearCartTutorial(false);
   cartTutorialMessage.textContent = t('walletTutorialComplete');
-  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.textContent = t('cartTutorialGotIt');
   cartTutorialContinueBtn.classList.remove('hidden');
   cartTutorialExitBtn.classList.add('hidden');
   cartTutorialCoachmark.classList.remove('hidden');
@@ -9446,7 +10326,7 @@ function completeWalletTutorial() {
 function completeMapTutorial() {
   clearCartTutorial(false);
   cartTutorialMessage.textContent = t('mapTutorialComplete');
-  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.textContent = t('cartTutorialGotIt');
   cartTutorialContinueBtn.classList.remove('hidden');
   cartTutorialExitBtn.classList.add('hidden');
   cartTutorialCoachmark.classList.remove('hidden');
@@ -9457,7 +10337,7 @@ function completeMapTutorial() {
 function completeItineraryTutorial() {
   clearCartTutorial(false);
   cartTutorialMessage.textContent = t('itineraryTutorialComplete');
-  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.textContent = t('cartTutorialGotIt');
   cartTutorialContinueBtn.classList.remove('hidden');
   cartTutorialExitBtn.classList.add('hidden');
   cartTutorialCoachmark.classList.remove('hidden');
@@ -9468,7 +10348,7 @@ function completeItineraryTutorial() {
 function completeProfileTutorial() {
   clearCartTutorial(false);
   cartTutorialMessage.textContent = t('profileTutorialComplete');
-  cartTutorialContinueBtn.textContent = t('cartTutorialDone');
+  cartTutorialContinueBtn.textContent = t('cartTutorialGotIt');
   cartTutorialContinueBtn.classList.remove('hidden');
   cartTutorialExitBtn.classList.add('hidden');
   cartTutorialCoachmark.classList.remove('hidden');
@@ -9485,10 +10365,14 @@ function startCartTutorial() {
   window.visualViewport?.addEventListener('scroll', scheduleCartTutorialPosition);
   if (!itineraryPackingBoard.hidden) tripPackingShortcut.click();
   if (state.activities.some((activity) => activity.category === 'shopping')) {
+    cartTutorialProgressSteps = CART_TUTORIAL_SHOPPING_STEPS;
     setActiveAppView('shopping', true, true);
-    showCartTutorialStep('cart-add');
+    showCartTutorialStep('cart-overview');
     return;
   }
+  cartTutorialProgressSteps = getTripDays().length
+    ? ['activity-add', 'activity-category', 'activity-date', 'activity-save', ...CART_TUTORIAL_SHOPPING_STEPS]
+    : ['trip-dates', 'trip-date-picker', 'trip-date-save', 'activity-add', 'activity-category', 'activity-date', 'activity-save', ...CART_TUTORIAL_SHOPPING_STEPS];
   setActiveAppView('itinerary', true);
   showCartTutorialStep(getTripDays().length ? 'activity-add' : 'trip-dates');
 }
@@ -9496,6 +10380,7 @@ function startCartTutorial() {
 function startWalletTutorial() {
   clearCartTutorial();
   cartTutorialActive = true;
+  cartTutorialProgressSteps = ['wallet-add', 'wallet-scan', 'wallet-name', 'wallet-amount', 'wallet-category', 'wallet-save'];
   window.addEventListener('resize', scheduleCartTutorialPosition);
   window.addEventListener('scroll', scheduleCartTutorialPosition, true);
   window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
@@ -9507,6 +10392,7 @@ function startWalletTutorial() {
 function startMapTutorial() {
   clearCartTutorial();
   cartTutorialActive = true;
+  cartTutorialProgressSteps = ['map-overview', 'map-place-search', 'map-origin', 'map-destination', 'map-driving', 'map-transit', 'map-date-pills', 'map-route-details', 'map-save'];
   window.addEventListener('resize', scheduleCartTutorialPosition);
   window.addEventListener('scroll', scheduleCartTutorialPosition, true);
   window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
@@ -9520,12 +10406,16 @@ function startMapTutorial() {
 function startItineraryTutorial() {
   clearCartTutorial();
   cartTutorialActive = true;
+  cartTutorialProgressSteps = getTripDays().length
+    ? [...ITINERARY_TUTORIAL_CORE_STEPS, ...ITINERARY_TUTORIAL_ACTIVITY_STEPS]
+    : ITINERARY_TUTORIAL_CORE_STEPS;
   window.addEventListener('resize', scheduleCartTutorialPosition);
   window.addEventListener('scroll', scheduleCartTutorialPosition, true);
   window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
   window.visualViewport?.addEventListener('scroll', scheduleCartTutorialPosition);
   if (!itineraryPackingBoard.hidden) tripPackingShortcut.click();
   setActiveAppView('itinerary', true);
+  if (!tripSettings.classList.contains('hidden')) settingsBtn.click();
   resetAppScrollPosition();
   itineraryTutorialScrollPosition = {
     appShellTop: document.querySelector('.app-shell')?.scrollTop || 0,
@@ -9537,6 +10427,7 @@ function startItineraryTutorial() {
 function startProfileTutorial() {
   clearCartTutorial();
   cartTutorialActive = true;
+  cartTutorialProgressSteps = ['profile-overview', 'profile-edit', 'profile-trip', 'profile-qr', 'profile-trips', 'profile-settings'];
   window.addEventListener('resize', scheduleCartTutorialPosition);
   window.addEventListener('scroll', scheduleCartTutorialPosition, true);
   window.visualViewport?.addEventListener('resize', scheduleCartTutorialPosition);
@@ -9549,7 +10440,7 @@ function startProfileTutorial() {
 function continueCartTutorialToShopping() {
   if (!activityModalOverlay.classList.contains('hidden')) closeActivityModal();
   setActiveAppView('shopping', true);
-  showCartTutorialStep('cart-add');
+  showCartTutorialStep('cart-overview');
 }
 
 cartTutorialContinueBtn.addEventListener('click', () => {
@@ -9567,9 +10458,17 @@ cartTutorialContinueBtn.addEventListener('click', () => {
   } else if (cartTutorialCurrentStep === 'activity-add') {
     getCartTutorialActivityAddButton()?.click();
   } else if (['activity-date', 'activity-category', 'activity-save'].includes(cartTutorialCurrentStep)) {
-    continueCartTutorialToShopping();
+    if (cartTutorialCurrentStep === 'activity-category') {
+      showCartTutorialStep('activity-date');
+    } else if (cartTutorialCurrentStep === 'activity-date') {
+      showCartTutorialStep('activity-save');
+    } else {
+      continueCartTutorialToShopping();
+    }
   } else if (cartTutorialCurrentStep === 'cart-add') {
     openShoppingHaulFormBtn.click();
+  } else if (cartTutorialCurrentStep === 'cart-overview') {
+    showCartTutorialStep('cart-add');
   } else if (cartTutorialCurrentStep === 'cart-stop') {
     showCartTutorialStep('cart-url');
   } else if (cartTutorialCurrentStep === 'cart-url') {
@@ -9580,6 +10479,8 @@ cartTutorialContinueBtn.addEventListener('click', () => {
     shoppingHaulModal.classList.add('hidden');
     completeCartTutorial();
   } else if (cartTutorialCurrentStep === 'map-overview') {
+    showCartTutorialStep('map-place-search');
+  } else if (cartTutorialCurrentStep === 'map-place-search') {
     showCartTutorialStep('map-origin');
   } else if (cartTutorialCurrentStep === 'map-origin') {
     showCartTutorialStep('map-destination');
@@ -9596,9 +10497,15 @@ cartTutorialContinueBtn.addEventListener('click', () => {
   } else if (cartTutorialCurrentStep === 'map-save') {
     completeMapTutorial();
   } else if (cartTutorialCurrentStep === 'itinerary-overview') {
+    showCartTutorialStep('itinerary-settings');
+  } else if (cartTutorialCurrentStep === 'itinerary-settings') {
+    if (!tripSettings.classList.contains('hidden')) closeSettingsBtn.click();
     showCartTutorialStep('itinerary-schedule');
   } else if (cartTutorialCurrentStep === 'itinerary-schedule') {
-    if (getTripDays().length) showCartTutorialStep('itinerary-add');
+    if (getTripDays().length) {
+      cartTutorialProgressSteps = [...ITINERARY_TUTORIAL_CORE_STEPS, ...ITINERARY_TUTORIAL_ACTIVITY_STEPS];
+      showCartTutorialStep('itinerary-add');
+    }
     else completeItineraryTutorial();
   } else if (cartTutorialCurrentStep === 'itinerary-add') {
     getCartTutorialActivityAddButton()?.click();
@@ -9620,6 +10527,9 @@ cartTutorialContinueBtn.addEventListener('click', () => {
   } else if (cartTutorialCurrentStep === 'profile-edit') {
     showCartTutorialStep('profile-trip');
   } else if (cartTutorialCurrentStep === 'profile-trip') {
+    showCartTutorialStep('profile-qr');
+  } else if (cartTutorialCurrentStep === 'profile-qr') {
+    if (!profileQrModal.classList.contains('hidden')) closeProfileQr();
     showCartTutorialStep('profile-trips');
   } else if (cartTutorialCurrentStep === 'profile-trips') {
     showCartTutorialStep('profile-settings');
@@ -9627,6 +10537,8 @@ cartTutorialContinueBtn.addEventListener('click', () => {
     completeProfileTutorial();
   } else if (cartTutorialCurrentStep === 'wallet-name') {
     showCartTutorialStep('wallet-amount');
+  } else if (cartTutorialCurrentStep === 'wallet-scan') {
+    showCartTutorialStep('wallet-name');
   } else if (cartTutorialCurrentStep === 'wallet-amount') {
     showCartTutorialStep('wallet-category');
   } else if (cartTutorialCurrentStep === 'wallet-category') {
@@ -9707,14 +10619,18 @@ profileTripName.addEventListener('click', () => {
 
 function closeProfileQr() {
   profileQrModal.classList.add('hidden');
-  openProfileQrBtn.focus();
+  if (profileQrReturnFocus?.isConnected) profileQrReturnFocus.focus();
+  profileQrReturnFocus = null;
 }
 
-openProfileQrBtn.addEventListener('click', () => {
-  renderProfileTripQr();
+function openProfileQr(returnFocus = openProfileQrBtn) {
+  profileQrReturnFocus = returnFocus;
   profileQrModal.classList.remove('hidden');
-  closeProfileQrBtn.focus();
-});
+  closeProfileQrBtn.focus({ preventScroll: true });
+  renderProfileTripQr();
+}
+
+openProfileQrBtn.addEventListener('click', () => openProfileQr());
 
 closeProfileQrBtn.addEventListener('click', closeProfileQr);
 profileQrModal.addEventListener('click', (event) => {
@@ -9725,6 +10641,7 @@ document.addEventListener('keydown', (event) => {
 });
 
 function setActiveAppView(viewName, skipTransition = false, preserveScroll = false) {
+  closeCartToolsPanel();
   const previousView = document.body.dataset.activeView;
   const preservedScroll = preserveScroll ? {
     windowY: window.scrollY,
@@ -9739,6 +10656,7 @@ function setActiveAppView(viewName, skipTransition = false, preserveScroll = fal
   }
   const updateView = () => {
     document.body.dataset.activeView = viewName;
+    const navigationView = viewName === 'packing' ? 'shopping' : viewName;
     updateSettingsButtonLabel();
     appViews.forEach((view) => {
       view.classList.toggle('app-view-hidden', view.dataset.appView !== viewName);
@@ -9760,7 +10678,7 @@ function setActiveAppView(viewName, skipTransition = false, preserveScroll = fal
       });
     }
     appTabs.forEach((tab) => {
-      const isActive = tab.dataset.appTab === viewName;
+      const isActive = tab.dataset.appTab === navigationView;
       tab.classList.toggle('is-active', isActive);
       tab.toggleAttribute('aria-current', isActive);
     });
@@ -9791,10 +10709,12 @@ function setActiveAppView(viewName, skipTransition = false, preserveScroll = fal
     }
   };
   if (!skipTransition && previousView && previousView !== viewName && typeof document.startViewTransition === 'function') {
-    const previousTabIndex = [...appTabs].findIndex((tab) => tab.dataset.appTab === previousView);
-    const nextTabIndex = [...appTabs].findIndex((tab) => tab.dataset.appTab === viewName);
+    const previousTab = previousView === 'packing' ? 'shopping' : previousView;
+    const nextTab = viewName === 'packing' ? 'shopping' : viewName;
+    const previousTabIndex = [...appTabs].findIndex((tab) => tab.dataset.appTab === previousTab);
+    const nextTabIndex = [...appTabs].findIndex((tab) => tab.dataset.appTab === nextTab);
     document.documentElement.dataset.viewDirection =
-      previousTabIndex < 0 || nextTabIndex < 0 || nextTabIndex > previousTabIndex ? 'forward' : 'back';
+      previousTabIndex < 0 || nextTabIndex < 0 || nextTabIndex >= previousTabIndex ? 'forward' : 'back';
     return document.startViewTransition(updateView);
   }
   updateView();
@@ -9943,79 +10863,83 @@ document.addEventListener('focusout', () => requestAnimationFrame(updateActivity
 
 setActiveAppView('itinerary');
 
-addMemberBtn.addEventListener('click', handleTripMemberAction);
-memberNameInput.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') {
-    event.preventDefault();
-    addMember();
-  }
-});
-memberNameInput.addEventListener('input', () => {
-  if (tripMemberEntryMode === 'custom') setTripMemberEntryMode('custom');
-});
-tripFriendInviteSelect.addEventListener('change', () => {
-  if (tripFriendInviteSelect.value === CUSTOM_TRIP_MEMBER_OPTION) {
-    tripFriendInviteSelect.value = '';
-    tripFriendInviteStatus.textContent = '';
-    setTripMemberEntryMode('custom', true);
+tripMemberPickerInviteSelect.addEventListener('change', () => {
+  if (tripMemberPickerInviteSelect.value === CUSTOM_TRIP_MEMBER_OPTION) {
+    tripMemberPickerInviteSelect.value = '';
+    setTripMemberPickerEntryMode('custom', true);
     return;
   }
-  tripFriendInviteStatus.textContent = '';
-  setTripMemberEntryMode('friend');
+  tripMemberPickerInviteStatus.textContent = '';
+  setTripMemberPickerEntryMode('friend');
 });
+tripMemberPickerNameInput.addEventListener('input', () => {
+  syncTripMemberPickerInviteControls();
+});
+tripMemberPickerNameInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !tripMemberPickerActionBtn.disabled) {
+    event.preventDefault();
+    handleTripMemberPickerAction();
+  }
+});
+tripMemberPickerActionBtn.addEventListener('click', handleTripMemberPickerAction);
 
 function canInviteTripFriends() {
   const account = window.itinerarySync?.getCurrentUser?.();
   return !creatingTripDraft
     && Boolean(state.activeTripId)
     && Boolean(account?.uid && !account.anonymous)
-    && (ownedTripIds.has(state.activeTripId)
-      || activeTripOwnerUid === account.uid
-      || Object.prototype.hasOwnProperty.call(activeAccessMembers, account.uid));
+    && activeTripAccessId === state.activeTripId
+    && activeTripAccessUid === account.uid;
 }
 
-function setTripMemberEntryMode(mode, focusInput = false) {
-  tripMemberEntryMode = mode;
-  const showFriendSelect = mode === 'friend' && canInviteTripFriends();
-  tripFriendInviteSelect.hidden = !showFriendSelect;
-  memberNameInput.hidden = showFriendSelect;
-  addMemberBtn.textContent = t(showFriendSelect ? 'tripInviteSend' : 'addMember');
-  addMemberBtn.disabled = showFriendSelect
-    ? !tripFriendInviteSelect.value
-    : !memberNameInput.value.trim();
-  if (focusInput) requestAnimationFrame(() => memberNameInput.focus());
+function syncTripMemberPickerInviteControls() {
+  const showFriendSelect = canInviteTripFriends() && tripMemberPickerEntryMode === 'friend';
+  tripMemberPickerInviteSelect.hidden = !showFriendSelect;
+  tripMemberPickerNameInput.hidden = showFriendSelect;
+  tripMemberPickerActionBtn.textContent = t(showFriendSelect ? 'tripInviteSend' : 'addMember');
+  tripMemberPickerActionBtn.disabled = showFriendSelect
+    ? tripMemberPickerInviteSelect.disabled
+      || !tripMemberPickerInviteSelect.value
+      || tripMemberPickerInviteSelect.value === CUSTOM_TRIP_MEMBER_OPTION
+    : !tripMemberPickerNameInput.value.trim();
 }
 
-function handleTripMemberAction() {
-  if (tripMemberEntryMode === 'friend') {
-    void sendTripInvitation();
-    return;
-  }
-  addMember();
+function setTripMemberPickerEntryMode(mode, focusInput = false) {
+  tripMemberPickerEntryMode = mode;
+  syncTripMemberPickerInviteControls();
+  if (focusInput) requestAnimationFrame(() => tripMemberPickerNameInput.focus());
 }
 
-function addMember() {
-  const name = memberNameInput.value.trim();
-  if (!name) return;
+function addTripMemberByName(name) {
+  const memberName = String(name || '').trim();
+  if (!memberName) return false;
   const trip = getTripSettingsState();
   if (!Array.isArray(trip.members)) trip.members = [];
-  if (!trip.members.includes(name)) trip.members.push(name);
+  if (!trip.members.includes(memberName)) trip.members.push(memberName);
   if (!trip.memberProfiles || typeof trip.memberProfiles !== 'object') trip.memberProfiles = {};
-  if (!trip.memberProfiles[name]) trip.memberProfiles[name] = getDefaultAvatarId(name);
-  memberNameInput.value = '';
+  if (!trip.memberProfiles[memberName]) trip.memberProfiles[memberName] = getDefaultAvatarId(memberName);
   if (creatingTripDraft) renderMembers();
   else {
     saveState();
     render();
   }
-  tripFriendInviteStatus.textContent = '';
+  return true;
+}
+
+function handleTripMemberPickerAction() {
+  if (tripMemberPickerEntryMode === 'friend' && canInviteTripFriends()) {
+    void sendTripInvitation();
+    return;
+  }
+  if (!addTripMemberByName(tripMemberPickerNameInput.value)) return;
+  tripMemberPickerNameInput.value = '';
+  tripMemberPickerInviteStatus.textContent = '';
   if (canInviteTripFriends()) {
-    tripFriendInviteSelect.value = '';
-    setTripMemberEntryMode('friend');
-    requestAnimationFrame(() => tripFriendInviteSelect.focus());
+    tripMemberPickerInviteSelect.value = '';
+    setTripMemberPickerEntryMode('friend');
+    requestAnimationFrame(() => tripMemberPickerInviteSelect.focus());
   } else {
-    setTripMemberEntryMode('custom');
-    memberNameInput.focus();
+    setTripMemberPickerEntryMode('custom', true);
   }
 }
 
@@ -10027,38 +10951,47 @@ function updateTripFriendInvitePicker() {
   const canInvite = canInviteTripFriends();
   if (!canInvite) {
     tripFriendInvitePickerKey = '';
-    tripFriendInviteStatus.textContent = '';
-    setTripMemberEntryMode('custom');
+    tripMemberPickerInviteSelect.replaceChildren();
+    tripMemberPickerInviteSelect.disabled = true;
+    setTripMemberPickerEntryMode('custom');
     return;
   }
   const account = window.itinerarySync?.getCurrentUser?.();
   const tripId = state.activeTripId;
   const memberUids = Object.keys(activeAccessMembers).sort();
-  const key = `${account.uid}:${tripId}:${JSON.stringify(memberUids)}`;
+  const legacyMemberNames = (state.members || [])
+    .filter((name) => typeof name === 'string')
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean)
+    .sort();
+  const key = `${account.uid}:${tripId}:${JSON.stringify(memberUids)}:${JSON.stringify(legacyMemberNames)}`;
   if (tripFriendInvitePickerKey === key) {
-    setTripMemberEntryMode(tripMemberEntryMode);
+    setTripMemberPickerEntryMode(tripMemberPickerEntryMode);
     return;
   }
   tripFriendInvitePickerKey = key;
-  tripMemberEntryMode = 'friend';
-  tripFriendInviteSelect.replaceChildren();
-  tripFriendInviteSelect.disabled = true;
-  tripFriendInviteStatus.textContent = t('tripInviteLoading');
+  tripMemberPickerInviteSelect.replaceChildren();
+  tripMemberPickerInviteSelect.disabled = true;
   const placeholder = document.createElement('option');
   placeholder.value = '';
+  placeholder.dataset.i18n = 'tripInviteSelectFriend';
   placeholder.textContent = t('tripInviteSelectFriend');
   placeholder.disabled = true;
   const customOption = document.createElement('option');
   customOption.value = CUSTOM_TRIP_MEMBER_OPTION;
-  customOption.textContent = friendText('Add custom trip member', '新增自訂成員');
-  tripFriendInviteSelect.replaceChildren(placeholder, customOption);
-  tripFriendInviteSelect.value = '';
-  setTripMemberEntryMode('friend');
+  customOption.dataset.i18n = 'tripInviteCustomMember';
+  customOption.textContent = t('tripInviteCustomMember');
+  tripMemberPickerInviteSelect.replaceChildren(placeholder, customOption);
+  tripMemberPickerInviteSelect.value = '';
+  setTripMemberPickerEntryMode('friend');
 
   void loadFriendOverview(false, true).then((overview) => {
     if (tripFriendInvitePickerKey !== key
       || window.itinerarySync?.getCurrentUser?.()?.uid !== account.uid
       || state.activeTripId !== tripId) return;
+    if (overview.uid !== account.uid || overview.tripId !== tripId || !overview.friendsLoaded) {
+      throw new Error('Friend overview does not match the active trip.');
+    }
     const currentMemberUids = new Set(Object.keys(activeAccessMembers));
     const normalizeMemberName = (name) => String(name || '').trim().toLowerCase();
     const accessMemberNames = new Set(Object.values(activeAccessMembers)
@@ -10088,119 +11021,95 @@ function updateTripFriendInvitePicker() {
       options.push(option);
     });
     options.push(customOption);
-    tripFriendInviteSelect.replaceChildren(...options);
-    tripFriendInviteSelect.disabled = false;
-    tripFriendInviteSelect.value = '';
-    setTripMemberEntryMode('friend');
-    tripFriendInviteStatus.textContent = eligibleFriends.length ? '' : t('tripInviteNoFriends');
+    tripMemberPickerInviteSelect.replaceChildren(...options);
+    tripMemberPickerInviteSelect.disabled = false;
+    tripMemberPickerInviteSelect.value = '';
+    setTripMemberPickerEntryMode('friend');
   }).catch((error) => {
     console.error('Could not load friends for trip invitation', error);
     if (tripFriendInvitePickerKey !== key) return;
     tripFriendInvitePickerKey = '';
-    tripFriendInviteSelect.replaceChildren(placeholder, customOption);
-    tripFriendInviteSelect.disabled = false;
-    tripFriendInviteSelect.value = '';
-    setTripMemberEntryMode('friend');
-    tripFriendInviteStatus.textContent = t('tripInviteLoadError');
+    tripMemberPickerInviteSelect.replaceChildren(placeholder, customOption);
+    tripMemberPickerInviteSelect.disabled = false;
+    tripMemberPickerInviteSelect.value = '';
+    tripMemberPickerInviteStatus.textContent = t('tripInviteLoadError');
+    setTripMemberPickerEntryMode('friend');
   });
 }
 
 async function sendTripInvitation() {
-  const selectedOption = tripFriendInviteSelect.selectedOptions[0];
+  const select = tripMemberPickerInviteSelect;
+  const actionButton = tripMemberPickerActionBtn;
+  const selectedOption = select.selectedOptions[0];
   const recipientUid = selectedOption?.value || '';
   const friendName = selectedOption?.dataset.memberName || selectedOption?.textContent.trim() || '';
   if (!recipientUid || recipientUid === CUSTOM_TRIP_MEMBER_OPTION || !friendName || !state.activeTripId) return;
   const tripId = state.activeTripId;
-  addMemberBtn.disabled = true;
-  tripFriendInviteStatus.textContent = friendText('Sending invitation…', '正在發出行程邀請…');
+  actionButton.disabled = true;
+  tripMemberPickerInviteStatus.textContent = '';
   try {
     await window.itinerarySync.sendTripInvitation(tripId, recipientUid);
-    tripFriendInviteStatus.textContent = t('tripInviteSent').replace('{name}', friendName);
-    [...tripFriendInviteSelect.options].find((option) => option.value === recipientUid)?.remove();
-    tripFriendInviteSelect.value = '';
-    setTripMemberEntryMode('friend');
+    [...select.options].find((option) => option.value === recipientUid)?.remove();
+    select.value = '';
+    setTripMemberPickerEntryMode('friend');
   } catch (error) {
     console.error('Could not send trip invitation', error);
     const errorMessage = typeof error?.message === 'string' ? error.message.trim() : '';
-    tripFriendInviteStatus.textContent = errorMessage || t('tripInviteSendError');
-    setTripMemberEntryMode('friend');
+    const message = errorMessage || t('tripInviteSendError');
+    tripMemberPickerInviteStatus.textContent = message;
+    setTripMemberPickerEntryMode('friend');
   }
 }
 
 function renderMembers() {
-  if (!memberList) return;
-  memberList.innerHTML = '';
-  const trip = getTripSettingsState();
-  const accessEntries = creatingTripDraft ? [] : Object.entries(activeAccessMembers)
-    .filter(([, member]) => typeof member?.name === 'string' && member.name.trim());
-  const accessNames = new Set(accessEntries.map(([, member]) => member.name.trim().toLowerCase()));
-  const members = [
-    ...accessEntries.map(([uid, member]) => ({ name: member.name.trim(), uid })),
-    ...(trip.members || []).filter((name) => typeof name === 'string'
-      && !accessNames.has(name.trim().toLowerCase())).map((name) => ({ name, uid: '' })),
-  ];
-  members.forEach(({ name, uid }, index) => {
-    const chip = document.createElement('span');
-    chip.className = 'member-chip';
-    chip.textContent = name;
-    const isTripOwner = creatingTripDraft
-      ? index === 0
-      : Boolean(uid && uid === activeTripOwnerUid);
-    if ((creatingTripDraft || ownedTripIds.has(state.activeTripId)) && !isTripOwner) {
-      const removeButton = document.createElement('button');
-      removeButton.type = 'button';
-      removeButton.innerHTML = '<span class="cross-glyph" aria-hidden="true">×</span>';
-      removeButton.title = t('remove');
-      removeButton.addEventListener('click', async () => {
-        const confirmed = confirm(trip.language === 'zh'
-          ? `確定要將 ${name} 移出此行程嗎？`
-          : `Remove ${name} from this trip?`);
-        if (!confirmed) return;
-        removeButton.disabled = true;
-        try {
-          if (!creatingTripDraft && uid) {
-            const result = await window.itinerarySync.removeTripMember(state.activeTripId, uid);
-            delete activeAccessMembers[uid];
-            const removedName = result?.memberName || name;
-            const nameStillUsed = Object.values(activeAccessMembers)
-              .some((member) => member?.name === removedName);
-            if (!nameStillUsed) {
-              trip.members = (trip.members || []).filter((memberName) => memberName !== removedName);
-              if (trip.memberProfiles) delete trip.memberProfiles[removedName];
-            }
-            syncCurrentTripToLibrary();
-            try {
-              persistStateLocally({ cloudSaved: true });
-            } catch (error) {
-              console.error('Could not save removed trip member locally', error);
-              setLocalBackupWarning('unavailable');
-            }
-            renderMembers();
-            render();
-          } else {
-            const memberIndex = (trip.members || []).indexOf(name);
-            if (memberIndex >= 0) trip.members.splice(memberIndex, 1);
-            if (trip.memberProfiles) delete trip.memberProfiles[name];
-            if (creatingTripDraft) renderMembers();
-            else {
-              saveState();
-              render();
-            }
-          }
-        } catch (error) {
-          console.error('Could not remove trip member', error);
-          tripFriendInviteStatus.textContent = friendText(
-            'Could not remove this member. Please try again.',
-            '無法移除此成員，請再試一次。',
-          );
-          removeButton.disabled = false;
-        }
-      });
-      chip.appendChild(removeButton);
-    }
-    memberList.appendChild(chip);
-  });
   updateTripFriendInvitePicker();
+}
+
+async function removeTripMemberFromPlan(name, uid, removeButton, statusElement) {
+  const trip = getTripSettingsState();
+  const confirmed = confirm(trip.language === 'zh'
+    ? `確定要將 ${name} 移出此行程嗎？`
+    : `Remove ${name} from this trip?`);
+  if (!confirmed) return;
+  removeButton.disabled = true;
+  try {
+    if (!creatingTripDraft && uid) {
+      const result = await window.itinerarySync.removeTripMember(state.activeTripId, uid);
+      delete activeAccessMembers[uid];
+      const removedName = result?.memberName || name;
+      const nameStillUsed = Object.values(activeAccessMembers)
+        .some((member) => member?.name === removedName);
+      if (!nameStillUsed) {
+        trip.members = (trip.members || []).filter((memberName) => memberName !== removedName);
+        if (trip.memberProfiles) delete trip.memberProfiles[removedName];
+      }
+      syncCurrentTripToLibrary();
+      try {
+        persistStateLocally({ cloudSaved: true });
+      } catch (error) {
+        console.error('Could not save removed trip member locally', error);
+        setLocalBackupWarning('unavailable');
+      }
+      renderMembers();
+      render();
+    } else {
+      const memberIndex = (trip.members || []).indexOf(name);
+      if (memberIndex >= 0) trip.members.splice(memberIndex, 1);
+      if (trip.memberProfiles) delete trip.memberProfiles[name];
+      if (creatingTripDraft) renderMembers();
+      else {
+        saveState();
+        render();
+      }
+    }
+  } catch (error) {
+    console.error('Could not remove trip member', error);
+    statusElement.textContent = friendText(
+      'Could not remove this member. Please try again.',
+      '無法移除此成員，請再試一次。',
+    );
+    removeButton.disabled = false;
+  }
 }
 
 tripNameInput.addEventListener('input', () => {
@@ -10228,23 +11137,6 @@ tripDestinationInput.addEventListener('change', () => {
   render();
   loadTripMapProvider();
   if (mapsApiLoaded && mapViewMode === 'day') updateMapMarkers({ force: true });
-});
-
-tripStartDateInput.addEventListener('input', () => {
-  const trip = getTripSettingsState();
-  trip.tripStartDate = tripStartDateInput.value;
-  syncPrimaryCity(trip);
-  if (creatingTripDraft) return;
-  saveState();
-  selectedDayIndex = 0;
-});
-
-tripEndDateInput.addEventListener('input', () => {
-  const trip = getTripSettingsState();
-  trip.tripEndDate = tripEndDateInput.value;
-  syncPrimaryCity(trip);
-  if (creatingTripDraft) return;
-  saveState();
 });
 
 addCityBtn.addEventListener('click', () => {
@@ -10282,10 +11174,37 @@ function downloadItinerary() {
 }
 
 itineraryDownloadTripBtn.addEventListener('click', downloadItinerary);
-itineraryShareTripBtn.addEventListener('click', shareActiveTripLink);
+itineraryShareTripBtn.addEventListener('click', () => {
+  if (itineraryShareMenu.classList.contains('is-open')) {
+    closeItineraryShareMenu(false);
+  } else {
+    openItineraryShareMenu();
+  }
+});
+itineraryShareCopyLinkBtn.addEventListener('click', () => {
+  const sharePromise = shareActiveTripLink();
+  closeItineraryShareMenu(false);
+  void sharePromise;
+});
+itineraryShareQrBtn.addEventListener('click', () => {
+  closeItineraryShareMenu(false);
+  openProfileQr(itineraryShareTripBtn);
+});
+
+itineraryViewSwitch.addEventListener('change', (event) => {
+  const radio = event.target;
+  if (!(radio instanceof HTMLInputElement) || !radio.matches('.itinerary-view-radio') || !radio.checked) return;
+  const view = radio.value;
+  if (!['grid', 'list'].includes(view)) {
+    console.warn('Ignoring unsupported itinerary view:', view);
+    return;
+  }
+  itineraryDays.dataset.itineraryLayout = view;
+});
 
 itineraryCollapseToggle.addEventListener('click', () => {
   const isCompact = document.body.classList.toggle('itinerary-compact');
+  expandedItineraryActivityIds.clear();
   itineraryDays.querySelectorAll('.item-card').forEach((itemCard) => {
     itemCard.classList.remove('is-expanded');
     const titleButton = itemCard.querySelector('.item-title-button');
@@ -10390,7 +11309,6 @@ newTripBtn.addEventListener('click', () => {
   tripStartDateInput.value = '';
   tripEndDateInput.value = '';
   tripDateRangeInput?._flatpickr?.clear(false);
-  memberNameInput.value = '';
   renderMembers();
   renderCityPeriods();
   tripSettings.classList.remove('hidden');
@@ -10443,6 +11361,84 @@ function syncPrimaryCity(trip = state) {
   };
 }
 
+function migrateActivitiesToDateRange(activities, previousRange, nextRange, onlyPreviousRange = false) {
+  const nextStart = getTripCountdownDateOrdinal(nextRange.startDate);
+  const nextEnd = getTripCountdownDateOrdinal(nextRange.endDate);
+  if (!Array.isArray(activities) || !Number.isFinite(nextStart) || !Number.isFinite(nextEnd) || nextEnd < nextStart) return 0;
+
+  const previousStart = getTripCountdownDateOrdinal(previousRange.startDate);
+  const previousEnd = getTripCountdownDateOrdinal(previousRange.endDate);
+  if (onlyPreviousRange && (!Number.isFinite(previousStart) || !Number.isFinite(previousEnd) || previousEnd < previousStart)) return 0;
+
+  const activityOrdinals = activities
+    .map((activity) => getTripCountdownDateOrdinal(activity?.date))
+    .filter(Number.isFinite);
+  const earliestActivity = activityOrdinals.reduce((earliest, ordinal) => Math.min(earliest, ordinal), Number.POSITIVE_INFINITY);
+  const latestActivity = activityOrdinals.reduce((latest, ordinal) => Math.max(latest, ordinal), Number.NEGATIVE_INFINITY);
+  const origin = Number.isFinite(previousStart)
+    ? previousStart
+    : Number.isFinite(earliestActivity) ? earliestActivity : nextStart;
+  const previousLast = Number.isFinite(previousEnd) && previousEnd >= origin
+    ? previousEnd
+    : Number.isFinite(latestActivity) ? Math.max(origin, latestActivity) : origin;
+  const previousSpan = previousLast - origin;
+  const nextSpan = nextEnd - nextStart;
+  const dateFields = ['date', 'checkIn', 'checkOut', 'hotelStayStart', 'hotelStayEnd', 'flightArrivalDate'];
+  let movedCards = 0;
+
+  activities.forEach((activity) => {
+    if (!activity || typeof activity !== 'object') return;
+    const activityOrdinal = getTripCountdownDateOrdinal(activity.date);
+    if (!Number.isFinite(activityOrdinal)) return;
+    if (onlyPreviousRange && (activityOrdinal < previousStart || activityOrdinal > previousEnd)) return;
+
+    const dayOffset = Math.min(Math.max(activityOrdinal - origin, 0), previousSpan);
+    const nextOrdinal = nextStart + Math.min(dayOffset, nextSpan);
+    const nextDate = new Date(nextOrdinal * TRIP_COUNTDOWN_DAY_MS).toISOString().slice(0, 10);
+    if (activity.date !== nextDate) movedCards += 1;
+    const shiftDate = (date) => {
+      const ordinal = getTripCountdownDateOrdinal(date);
+      if (!Number.isFinite(ordinal)) return date;
+      const offset = Math.min(Math.max(ordinal - origin, 0), previousSpan);
+      return new Date((nextStart + Math.min(offset, nextSpan)) * TRIP_COUNTDOWN_DAY_MS).toISOString().slice(0, 10);
+    };
+    dateFields.forEach((field) => {
+      if (activity[field]) activity[field] = shiftDate(activity[field]);
+    });
+  });
+
+  return movedCards;
+}
+
+function applyPrimaryTripDateRange(startDate, endDate) {
+  const trip = getTripSettingsState();
+  const nextRange = { startDate, endDate };
+  if (!Number.isFinite(getTripCountdownDateOrdinal(startDate))
+    || !Number.isFinite(getTripCountdownDateOrdinal(endDate))
+    || endDate < startDate) return false;
+  if (trip.tripStartDate === startDate && trip.tripEndDate === endDate) return true;
+
+  if (!creatingTripDraft) {
+    migrateActivitiesToDateRange(
+      trip.activities || [],
+      { startDate: trip.tripStartDate, endDate: trip.tripEndDate },
+      nextRange,
+      Boolean(trip.multipleCities),
+    );
+  }
+  trip.tripStartDate = startDate;
+  trip.tripEndDate = endDate;
+  syncPrimaryCity(trip);
+  tripStartDateInput.value = startDate;
+  tripEndDateInput.value = endDate;
+  if (creatingTripDraft) return true;
+
+  selectedDayIndex = closestDayIndexToToday();
+  saveState();
+  render();
+  return true;
+}
+
 function identifyFlatpickrControls(picker, idPrefix) {
   picker.monthElements?.forEach((element, index) => {
     element.id = `${idPrefix}-month-${index + 1}`;
@@ -10463,15 +11459,26 @@ function renderCityPeriods() {
   cityPeriods.innerHTML = trip.cities.slice(1).map((city, index) => `
     <div class="city-period" data-city-index="${index + 1}">
       <div class="city-period-heading">
-        <strong>${t('city')} ${index + 2}</strong>
-        <button type="button" class="remove-city-btn" data-remove-city="${index + 1}">${t('remove')}</button>
+        <button type="button" class="city-period-toggle" data-toggle-city="${index + 1}" aria-expanded="true" aria-controls="cityPeriodFields-${index + 1}">
+          <span class="activity-section-icon city-period-icon" aria-hidden="true">${index + 2}</span>
+          <span class="city-period-copy">
+            <strong>${t('city')} ${index + 2}</strong>
+            <span>${t('cityDetailsHint')}</span>
+          </span>
+          <span class="city-period-chevron" aria-hidden="true"></span>
+        </button>
       </div>
-      <label>
-        ${t('destination')}
-        <input type="text" data-city-field="destination" value="${escapeAttribute(city.destination || '')}" placeholder="e.g. Kyoto">
-      </label>
-      <div class="city-period-dates">
-        <label>${t('tripDates')}<input id="cityDateRangePicker-${index + 1}" type="text" data-city-range-picker data-i18n-placeholder="tripDateRangePlaceholder" placeholder="${t('tripDateRangePlaceholder')}" readonly autocomplete="off"></label>
+      <div id="cityPeriodFields-${index + 1}" class="city-period-fields">
+        <label>
+          ${t('destination')}
+          <input type="text" data-city-field="destination" value="${escapeAttribute(city.destination || '')}" placeholder="e.g. Kyoto">
+        </label>
+        <div class="city-period-dates">
+          <label>${t('tripDates')}<input id="cityDateRangePicker-${index + 1}" type="text" data-city-range-picker data-i18n-placeholder="tripDateRangePlaceholder" placeholder="${t('tripDateRangePlaceholder')}" readonly autocomplete="off"></label>
+        </div>
+        <div class="city-period-actions">
+          <button type="button" class="remove-city-btn" data-remove-city="${index + 1}">${t('remove')}</button>
+        </div>
       </div>
     </div>
   `).join('');
@@ -10491,13 +11498,26 @@ function renderCityPeriods() {
       allowInput: false,
       defaultDate: [city.startDate, city.endDate].filter(Boolean),
       onChange: (selectedDates, dateStr, instance) => {
-        city.startDate = selectedDates[0] ? instance.formatDate(selectedDates[0], 'Y-m-d') : '';
-        city.endDate = selectedDates[1] ? instance.formatDate(selectedDates[1], 'Y-m-d') : '';
+        if (selectedDates.length !== 2) return;
+        const startDate = instance.formatDate(selectedDates[0], 'Y-m-d');
+        const endDate = instance.formatDate(selectedDates[1], 'Y-m-d');
+        if (city.startDate === startDate && city.endDate === endDate) return;
+        if (!creatingTripDraft) {
+          migrateActivitiesToDateRange(
+            trip.activities || [],
+            { startDate: city.startDate, endDate: city.endDate },
+            { startDate, endDate },
+            true,
+          );
+        }
+        city.startDate = startDate;
+        city.endDate = endDate;
         if (!creatingTripDraft) saveState();
       },
       onClose: (selectedDates) => {
-        if (selectedDates.length > 1 && !creatingTripDraft) {
+        if (selectedDates.length === 2 && !creatingTripDraft) {
           window.setTimeout(() => {
+            selectedDayIndex = closestDayIndexToToday();
             render();
             loadTripMapProvider();
           }, 0);
@@ -10533,14 +11553,7 @@ function initTripDateRangePicker() {
     onChange: (selectedDates, dateStr, instance) => {
       const startDate = selectedDates[0] ? instance.formatDate(selectedDates[0], 'Y-m-d') : '';
       const endDate = selectedDates[1] ? instance.formatDate(selectedDates[1], 'Y-m-d') : '';
-      if (tripStartDateInput.value !== startDate) {
-        tripStartDateInput.value = startDate;
-        tripStartDateInput.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      if (tripEndDateInput.value !== endDate) {
-        tripEndDateInput.value = endDate;
-        tripEndDateInput.dispatchEvent(new Event('input', { bubbles: true }));
-      }
+      if (selectedDates.length === 2) applyPrimaryTripDateRange(startDate, endDate);
     },
   });
   if (picker.altInput) picker.altInput.id = 'tripDateRangePickerDisplay';
@@ -10572,6 +11585,13 @@ cityPeriods.addEventListener('change', (event) => {
 });
 
 cityPeriods.addEventListener('click', (event) => {
+  const toggle = event.target.closest('[data-toggle-city]');
+  if (toggle) {
+    const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(expanded));
+    document.getElementById(`cityPeriodFields-${toggle.dataset.toggleCity}`).hidden = !expanded;
+    return;
+  }
   const button = event.target.closest('[data-remove-city]');
   if (!button) return;
   const trip = getTripSettingsState();
@@ -10730,6 +11750,7 @@ activityForm.addEventListener('submit', async (e) => {
     settledMembers: existingActivity?.settledMembers || [],
     settledMemberUids: existingActivity?.settledMemberUids || [],
     completed: Boolean(existingActivity?.completed),
+    completionUpdatedAt: Number(existingActivity?.completionUpdatedAt) || 0,
     paymentMethod: activityPaymentMethodInput.value,
     cardNetwork: activityPaymentMethodInput.value === 'card' ? activityCardNetworkInput.value : '',
     cardMarkup: activityPaymentMethodInput.value === 'card' ? Number(activityCardMarkupInput.value) || 0 : 0,
@@ -10974,6 +11995,103 @@ function syncModalPageScrollLock() {
   window.scrollTo(0, scrollY);
 }
 
+const modalCloseTooltip = document.createElement('span');
+modalCloseTooltip.id = 'modalCloseDelayedTooltip';
+modalCloseTooltip.className = 'modal-close-tooltip';
+modalCloseTooltip.setAttribute('role', 'tooltip');
+modalCloseTooltip.setAttribute('aria-hidden', 'true');
+document.body.appendChild(modalCloseTooltip);
+let modalCloseTooltipTimer = null;
+let modalCloseTooltipTarget = null;
+const modalCloseTooltipDesktop = window.matchMedia('(min-width: 960px) and (hover: hover) and (pointer: fine)');
+
+function findModalCloseButton(target) {
+  if (!(target instanceof Element)) return null;
+  const button = target.closest('button');
+  if (!button || !button.closest('.modal-overlay:not(.hidden), .profile-qr-modal:not(.hidden), .login-legal-panel:not(.hidden), dialog[open]')) return null;
+  const label = (button.getAttribute('aria-label') || '').toLowerCase();
+  const closeClass = Array.from(button.classList).some((className) => className.toLowerCase().includes('close'));
+  return closeClass || label.includes('close') || label.includes('關閉')
+    || (button.classList.contains('icon-btn') && button.closest('.modal-header, .ai-planner-header'))
+    ? button
+    : null;
+}
+
+function setModalCloseTooltipDescription(button, visible) {
+  const descriptions = (button.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+  const existing = descriptions.filter((id) => id !== modalCloseTooltip.id);
+  if (visible) existing.push(modalCloseTooltip.id);
+  if (existing.length) button.setAttribute('aria-describedby', existing.join(' '));
+  else button.removeAttribute('aria-describedby');
+}
+
+function hideModalCloseTooltip() {
+  window.clearTimeout(modalCloseTooltipTimer);
+  modalCloseTooltipTimer = null;
+  if (modalCloseTooltipTarget) setModalCloseTooltipDescription(modalCloseTooltipTarget, false);
+  modalCloseTooltipTarget = null;
+  modalCloseTooltip.setAttribute('aria-hidden', 'true');
+  modalCloseTooltip.classList.remove('is-visible');
+}
+
+function showModalCloseTooltip(button) {
+  modalCloseTooltipTimer = null;
+  if (modalCloseTooltipTarget !== button || !button.isConnected) return;
+  const rootStyle = getComputedStyle(document.documentElement);
+  const text = rootStyle.getPropertyValue('--modal-close-tooltip-text').trim().replace(/^["']|["']$/g, '');
+  modalCloseTooltip.textContent = text || 'Close window';
+  modalCloseTooltip.setAttribute('aria-hidden', 'false');
+  setModalCloseTooltipDescription(button, true);
+
+  const buttonRect = button.getBoundingClientRect();
+  const tooltipRect = modalCloseTooltip.getBoundingClientRect();
+  const minLeft = tooltipRect.width / 2 + 8;
+  const maxLeft = Math.max(minLeft, window.innerWidth - tooltipRect.width / 2 - 8);
+  modalCloseTooltip.style.left = `${Math.min(Math.max(buttonRect.left + buttonRect.width / 2, minLeft), maxLeft)}px`;
+  const placeAbove = buttonRect.top >= tooltipRect.height + 16;
+  modalCloseTooltip.dataset.placement = placeAbove ? 'top' : 'bottom';
+  modalCloseTooltip.style.top = `${placeAbove ? buttonRect.top - 8 : buttonRect.bottom + 8}px`;
+  modalCloseTooltip.classList.add('is-visible');
+}
+
+function scheduleModalCloseTooltip(button) {
+  if (!modalCloseTooltipDesktop.matches) return;
+  if (modalCloseTooltipTarget === button
+    && (modalCloseTooltipTimer !== null || modalCloseTooltip.classList.contains('is-visible'))) return;
+  hideModalCloseTooltip();
+  modalCloseTooltipTarget = button;
+  const configuredDelay = Number.parseFloat(getComputedStyle(document.documentElement)
+    .getPropertyValue('--modal-close-tooltip-delay-ms'));
+  const delay = Number.isFinite(configuredDelay) ? Math.max(0, configuredDelay) : 450;
+  modalCloseTooltipTimer = window.setTimeout(() => showModalCloseTooltip(button), delay);
+}
+
+document.addEventListener('pointerover', (event) => {
+  if (event.pointerType !== 'mouse') return;
+  const button = findModalCloseButton(event.target);
+  if (!button || (event.relatedTarget instanceof Node && button.contains(event.relatedTarget))) return;
+  scheduleModalCloseTooltip(button);
+});
+document.addEventListener('pointerout', (event) => {
+  const button = findModalCloseButton(event.target);
+  if (!button || button !== modalCloseTooltipTarget
+    || (event.relatedTarget instanceof Node && button.contains(event.relatedTarget))
+    || document.activeElement === button) return;
+  hideModalCloseTooltip();
+});
+document.addEventListener('focusin', (event) => {
+  const button = findModalCloseButton(event.target);
+  if (button) scheduleModalCloseTooltip(button);
+});
+document.addEventListener('focusout', (event) => {
+  const button = findModalCloseButton(event.target);
+  if (!button || button !== modalCloseTooltipTarget || button.matches(':hover')) return;
+  hideModalCloseTooltip();
+});
+document.addEventListener('click', hideModalCloseTooltip, true);
+document.addEventListener('scroll', hideModalCloseTooltip, true);
+window.addEventListener('resize', hideModalCloseTooltip);
+
 function addMobileSheetGrabbers() {
   getMobileSheetElements().forEach((sheet) => {
     if (sheet.querySelector(':scope > .mobile-sheet-grabber')) return;
@@ -11064,7 +12182,7 @@ function setMobileSheetCollapsed(sheet, isCollapsed) {
 
 addMobileSheetGrabbers();
 document.addEventListener('animationend', (event) => {
-  if (event.animationName !== 'mobile-modal-sheet-enter'
+  if (!['mobile-modal-sheet-enter', 'mobile-bottom-sheet-enter'].includes(event.animationName)
     || !(event.target instanceof HTMLElement)) return;
   event.target.classList.add('is-sheet-entered');
 });
@@ -11286,11 +12404,152 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) cancelActiveMobileSheetDrag();
 });
 
-function clearAIPlacesFile() {
+function clearAIPlannerAttachments() {
+  aiPlannerAttachments = [];
   aiReferencePlaces = [];
-  aiPlacesFileInput.value = '';
-  aiPlacesFileName.textContent = '';
-  aiPlacesFileSummary.classList.add('hidden');
+  aiPlannerAttachmentInput.value = '';
+  renderAIPlannerAttachments();
+}
+
+function renderAIPlannerAttachments() {
+  aiPlannerAttachmentsList.replaceChildren();
+  aiPlannerAttachmentsList.classList.toggle('hidden', !aiPlannerAttachments.length);
+  aiPlannerAttachments.forEach((attachment, index) => {
+    const chip = document.createElement('div');
+    chip.className = 'ai-planner-attachment';
+    const type = document.createElement('span');
+    type.className = 'ai-planner-attachment-type';
+    type.textContent = attachment.name.split('.').pop()?.slice(0, 4).toUpperCase() || 'FILE';
+    const name = document.createElement('span');
+    name.className = 'ai-planner-attachment-name';
+    name.textContent = attachment.referencePlaces.length
+      ? `${attachment.name} · ${attachment.referencePlaces.length} places`
+      : attachment.name;
+    name.title = attachment.name;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'ai-planner-attachment-remove';
+    remove.setAttribute('aria-label', state.language === 'zh'
+      ? `移除 ${attachment.name}`
+      : `Remove ${attachment.name}`);
+    remove.textContent = '×';
+    remove.addEventListener('click', () => {
+      aiPlannerAttachments = aiPlannerAttachments.filter((_, itemIndex) => itemIndex !== index);
+      aiReferencePlaces = aiPlannerAttachments.flatMap((item) => item.referencePlaces);
+      renderAIPlannerAttachments();
+    });
+    chip.append(type, name, remove);
+    aiPlannerAttachmentsList.appendChild(chip);
+  });
+}
+
+function getAIPlannerAttachmentMimeType(file) {
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  const mimeByExtension = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    heic: 'image/heic',
+    heif: 'image/heif',
+    pdf: 'application/pdf',
+    txt: 'text/plain',
+    md: 'text/markdown',
+    html: 'text/html',
+    htm: 'text/html',
+    xml: 'application/xml',
+    yaml: 'text/yaml',
+    yml: 'text/yaml',
+    log: 'text/plain',
+    rtf: 'text/plain',
+    tsv: 'text/plain',
+  };
+  if (file.type.startsWith('text/') || file.type === 'application/json' || file.type === 'application/xml') {
+    return file.type;
+  }
+  if ([
+    'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif',
+    'application/pdf',
+  ].includes(file.type)) return file.type;
+  return mimeByExtension[extension] || '';
+}
+
+function readAIPlannerAttachmentData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(state.language === 'zh'
+      ? `無法讀取 ${file.name}。`
+      : `Could not read ${file.name}.`));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const separator = dataUrl.indexOf(',');
+      if (separator < 0) {
+        reject(new Error(state.language === 'zh' ? '無法讀取附件資料。' : 'Could not read attachment data.'));
+        return;
+      }
+      resolve(dataUrl.slice(separator + 1));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function prepareAIPlannerAttachment(file) {
+  if (file.size > MAX_AI_PLANNER_ATTACHMENT_BYTES) {
+    throw new Error(state.language === 'zh'
+      ? `${file.name} 超過 2 MB。`
+      : `${file.name} is larger than 2 MB.`);
+  }
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  const structuredExtensions = new Set(['json', 'csv', 'xls', 'xlsx', 'xlsm', 'ods']);
+  if (structuredExtensions.has(extension)) {
+    const parsed = await readAIReferencePlacesFile(file);
+    const text = JSON.stringify(parsed, null, 2);
+    if (text.length > 20000) {
+      throw new Error(state.language === 'zh'
+        ? `${file.name} 的文字內容不可超過 20,000 個字元。`
+        : `${file.name} must contain 20,000 characters or fewer.`);
+    }
+    return {
+      name: file.name,
+      mimeType: 'text/plain',
+      text,
+      size: file.size,
+      referencePlaces: normalizeAIReferencePlaces(parsed),
+    };
+  }
+
+  const mimeType = getAIPlannerAttachmentMimeType(file);
+  if (mimeType.startsWith('image/') || mimeType === 'application/pdf') {
+    return {
+      name: file.name,
+      mimeType,
+      data: await readAIPlannerAttachmentData(file),
+      size: file.size,
+      referencePlaces: [],
+    };
+  }
+  if (mimeType.startsWith('text/') || mimeType === 'application/json' || mimeType === 'application/xml') {
+    const text = await file.text();
+    if (text.length > 20000) {
+      throw new Error(state.language === 'zh'
+        ? `${file.name} 的文字內容不可超過 20,000 個字元。`
+        : `${file.name} must contain 20,000 characters or fewer.`);
+    }
+    let referencePlaces = [];
+    if (mimeType === 'application/json') {
+      const parsed = JSON.parse(text);
+      referencePlaces = normalizeAIReferencePlaces(parsed);
+    }
+    return {
+      name: file.name,
+      mimeType: 'text/plain',
+      text,
+      size: file.size,
+      referencePlaces,
+    };
+  }
+  throw new Error('unsupported-ai-attachment');
 }
 
 function normalizeAIReferencePlaces(data) {
@@ -11362,37 +12621,43 @@ function inferActivityCategory(placeTypes, fallback = 'other') {
   return fallback;
 }
 
-aiPlacesFileInput.addEventListener('change', async () => {
-  const file = aiPlacesFileInput.files?.[0];
-  if (!file) return;
+aiPlannerAttachBtn.addEventListener('click', () => aiPlannerAttachmentInput.click());
+aiPlannerAttachmentInput.addEventListener('change', async () => {
+  const files = Array.from(aiPlannerAttachmentInput.files || []);
+  aiPlannerAttachmentInput.value = '';
+  if (!files.length) return;
   aiPlannerStatus.textContent = '';
   try {
-    if (file.size > MAX_AI_PLACES_FILE_BYTES) throw new Error(state.language === 'zh' ? '附件不可超過 2 MB。' : 'The attachment must be 2 MB or smaller.');
-    const places = normalizeAIReferencePlaces(await readAIReferencePlacesFile(file));
-    if (!places.length) throw new Error(state.language === 'zh' ? '附件中找不到可辨識的地點清單。' : 'No recognizable place list was found in the attachment.');
-    aiReferencePlaces = places;
-    aiPlacesFileName.textContent = state.language === 'zh'
-      ? `${file.name} · ${places.length} 個地點`
-      : `${file.name} · ${places.length} places`;
-    aiPlacesFileSummary.classList.remove('hidden');
-    aiPlannerStatus.textContent = state.language === 'zh' ? '地點清單已附加，Aitinerary 會在規劃時分析。' : 'Place list attached. Aitinerary will analyze it with your request.';
+    if (aiPlannerAttachments.length + files.length > MAX_AI_PLANNER_ATTACHMENTS) {
+      throw new Error(state.language === 'zh' ? '一次最多可附加 5 個檔案。' : 'Attach up to 5 files at a time.');
+    }
+    const currentBytes = aiPlannerAttachments.reduce((total, attachment) => total + attachment.size, 0);
+    const selectedBytes = files.reduce((total, file) => total + file.size, 0);
+    if (currentBytes + selectedBytes > MAX_AI_PLANNER_ATTACHMENTS_TOTAL_BYTES) {
+      throw new Error(state.language === 'zh' ? '附件總大小不可超過 4 MB。' : 'Attachments must total 4 MB or less.');
+    }
+    const attachments = await Promise.all(files.map(prepareAIPlannerAttachment));
+    aiPlannerAttachments.push(...attachments);
+    aiReferencePlaces = aiPlannerAttachments.flatMap((attachment) => attachment.referencePlaces);
+    renderAIPlannerAttachments();
+    aiPlannerStatus.textContent = state.language === 'zh'
+      ? `已附加 ${files.length} 個檔案。Aitinerary 會在產生預覽時分析。`
+      : `${files.length} file${files.length === 1 ? '' : 's'} attached. Aitinerary will analyze them when generating a preview.`;
   } catch (error) {
-    clearAIPlacesFile();
     if (error instanceof SyntaxError) {
       aiPlannerStatus.textContent = state.language === 'zh' ? '無法讀取檔案，請選擇有效的 JSON。' : 'Could not read the file. Choose valid JSON.';
     } else if (error.message === 'unsupported-file-type') {
-      aiPlannerStatus.textContent = state.language === 'zh' ? '請選擇 JSON、CSV、XLS、XLSX、XLSM 或 ODS 檔案。' : 'Choose a JSON, CSV, XLS, XLSX, XLSM, or ODS file.';
+      aiPlannerStatus.textContent = state.language === 'zh' ? '不支援這種試算表格式。' : 'This spreadsheet format is not supported.';
     } else if (error.message === 'spreadsheet-reader-unavailable') {
       aiPlannerStatus.textContent = state.language === 'zh' ? '試算表讀取器載入失敗，請重新整理後再試。' : 'The spreadsheet reader did not load. Refresh and try again.';
+    } else if (error.message === 'unsupported-ai-attachment') {
+      aiPlannerStatus.textContent = state.language === 'zh'
+        ? '支援圖片、PDF、TXT、Markdown、CSV、JSON 與試算表檔案。'
+        : 'Supported files: images, PDF, TXT, Markdown, CSV, JSON, and spreadsheets.';
     } else {
       aiPlannerStatus.textContent = error.message;
     }
   }
-});
-
-removeAIPlacesFileBtn.addEventListener('click', () => {
-  clearAIPlacesFile();
-  aiPlannerStatus.textContent = state.language === 'zh' ? '已移除地點清單。' : 'Place list removed.';
 });
 
 async function openAIPlanner() {
@@ -11400,8 +12665,8 @@ async function openAIPlanner() {
   const isAlreadyOpenAsMobileSheet = aiPlannerMobileSheet.open;
   if (isMobileSheet && !isAlreadyOpenAsMobileSheet) {
     const currentView = document.body.dataset.activeView || 'itinerary';
-    const isRestorableView = currentView !== 'aitinerary'
-      && [...appTabs].some((tab) => tab.dataset.appTab === currentView);
+    const isRestorableView = currentView === 'packing'
+      || (currentView !== 'aitinerary' && [...appTabs].some((tab) => tab.dataset.appTab === currentView));
     mobileAIPlannerReturnView = isRestorableView ? currentView : 'itinerary';
     mobileAIPlannerReturnFocus = document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -11411,7 +12676,7 @@ async function openAIPlanner() {
   aiPlannerStartDate.value = state.tripStartDate || '';
   aiPlannerEndDate.value = state.tripEndDate || '';
   aiPlannerStatus.textContent = '';
-  clearAIPlacesFile();
+  clearAIPlannerAttachments();
   aiPlannerDestination.readOnly = false;
   aiPlannerStartDate.readOnly = false;
   aiPlannerEndDate.readOnly = false;
@@ -11519,8 +12784,8 @@ function closeMobileAIPlannerSheet(returnView = mobileAIPlannerReturnView, focus
   document.body.style.top = '';
   window.scrollTo(0, mobileAIPlannerScrollY);
   setMobileAIPlannerBackgroundInert(false);
-  const isRestorableView = returnView !== 'aitinerary'
-    && [...appTabs].some((tab) => tab.dataset.appTab === returnView);
+  const isRestorableView = returnView === 'packing'
+    || (returnView !== 'aitinerary' && [...appTabs].some((tab) => tab.dataset.appTab === returnView));
   const viewToRestore = isRestorableView ? returnView : 'itinerary';
   setActiveAppView(viewToRestore);
   const target = focusTarget?.isConnected ? focusTarget : aiPlanBtn;
@@ -12801,6 +14066,12 @@ aiPlannerForm.addEventListener('submit', async (event) => {
       mapProvider: plannerMapProvider,
       activities: currentActivities,
       referencePlaces: aiReferencePlaces,
+      attachments: aiPlannerAttachments.map(({ name, mimeType, data, text }) => ({
+        name,
+        mimeType,
+        ...(data ? { data } : {}),
+        ...(text !== undefined ? { text } : {}),
+      })),
       travelTimeLegs,
     });
     setAIUsage(result.data?.usage || {});
@@ -13294,6 +14565,7 @@ function setActivityModalBackgroundInert(isInert) {
       [...parent.children].forEach((sibling) => {
         if (sibling !== branch
           && (sibling !== cartTutorialCoachmark || !cartTutorialActive)
+          && sibling !== activityDatePicker?.calendarContainer
           && sibling !== locationSuggestions
           && !sibling.contains(locationSuggestions)) {
           targets.add(sibling);
@@ -14433,6 +15705,20 @@ function getTripCountdownDateOrdinal(dateString) {
   return timestamp / TRIP_COUNTDOWN_DAY_MS;
 }
 
+function persistTripCountdownProgress(startDate, progress) {
+  try {
+    localStorage.setItem(`${TRIP_COUNTDOWN_STORAGE_PREFIX}${state.activeTripId}`, JSON.stringify({
+      startDate,
+      advancedTo: progress.advancedTo,
+      lastTornDate: progress.lastTornDate,
+    }));
+    return true;
+  } catch (error) {
+    console.error('Could not save trip countdown progress.', error);
+    return false;
+  }
+}
+
 function getTripCountdownModel(startDate) {
   const today = toISODate(new Date());
   const todayOrdinal = getTripCountdownDateOrdinal(today);
@@ -14441,6 +15727,7 @@ function getTripCountdownModel(startDate) {
 
   const defaultProgress = { advancedTo: today, lastTornDate: '', storageError: false };
   let progress = defaultProgress;
+  let initializeProgress = false;
   if (!state.activeTripId) {
     progress = { ...defaultProgress, storageError: true };
     console.error('Could not load trip countdown progress: no active trip ID.');
@@ -14455,11 +15742,15 @@ function getTripCountdownModel(startDate) {
         }
         if (saved.startDate === startDate) {
           if (!Number.isFinite(getTripCountdownDateOrdinal(saved.advancedTo))
-            || !Number.isFinite(getTripCountdownDateOrdinal(saved.lastTornDate))) {
+            || (saved.lastTornDate !== '' && !Number.isFinite(getTripCountdownDateOrdinal(saved.lastTornDate)))) {
             throw new TypeError('Invalid trip countdown progress dates.');
           }
           progress = { ...defaultProgress, advancedTo: saved.advancedTo, lastTornDate: saved.lastTornDate };
+        } else {
+          initializeProgress = true;
         }
+      } else {
+        initializeProgress = true;
       }
     } catch (error) {
       console.error('Could not load trip countdown progress.', error);
@@ -14467,9 +15758,24 @@ function getTripCountdownModel(startDate) {
     }
   }
 
+  if (initializeProgress && !persistTripCountdownProgress(startDate, defaultProgress)) {
+    progress = { ...defaultProgress, storageError: true };
+  }
+
   const daysRemaining = Math.max(0, startOrdinal - todayOrdinal);
   const started = startOrdinal < todayOrdinal;
   const startsToday = startOrdinal === todayOrdinal;
+  let autoUpdated = false;
+  const daysSinceUpdate = todayOrdinal - getTripCountdownDateOrdinal(progress.advancedTo);
+  if (!progress.storageError && daysSinceUpdate >= 2 && !started && daysRemaining > 0) {
+    const updatedProgress = { ...progress, advancedTo: today, lastTornDate: today };
+    if (persistTripCountdownProgress(startDate, updatedProgress)) {
+      progress = updatedProgress;
+      autoUpdated = true;
+    } else {
+      progress = { ...progress, storageError: true };
+    }
+  }
   const tornToday = progress.lastTornDate === today;
 
   return {
@@ -14480,6 +15786,7 @@ function getTripCountdownModel(startDate) {
     started,
     startsToday,
     tornToday,
+    autoUpdated,
     storageError: progress.storageError,
     canTear: !progress.storageError && !started && !tornToday && daysRemaining > 0,
   };
@@ -14537,7 +15844,10 @@ function renderTripCountdown(startDate) {
   tripCountdownCard.setAttribute('aria-disabled', String(!model.canTear));
   tripCountdownCard.title = ariaLabel;
   tripCountdownCard.hidden = false;
-  tripCountdownStatus.textContent = model.storageError ? t('tripCountdownStorageError') : '';
+  tripCountdownStatus.textContent = model.storageError
+    ? t('tripCountdownStorageError')
+    : model.autoUpdated ? t('tripCountdownAutoUpdated') : '';
+  if (model.autoUpdated) fireSuccessConfetti(tripCountdownCard);
   return model;
 }
 
@@ -14563,18 +15873,12 @@ function handleTripCountdownClick() {
   }
   if (!model.canTear || tripCountdownCard.classList.contains('is-tearing')) return;
 
-  try {
-    localStorage.setItem(`${TRIP_COUNTDOWN_STORAGE_PREFIX}${state.activeTripId}`, JSON.stringify({
-      startDate,
-      advancedTo: model.today,
-      lastTornDate: model.today,
-    }));
-  } catch (error) {
-    console.error('Could not save trip countdown progress.', error);
+  if (!persistTripCountdownProgress(startDate, { advancedTo: model.today, lastTornDate: model.today })) {
     tripCountdownStatus.textContent = t('tripCountdownStorageError');
     return;
   }
 
+  fireSuccessConfetti(tripCountdownCard);
   const locale = state.language === 'zh' ? 'zh-TW' : 'en-US';
   const tripDateLabel = new Date(`${startDate}T00:00:00`).toLocaleDateString(locale, {
     month: state.language === 'zh' ? 'numeric' : 'short',
@@ -15047,18 +16351,44 @@ function positionTripProgressCard() {
 }
 
 function setTripProgressCardOpen(isOpen, restoreFocus = false) {
-  tripProgressCard.hidden = !isOpen;
-  tripProgressToggle.setAttribute('aria-expanded', String(isOpen));
   if (isOpen) {
+    if (tripProgressCloseTimer !== null) {
+      clearTimeout(tripProgressCloseTimer);
+      tripProgressCloseTimer = null;
+    }
+    tripProgressCard.hidden = false;
+    tripProgressCard.removeAttribute('inert');
+    tripProgressCard.setAttribute('aria-hidden', 'false');
+    tripProgressCard.classList.remove('is-closing', 'is-open');
     positionTripProgressCard();
+    tripProgressToggle.setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(() => {
+      if (!tripProgressCard.hidden && !tripProgressCard.classList.contains('is-closing')) {
+        tripProgressCard.classList.add('is-open');
+      }
+    });
     tripProgressCard.focus({ preventScroll: true });
-  } else if (restoreFocus) {
-    tripProgressToggle.focus({ preventScroll: true });
+    return;
   }
+
+  tripProgressToggle.setAttribute('aria-expanded', 'false');
+  if (!tripProgressCard.hidden && !tripProgressCard.classList.contains('is-closing')) {
+    tripProgressCard.classList.remove('is-open');
+    tripProgressCard.classList.add('is-closing');
+    tripProgressCard.setAttribute('inert', '');
+    tripProgressCard.setAttribute('aria-hidden', 'true');
+    const closeDelay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 200;
+    tripProgressCloseTimer = window.setTimeout(() => {
+      tripProgressCard.classList.remove('is-closing');
+      tripProgressCard.hidden = true;
+      tripProgressCloseTimer = null;
+    }, closeDelay);
+  }
+  if (restoreFocus) tripProgressToggle.focus({ preventScroll: true });
 }
 
 tripProgressToggle.addEventListener('click', () => {
-  setTripProgressCardOpen(tripProgressCard.hidden);
+  setTripProgressCardOpen(tripProgressToggle.getAttribute('aria-expanded') !== 'true');
 });
 tripProgressAnchor.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || tripProgressCard.hidden) return;
@@ -15103,6 +16433,29 @@ let mapPlaceSearchRequestId = 0;
 let mapPlaceSearchSessionToken = null;
 let mapPlaceSearchPredictions = [];
 let activeMapPlaceSearchIndex = -1;
+/* Adapted from Bencho's MIT-licensed Seek component: https://bencho.dev/licence.
+   One shell holds the lens and input; its width alone is the open/closed state. */
+const MAP_PLACE_SEARCH_DESKTOP_SHUT = 48;
+const MAP_PLACE_SEARCH_MOBILE_SHUT = 44;
+function getMapPlaceSearchShutWidth() {
+  return window.matchMedia('(max-width: 959px)').matches
+    ? MAP_PLACE_SEARCH_MOBILE_SHUT
+    : MAP_PLACE_SEARCH_DESKTOP_SHUT;
+}
+/* Tune 20 from the source spring; the damping is applied per elapsed frame. */
+const MAP_PLACE_SEARCH_SPRING_K = 0.112;
+const MAP_PLACE_SEARCH_SPRING_D = 0.66;
+let mapPlaceSearchAnimationFrame = 0;
+let mapPlaceSearchMagnetFrame = 0;
+let mapPlaceSearchPressTimer = 0;
+let mapPlaceSearchBusyTimer = 0;
+let mapPlaceSearchPreviousFrame = 0;
+let mapPlaceSearchShutWidth = getMapPlaceSearchShutWidth();
+let mapPlaceSearchCurrentWidth = mapPlaceSearchShutWidth;
+let mapPlaceSearchTargetWidth = mapPlaceSearchShutWidth;
+let mapPlaceSearchOpenWidth = mapPlaceSearchShutWidth;
+let mapPlaceSearchVelocity = 0;
+let mapPlaceSearchPendingMagnet = { x: 0, y: 0 };
 let legacyPlacePredictions = new Map();
 let activePlaceSuggestionIndex = -1;
 let placeSuggestionEventsBound = false;
@@ -15381,17 +16734,131 @@ function restoreActivityLocationInput() {
   setTimeout(restore, 0);
 }
 
+function updateMapPlaceSearchSpring(timestamp) {
+  const dt = mapPlaceSearchPreviousFrame
+    ? Math.min(2.5, Math.max(0, (timestamp - mapPlaceSearchPreviousFrame) / 16.67))
+    : 1;
+  mapPlaceSearchPreviousFrame = timestamp;
+
+  // Frame-based damping keeps the spring consistent when rendering drops frames.
+  mapPlaceSearchVelocity += (mapPlaceSearchTargetWidth - mapPlaceSearchCurrentWidth) * MAP_PLACE_SEARCH_SPRING_K * dt;
+  mapPlaceSearchVelocity *= MAP_PLACE_SEARCH_SPRING_D ** dt;
+  mapPlaceSearchCurrentWidth += mapPlaceSearchVelocity * dt;
+
+  const progress = Math.min(1, Math.max(0, (
+    (mapPlaceSearchCurrentWidth - mapPlaceSearchShutWidth)
+      / Math.max(1, mapPlaceSearchOpenWidth - mapPlaceSearchShutWidth)
+  )));
+  const reveal = Math.min(1, Math.max(0, (progress - 0.55) / 0.45));
+  mapPlaceSearchForm.style.setProperty('--search-width', `${mapPlaceSearchCurrentWidth.toFixed(2)}px`);
+  mapPlaceSearchForm.style.setProperty('--search-reveal', reveal.toFixed(3));
+
+  if (Math.abs(mapPlaceSearchTargetWidth - mapPlaceSearchCurrentWidth) < 0.02
+    && Math.abs(mapPlaceSearchVelocity) < 0.02) {
+    mapPlaceSearchCurrentWidth = mapPlaceSearchTargetWidth;
+    mapPlaceSearchVelocity = 0;
+    mapPlaceSearchPreviousFrame = 0;
+    mapPlaceSearchAnimationFrame = 0;
+    mapPlaceSearchForm.style.setProperty('--search-width', `${mapPlaceSearchCurrentWidth}px`);
+    mapPlaceSearchForm.style.setProperty(
+      '--search-reveal',
+      mapPlaceSearchCurrentWidth > mapPlaceSearchShutWidth ? '1' : '0',
+    );
+    return;
+  }
+
+  mapPlaceSearchAnimationFrame = requestAnimationFrame(updateMapPlaceSearchSpring);
+}
+
+function publishMapPlaceSearchMagnet() {
+  mapPlaceSearchMagnetFrame = 0;
+  mapPlaceSearchForm.style.setProperty('--search-x', `${mapPlaceSearchPendingMagnet.x.toFixed(2)}px`);
+  mapPlaceSearchForm.style.setProperty('--search-y', `${mapPlaceSearchPendingMagnet.y.toFixed(2)}px`);
+}
+
+function resetMapPlaceSearchMagnet() {
+  mapPlaceSearchPendingMagnet = { x: 0, y: 0 };
+  if (!mapPlaceSearchMagnetFrame) {
+    mapPlaceSearchMagnetFrame = requestAnimationFrame(publishMapPlaceSearchMagnet);
+  }
+}
+
+function updateMapPlaceSearchMagnet(event) {
+  if (mapPlaceSearchForm.dataset.open === 'true'
+    || mapPlaceSearchForm.dataset.press === 'true'
+    || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    resetMapPlaceSearchMagnet();
+    return;
+  }
+
+  const bounds = mapPlaceSearchForm.getBoundingClientRect();
+  if (!bounds.width) return;
+  const scale = bounds.width / (mapPlaceSearchForm.offsetWidth || bounds.width) || 1;
+  const dx = (event.clientX - (bounds.left + bounds.width / 2)) / scale;
+  const dy = (event.clientY - (bounds.top + bounds.height / 2)) / scale;
+  const distance = Math.hypot(dx, dy);
+  if (distance > 110) {
+    resetMapPlaceSearchMagnet();
+    return;
+  }
+
+  /* A few pixels of pull acknowledges the pointer without following it. */
+  const pull = (1 - distance / 110) ** 1.4 * 4.5;
+  mapPlaceSearchPendingMagnet = {
+    x: (dx / (distance || 1)) * pull,
+    y: (dy / (distance || 1)) * pull,
+  };
+  if (!mapPlaceSearchMagnetFrame) {
+    mapPlaceSearchMagnetFrame = requestAnimationFrame(publishMapPlaceSearchMagnet);
+  }
+}
+
+function setMapPlaceSearchWidth(open) {
+  mapPlaceSearchOpenWidth = Math.max(
+    mapPlaceSearchShutWidth,
+    mapPlaceSearchForm.parentElement.clientWidth,
+  );
+  mapPlaceSearchTargetWidth = open ? mapPlaceSearchOpenWidth : mapPlaceSearchShutWidth;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    cancelAnimationFrame(mapPlaceSearchAnimationFrame);
+    mapPlaceSearchAnimationFrame = 0;
+    mapPlaceSearchPreviousFrame = 0;
+    mapPlaceSearchVelocity = 0;
+    mapPlaceSearchCurrentWidth = mapPlaceSearchTargetWidth;
+    mapPlaceSearchForm.style.setProperty('--search-width', `${mapPlaceSearchCurrentWidth}px`);
+    mapPlaceSearchForm.style.setProperty('--search-reveal', open ? '1' : '0');
+    return;
+  }
+  if (!mapPlaceSearchAnimationFrame) {
+    mapPlaceSearchPreviousFrame = 0;
+    mapPlaceSearchAnimationFrame = requestAnimationFrame(updateMapPlaceSearchSpring);
+  }
+}
+
 function openMapPlaceSearch() {
+  if (mapPlaceSearchForm.dataset.open === 'true' || mapPlaceSearchPressTimer) return;
+  resetMapPlaceSearchMagnet();
   spotASuggestions.hidden = true;
   spotBSuggestions.hidden = true;
   spotAChoice.setAttribute('aria-expanded', 'false');
   spotBChoice.setAttribute('aria-expanded', 'false');
   spotRouteFields.hidden = true;
-  mapPlaceSearchToggle.hidden = true;
-  mapPlaceSearchForm.hidden = false;
   mapPlaceSearchToggle.setAttribute('aria-expanded', 'true');
   mapPlaceSearchStatus.textContent = '';
-  requestAnimationFrame(() => mapPlaceSearchInput.focus());
+  /* Keep the source's short press beat, then grow and focus the real map input. */
+  mapPlaceSearchForm.dataset.press = 'true';
+  mapPlaceSearchPressTimer = window.setTimeout(() => {
+    mapPlaceSearchPressTimer = 0;
+    mapPlaceSearchForm.dataset.press = 'false';
+    mapPlaceSearchForm.dataset.open = 'true';
+    mapPlaceSearchToggle.hidden = true;
+    mapPlaceSearchClose.hidden = false;
+    mapPlaceSearchInput.setAttribute('aria-hidden', 'false');
+    mapPlaceSearchInput.tabIndex = 0;
+    setMapPlaceSearchWidth(true);
+    requestAnimationFrame(() => mapPlaceSearchInput.focus({ preventScroll: true }));
+  }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 90);
 }
 
 function clearMapPlaceSearchSuggestions() {
@@ -15404,16 +16871,26 @@ function clearMapPlaceSearchSuggestions() {
 }
 
 function closeMapPlaceSearch() {
+  window.clearTimeout(mapPlaceSearchPressTimer);
+  mapPlaceSearchPressTimer = 0;
+  window.clearTimeout(mapPlaceSearchBusyTimer);
+  mapPlaceSearchBusyTimer = 0;
   clearTimeout(mapPlaceSearchTimer);
   mapPlaceSearchRequestId += 1;
   clearMapPlaceSearchSuggestions();
   mapPlaceSearchInput.value = '';
   mapPlaceSearchStatus.textContent = '';
   mapPlaceSearchSessionToken = null;
-  mapPlaceSearchForm.hidden = true;
+  mapPlaceSearchForm.dataset.press = 'false';
+  mapPlaceSearchForm.dataset.open = 'false';
   spotRouteFields.hidden = false;
   mapPlaceSearchToggle.hidden = false;
+  mapPlaceSearchClose.hidden = true;
   mapPlaceSearchToggle.setAttribute('aria-expanded', 'false');
+  mapPlaceSearchInput.setAttribute('aria-hidden', 'true');
+  mapPlaceSearchInput.tabIndex = -1;
+  mapPlaceSearchForm.dataset.busy = 'false';
+  setMapPlaceSearchWidth(false);
   mapPlaceSearchToggle.focus({ preventScroll: true });
 }
 
@@ -15596,8 +17073,8 @@ function handleMapPlaceSearchKeydown(event) {
     event.preventDefault();
     options[activeMapPlaceSearchIndex < 0 ? 0 : activeMapPlaceSearchIndex].click();
   } else if (event.key === 'Escape') {
-    clearMapPlaceSearchSuggestions();
-    mapPlaceSearchStatus.textContent = '';
+    event.preventDefault();
+    closeMapPlaceSearch();
   }
 }
 
@@ -20690,9 +22167,47 @@ spotASelect.addEventListener('change', requestSuggestedRoute);
 spotBSelect.addEventListener('change', requestSuggestedRoute);
 mapPlaceSearchToggle.addEventListener('click', openMapPlaceSearch);
 mapPlaceSearchClose.addEventListener('click', closeMapPlaceSearch);
-mapPlaceSearchInput.addEventListener('input', requestMapPlaceSearchSuggestions);
+window.addEventListener('resize', () => {
+  const shutWidth = getMapPlaceSearchShutWidth();
+  if (shutWidth !== mapPlaceSearchShutWidth) {
+    mapPlaceSearchShutWidth = shutWidth;
+    if (mapPlaceSearchForm.dataset.open !== 'true') {
+      cancelAnimationFrame(mapPlaceSearchAnimationFrame);
+      mapPlaceSearchAnimationFrame = 0;
+      mapPlaceSearchPreviousFrame = 0;
+      mapPlaceSearchVelocity = 0;
+      mapPlaceSearchCurrentWidth = mapPlaceSearchShutWidth;
+      mapPlaceSearchTargetWidth = mapPlaceSearchShutWidth;
+      mapPlaceSearchOpenWidth = Math.max(
+        mapPlaceSearchShutWidth,
+        mapPlaceSearchForm.parentElement.clientWidth,
+      );
+      mapPlaceSearchForm.style.setProperty('--search-width', `${mapPlaceSearchShutWidth}px`);
+      mapPlaceSearchForm.style.setProperty('--search-reveal', '0');
+    }
+  }
+  if (mapPlaceSearchForm.dataset.open === 'true') setMapPlaceSearchWidth(true);
+});
+mapPlaceSearchInput.addEventListener('input', () => {
+  mapPlaceSearchForm.dataset.busy = 'true';
+  window.clearTimeout(mapPlaceSearchBusyTimer);
+  mapPlaceSearchBusyTimer = window.setTimeout(() => {
+    mapPlaceSearchForm.dataset.busy = 'false';
+  }, 340);
+  requestMapPlaceSearchSuggestions();
+});
 mapPlaceSearchInput.addEventListener('keydown', handleMapPlaceSearchKeydown);
+mapPlaceSearchInput.addEventListener('blur', () => {
+  requestAnimationFrame(() => {
+    if (mapPlaceSearchForm.dataset.open !== 'true'
+      || mapPlaceSearchInput.value.trim()
+      || mapPlaceSearchForm.contains(document.activeElement)) return;
+    closeMapPlaceSearch();
+  });
+});
 mapPlaceSearchForm.addEventListener('submit', (event) => event.preventDefault());
+document.addEventListener('pointermove', updateMapPlaceSearchMagnet, { passive: true });
+document.addEventListener('pointerleave', resetMapPlaceSearchMagnet);
 transitTripSimulationLabel.addEventListener('click', beginTransitTripSimulation);
 initSpotPlaceSuggestionMenus();
 
@@ -21169,6 +22684,7 @@ function renderGreetingAndDaySelector(days) {
 
 function render() {
   const days = getTripDays();
+  conflictResolutionToggle.checked = state.conflictResolutionAssistance !== false;
   applyTranslations();
   connectStopsBtn.hidden = mapViewMode !== 'day';
   const connectStopsLabel = getConnectedStopsButtonLabel(connectedStopsEnabled);
@@ -22267,7 +23783,7 @@ async function ensurePackingTranslations() {
 
 function createChecklistCheckmark() {
   const checkmark = document.createElement('span');
-  checkmark.className = 'bx';
+  checkmark.className = 'bx round-checkbox-indicator';
   checkmark.setAttribute('aria-hidden', 'true');
   checkmark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" pathLength="1"/></svg>';
   return checkmark;
@@ -23494,6 +25010,7 @@ async function loadTripFromLibrary(tripId, triggerButton) {
     Object.keys(state).forEach((key) => delete state[key]);
     Object.assign(state, selected.data, { tripLibrary, activeTripId: tripId });
     activeAccessMembers = {};
+    activeTripAccessUid = '';
     saveState({ scheduleCloudSave: false });
 
     const tripUrl = new URL(window.location.href);
@@ -23532,8 +25049,13 @@ async function removeTripFromLibrary(tripId, removeButton) {
 
 let pendingTripRemoval = null;
 let tripRemoveDialogAnimation = null;
-let tripRemoveHoldTimer = null;
-let tripRemoveHoldCompleted = false;
+const tripRemoveSliderControl = bindSlideConfirm(tripRemoveSlider, () => {
+  const message = t('removingTrip');
+  tripRemoveSlider.querySelector('.sld-done-label').textContent = message;
+  tripRemoveStatus.textContent = message;
+  tripRemoveStatus.classList.add('visually-hidden');
+  void completeTripRemoval();
+});
 
 function openTripRemoveDialog(trip, removeButton, ownedTrip) {
   pendingTripRemoval = { tripId: trip.id, removeButton, ownedTrip };
@@ -23542,7 +25064,7 @@ function openTripRemoveDialog(trip, removeButton, ownedTrip) {
   tripRemoveMessage.textContent = t(ownedTrip ? 'removeTripOwnedMessage' : 'removeTripSharedMessage')
     .replace('{name}', tripName);
   cancelTripRemove.textContent = t('cancel');
-  resetTripRemoveHold();
+  resetTripRemoveSlider();
   tripRemoveDialog.showModal();
   animateTripRemoveDialogIn();
   cancelTripRemove.focus();
@@ -23552,65 +25074,16 @@ function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function getTripRemoveHoldDurationMs() {
-  const duration = Number.parseFloat(
-    getComputedStyle(tripRemoveHoldButton).getPropertyValue('--trip-remove-hold-duration'),
-  );
-  return Number.isFinite(duration) && duration > 0 ? duration : 1500;
-}
-
-function setTripRemoveHoldLabel(text) {
-  tripRemoveHoldLabel.textContent = text;
-  tripRemoveHoldFillLabel.textContent = text;
-}
-
-function resetTripRemoveHold(preserveStatus = false) {
-  if (tripRemoveHoldTimer !== null) {
-    clearTimeout(tripRemoveHoldTimer);
-    tripRemoveHoldTimer = null;
-  }
-  tripRemoveHoldCompleted = false;
-  tripRemoveHoldButton.classList.remove('is-holding', 'is-complete');
-  tripRemoveHoldButton.disabled = false;
-  tripRemoveHoldButton.removeAttribute('aria-busy');
-  setTripRemoveHoldLabel(t(pendingTripRemoval?.ownedTrip ? 'holdToDeleteTrip' : 'holdToLeaveTrip'));
-  tripRemoveHoldHint.textContent = t('holdToConfirmHint')
-    .replace('{seconds}', String(getTripRemoveHoldDurationMs() / 1000));
+function resetTripRemoveSlider(preserveStatus = false) {
+  tripRemoveSliderControl.reset();
+  tripRemoveSlider.setAttribute('aria-label', t(
+    pendingTripRemoval?.ownedTrip ? 'slideToDeleteTrip' : 'slideToLeaveTrip',
+  ));
+  tripRemoveSlideHint.textContent = t('slideToConfirmHint');
+  tripRemoveSlider.querySelector('.sld-say').textContent = t('slideToConfirm');
+  tripRemoveSlider.querySelector('.sld-done-label').textContent = t('removingTrip');
   tripRemoveStatus.classList.remove('visually-hidden');
   if (!preserveStatus) tripRemoveStatus.textContent = '';
-}
-
-function cancelTripRemoveHold() {
-  if (tripRemoveHoldTimer === null) return;
-  clearTimeout(tripRemoveHoldTimer);
-  tripRemoveHoldTimer = null;
-  tripRemoveHoldButton.classList.remove('is-holding', 'is-complete');
-  setTripRemoveHoldLabel(t(pendingTripRemoval?.ownedTrip ? 'holdToDeleteTrip' : 'holdToLeaveTrip'));
-  tripRemoveStatus.textContent = '';
-  tripRemoveStatus.classList.remove('visually-hidden');
-}
-
-function startTripRemoveHold(event) {
-  if (event.type === 'pointerdown' && event.button !== 0) return;
-  if (tripRemoveHoldTimer !== null || tripRemoveHoldCompleted || tripRemoveHoldButton.disabled) return;
-
-  event.preventDefault();
-  tripRemoveHoldButton.classList.add('is-holding');
-  setTripRemoveHoldLabel(t('keepHolding'));
-  tripRemoveStatus.textContent = t('keepHolding');
-  tripRemoveStatus.classList.add('visually-hidden');
-  tripRemoveHoldTimer = window.setTimeout(() => {
-    tripRemoveHoldTimer = null;
-    tripRemoveHoldCompleted = true;
-    tripRemoveHoldButton.classList.remove('is-holding');
-    tripRemoveHoldButton.classList.add('is-complete');
-    tripRemoveHoldButton.disabled = true;
-    tripRemoveHoldButton.setAttribute('aria-busy', 'true');
-    setTripRemoveHoldLabel(t('removingTrip'));
-    tripRemoveStatus.textContent = t('removingTrip');
-    tripRemoveStatus.classList.add('visually-hidden');
-    void completeTripRemoval();
-  }, getTripRemoveHoldDurationMs());
 }
 
 function animateTripRemoveDialogIn() {
@@ -23618,7 +25091,7 @@ function animateTripRemoveDialogIn() {
   if (!gsap || prefersReducedMotion()) return;
   tripRemoveDialogAnimation?.kill();
   tripRemoveDialog.style.transition = 'none';
-  const contents = tripRemoveDialog.querySelectorAll('.trip-remove-warning, h2, #tripRemoveMessage, .trip-remove-hold-button, .trip-remove-cancel');
+  const contents = tripRemoveDialog.querySelectorAll('.trip-remove-warning, h2, #tripRemoveMessage, .sld, .trip-remove-cancel');
   tripRemoveDialogAnimation = gsap.timeline({
     onComplete: () => {
       tripRemoveDialog.style.removeProperty('transition');
@@ -23640,7 +25113,7 @@ function animateTripRemoveDialogIn() {
 
 function closeTripRemoveDialog() {
   if (!tripRemoveDialog.open) return;
-  cancelTripRemoveHold();
+  tripRemoveSliderControl.reset();
   tripRemoveDialogAnimation?.kill();
   tripRemoveDialogAnimation = null;
   const gsap = window.gsap;
@@ -23670,23 +25143,6 @@ tripRemoveDialog.addEventListener('cancel', (event) => {
   event.preventDefault();
   closeTripRemoveDialog();
 });
-tripRemoveHoldButton.addEventListener('pointerdown', startTripRemoveHold);
-tripRemoveHoldButton.addEventListener('pointerup', cancelTripRemoveHold);
-tripRemoveHoldButton.addEventListener('pointercancel', cancelTripRemoveHold);
-tripRemoveHoldButton.addEventListener('pointerleave', cancelTripRemoveHold);
-tripRemoveHoldButton.addEventListener('blur', cancelTripRemoveHold);
-tripRemoveHoldButton.addEventListener('contextmenu', (event) => event.preventDefault());
-tripRemoveHoldButton.addEventListener('keydown', (event) => {
-  if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) startTripRemoveHold(event);
-});
-tripRemoveHoldButton.addEventListener('keyup', (event) => {
-  if (event.key === ' ' || event.key === 'Enter') cancelTripRemoveHold();
-});
-window.addEventListener('pointerup', cancelTripRemoveHold);
-window.addEventListener('blur', cancelTripRemoveHold);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') cancelTripRemoveHold();
-});
 tripRemoveDialog.addEventListener('close', () => {
   tripRemoveDialogAnimation?.kill();
   tripRemoveDialogAnimation = null;
@@ -23695,7 +25151,7 @@ tripRemoveDialog.addEventListener('close', () => {
     window.gsap.set(tripRemoveDialog, { clearProps: 'opacity,visibility,transform' });
   }
   tripRemoveDialog.style.removeProperty('transition');
-  resetTripRemoveHold();
+  resetTripRemoveSlider();
   pendingTripRemoval = null;
 });
 async function completeTripRemoval() {
@@ -23717,7 +25173,7 @@ async function completeTripRemoval() {
       console.error('Could not close shared trip', error);
       removeButton.disabled = false;
     }
-    resetTripRemoveHold(true);
+    resetTripRemoveSlider(true);
     tripRemoveStatus.textContent = t('tripRemoveError');
   }
 }
@@ -24893,6 +26349,11 @@ function openSplitBillModal(id) {
     checkbox.value = member;
     checkbox.checked = selectedMembers.has(member);
     label.appendChild(checkbox);
+    const indicator = document.createElement('span');
+    indicator.className = 'round-checkbox-indicator split-bill-checkbox-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    indicator.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    label.appendChild(indicator);
     const amount = document.createElement('input');
     amount.type = 'text';
     amount.className = 'split-bill-amount';
@@ -25545,6 +27006,13 @@ function announceActivityReorder(message) {
   requestAnimationFrame(() => { status.textContent = message; });
 }
 
+function getActivitySortDropDistance(pointerX, pointerY, bounds, gridLayout) {
+  const deltaY = pointerY - (bounds.top + bounds.height / 2);
+  if (!gridLayout) return Math.abs(deltaY);
+  const deltaX = pointerX - (bounds.left + bounds.width / 2);
+  return Math.hypot(deltaX, deltaY);
+}
+
 function commitActivityCardReorder(dayGroup, activity, targetId, draggable, animate = true) {
   const target = state.activities.find((candidate) => candidate.id === targetId);
   if (!target || target.id === activity.id || target.date !== activity.date) return false;
@@ -25565,9 +27033,10 @@ function commitActivityCardReorder(dayGroup, activity, targetId, draggable, anim
     draggable.y = 0;
     draggable.update();
   }
-  const sourceTop = sourceRow.getBoundingClientRect().top;
-  const targetTop = targetRow.getBoundingClientRect().top;
-  const targetTravel = targetTop - sourceTop;
+  const sourceBounds = sourceRow.getBoundingClientRect();
+  const targetBounds = targetRow.getBoundingClientRect();
+  const targetTravelX = targetBounds.left - sourceBounds.left;
+  const targetTravelY = targetBounds.top - sourceBounds.top;
   [activity.time, target.time] = [target.time, activity.time];
   if (activity.time === target.time) {
     const activityIndex = state.activities.indexOf(activity);
@@ -25606,8 +27075,9 @@ function commitActivityCardReorder(dayGroup, activity, targetId, draggable, anim
   if (shouldAnimate) {
     sourceRow.classList.add('is-sort-dragging');
     targetRow.classList.add('is-sort-swapping');
-    gsap.set(targetRow, { y: targetTravel, zIndex: 19 });
+    gsap.set(targetRow, { x: targetTravelX, y: targetTravelY, zIndex: 19 });
     gsap.to(targetRow, {
+      x: 0,
       y: 0,
       duration: 0.24,
       ease: 'power2.inOut',
@@ -25651,6 +27121,8 @@ function initCollapsedActivitySorting(item, itemCard, titleButton, activity, day
   const isZh = state.language === 'zh';
   const sortHandle = itemCard.querySelector('.activity-sort-handle');
   if (!sortHandle) return;
+  const isGridLayout = () => dayGroup.closest('#itineraryDays')?.dataset.itineraryLayout === 'grid'
+    && window.matchMedia('(min-width: 641px)').matches;
   sortHandle.setAttribute('aria-label', isZh
     ? `拖曳握把以重新排序「${activity.title}」；使用 Alt 加方向鍵移動。`
     : `Drag this grip to reorder ${activity.title}; use Alt plus an arrow key to move.`);
@@ -25672,7 +27144,7 @@ function initCollapsedActivitySorting(item, itemCard, titleButton, activity, day
   };
 
   itineraryActivityDraggables.push(...Draggable.create(item, {
-    type: 'y',
+    type: 'x,y',
     trigger: sortHandle,
     dragClickables: true,
     minimumMovement: 4,
@@ -25695,6 +27167,15 @@ function initCollapsedActivitySorting(item, itemCard, titleButton, activity, day
     },
     onDrag(event) {
       hasMoved = true;
+      const gridLayout = isGridLayout();
+      if (!gridLayout) {
+        this.x = 0;
+        gsap.set(item, { x: 0 });
+      }
+      const pointerX = event?.clientX
+        ?? event?.touches?.[0]?.clientX
+        ?? event?.changedTouches?.[0]?.clientX
+        ?? this.pointerX;
       const pointerY = event?.clientY
         ?? event?.touches?.[0]?.clientY
         ?? event?.changedTouches?.[0]?.clientY
@@ -25710,10 +27191,10 @@ function initCollapsedActivitySorting(item, itemCard, titleButton, activity, day
         });
       const targetSlot = candidates.reduce((closest, slot) => {
         const bounds = slot.row.getBoundingClientRect();
-        const distance = Math.abs(pointerY - (bounds.top + bounds.height / 2));
+        const distance = getActivitySortDropDistance(pointerX, pointerY, bounds, gridLayout);
         if (!closest) return { slot, distance };
         const closestBounds = closest.slot.row.getBoundingClientRect();
-        const closestDistance = Math.abs(pointerY - (closestBounds.top + closestBounds.height / 2));
+        const closestDistance = getActivitySortDropDistance(pointerX, pointerY, closestBounds, gridLayout);
         return distance < closestDistance ? { slot, distance } : closest;
       }, null)?.slot || null;
 
@@ -25732,8 +27213,13 @@ function initCollapsedActivitySorting(item, itemCard, titleButton, activity, day
       if (targetId) onSortComplete();
       const targetBounds = targetId ? dropTarget?.getBoundingClientRect() : null;
       const itemBounds = item.getBoundingClientRect();
+      const itemCenterX = itemBounds.left + itemBounds.width / 2;
       const itemCenterY = itemBounds.top + itemBounds.height / 2;
+      const targetCenterX = targetBounds ? targetBounds.left + targetBounds.width / 2 : itemCenterX - draggable.x;
       const targetCenterY = targetBounds ? targetBounds.top + targetBounds.height / 2 : itemCenterY - draggable.y;
+      const settleX = targetId
+        ? draggable.x + targetCenterX - itemCenterX
+        : 0;
       const settleY = targetId
         ? draggable.y + targetCenterY - itemCenterY
         : 0;
@@ -25744,6 +27230,7 @@ function initCollapsedActivitySorting(item, itemCard, titleButton, activity, day
         settleDrag(draggable);
       };
       gsap.to(draggable, {
+        x: settleX,
         y: settleY,
         duration: prefersReducedMotion() ? 0 : targetId ? 0.28 : 0.22,
         ease: 'power3.out',
@@ -26062,6 +27549,9 @@ function renderItineraryForSelectedDay(days) {
       : 'Drag the grip on the right side of the card to reorder, or use Alt plus an arrow key to move it.';
     const toggleItemCard = () => {
       const isExpanded = itemCard.classList.toggle('is-expanded');
+      const expansionKey = `${state.activeTripId}:${activity.id}`;
+      if (isExpanded) expandedItineraryActivityIds.add(expansionKey);
+      else expandedItineraryActivityIds.delete(expansionKey);
       titleEl.setAttribute('aria-expanded', String(isExpanded));
       titleEl.title = isExpanded ? (state.language === 'zh' ? '編輯項目' : 'Edit item')
         : sortHintTitle;
@@ -26081,6 +27571,9 @@ function renderItineraryForSelectedDay(days) {
       titleEl.setAttribute('aria-description', sortHintDescription);
     } else {
       titleEl.title = state.language === 'zh' ? '編輯項目' : 'Edit item';
+    }
+    if (isCompact && expandedItineraryActivityIds.has(`${state.activeTripId}:${activity.id}`)) {
+      toggleItemCard();
     }
     titleEl.addEventListener('click', (event) => {
       if (suppressSortClick) {
@@ -26112,41 +27605,49 @@ function renderItineraryForSelectedDay(days) {
     completionToggle.className = 'activity-completion-toggle';
     completionToggle.dataset.activityId = activity.id;
     completionToggle.setAttribute('aria-pressed', String(Boolean(activity.completed)));
-    completionToggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" pathLength="1"/></svg>';
-    const updateCompletionToggleLabel = () => {
+    completionToggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    const updateCompletionToggleLabel = (completionActivity = activity) => {
       completionToggle.setAttribute('aria-label', state.language === 'zh'
-        ? activity.completed ? `取消「${activity.title}」完成狀態` : `標記「${activity.title}」為已完成`
-        : activity.completed ? `Mark ${activity.title} as not done` : `Mark ${activity.title} as done`);
+        ? completionActivity.completed ? `取消「${completionActivity.title}」完成狀態` : `標記「${completionActivity.title}」為已完成`
+        : completionActivity.completed ? `Mark ${completionActivity.title} as not done` : `Mark ${completionActivity.title} as done`);
     };
     updateCompletionToggleLabel();
-    completionToggle.addEventListener('click', () => {
+    completionToggle.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const currentActivity = state.activities.find((candidate) => candidate.id === activity.id);
+      if (!currentActivity) return;
       const scrollPosition = captureAppScrollPosition();
-      const wasCompleted = Boolean(activity.completed);
+      const wasCompleted = Boolean(currentActivity.completed);
       const unlockedCountryCodesBefore = wasCompleted
         ? new Set()
         : new Set(collectVisitedCountries().map(({ code }) => code));
-      activity.completed = !wasCompleted;
-      itemCard.classList.toggle('is-completed', activity.completed);
-      item.classList.toggle('is-completed', activity.completed);
-      completionToggle.classList.toggle('is-completed', activity.completed);
-      completionToggle.setAttribute('aria-pressed', String(activity.completed));
-      updateCompletionToggleLabel();
+      currentActivity.completed = !wasCompleted;
+      currentActivity.completionUpdatedAt = Math.max(
+        Date.now(),
+        (Number(currentActivity.completionUpdatedAt) || 0) + 1,
+      );
+      itemCard.classList.toggle('is-completed', currentActivity.completed);
+      item.classList.toggle('is-completed', currentActivity.completed);
+      completionToggle.classList.toggle('is-completed', currentActivity.completed);
+      completionToggle.setAttribute('aria-pressed', String(currentActivity.completed));
+      updateCompletionToggleLabel(currentActivity);
 
+      const currentDayActivities = state.activities.filter((candidate) => isActivityOnDate(candidate, selectedDate));
+      renderScheduleConflictAlerts(currentDayActivities);
       const rowsByActivityId = new Map([...dayGroup.children].map((row) => [
         row.querySelector('.item-card')?.dataset.activityId,
         row,
       ]));
-      sortItineraryDayActivities(activities.slice()).forEach((dayActivity) => {
+      sortItineraryDayActivities(currentDayActivities).forEach((dayActivity) => {
         const row = rowsByActivityId.get(dayActivity.id);
         if (row) dayGroup.appendChild(row);
       });
-
-      renderScheduleConflictAlerts(activities);
       saveState();
       updateTravelerProfileCountryCount();
       renderTripPlanningProgress(getTripDays());
       if (!wasCompleted) {
-        const completedCount = activities.filter((dayActivity) => dayActivity.completed).length;
+        const completedCount = currentDayActivities.filter((dayActivity) => dayActivity.completed).length;
         const tripDestinations = state.multipleCities
           ? (Array.isArray(state.cities) ? state.cities : []).map((city) => city.destination)
           : [state.tripDestination || state.cities?.[0]?.destination];
@@ -26158,7 +27659,7 @@ function renderItineraryForSelectedDay(days) {
           : [];
         showItineraryDayCompleteToast(
           completedCount,
-          activities.length - completedCount,
+          currentDayActivities.length - completedCount,
           newTripStampCodes.length > 0,
           newTripStampCodes.length > 1,
         );
@@ -26212,19 +27713,23 @@ function renderItineraryForSelectedDay(days) {
       flightEl.style.setProperty('--airline-brand-color', airline.brandColor);
       flightEl.style.setProperty('--airline-brand-text', airline.brandTextColor);
       flightEl.style.setProperty('--airline-brand-accent', airline.brandAccent);
-      if (activity.flightNumber) {
-        const flightHeader = document.createElement('div');
-        flightHeader.className = 'flight-header';
-        const numberEl = document.createElement('span');
-        numberEl.className = 'flight-number';
-        numberEl.textContent = activity.flightNumber;
-        const airlineName = document.createElement('span');
-        airlineName.className = 'flight-airline-label';
-        airlineName.textContent = airline.name;
-        airlineName.title = `${airline.name} (${airline.code})`;
-        flightHeader.append(numberEl, airlineName);
-        flightMain.appendChild(flightHeader);
-      }
+      const flightHeader = document.createElement('div');
+      flightHeader.className = 'flight-header';
+      const flightHeaderIdentity = document.createElement('div');
+      flightHeaderIdentity.className = 'flight-header-identity';
+      const boardingPassLabel = document.createElement('span');
+      boardingPassLabel.className = 'flight-pass-label';
+      boardingPassLabel.textContent = state.language === 'zh' ? '登機證' : 'BOARDING PASS';
+      const flightHeaderAirline = document.createElement('span');
+      flightHeaderAirline.className = 'flight-header-airline';
+      flightHeaderAirline.textContent = airline.name;
+      flightHeaderIdentity.append(boardingPassLabel, flightHeaderAirline);
+      const flightHeaderNumber = document.createElement('strong');
+      flightHeaderNumber.className = 'flight-header-number';
+      flightHeaderNumber.textContent = activity.flightNumber || '—';
+      flightHeader.append(flightHeaderIdentity, flightHeaderNumber);
+      flightMain.appendChild(flightHeader);
+
       const routeEl = document.createElement('div');
       routeEl.className = 'flight-route';
       routeEl.setAttribute('aria-label', state.language === 'zh' ? '航班路線' : 'Flight route');
@@ -26232,59 +27737,84 @@ function renderItineraryForSelectedDay(days) {
       departureCode.className = 'flight-route-code';
       departureCode.textContent = getExplicitAirportCode(activity.flightDeparture) || activity.flightDeparture || activity.location || '—';
       departureCode.title = activity.flightDeparture || activity.location || '';
-      const routeLineStart = document.createElement('span');
-      routeLineStart.className = 'flight-route-line';
       const routeIcon = document.createElement('span');
       routeIcon.className = 'flight-route-icon';
-      routeIcon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2.5 1.8V22l3.5-1 3.5 1v-1.2L13 19v-5.5z"/></svg>';
-      const routeLineEnd = document.createElement('span');
-      routeLineEnd.className = 'flight-route-line';
+      routeIcon.setAttribute('aria-hidden', 'true');
+      routeIcon.innerHTML = '<svg viewBox="0 0 24 24" focusable="false"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3-1 3 1v-1.5L13 19v-5.5L21 16z"/></svg>';
       const arrivalCode = document.createElement('span');
       arrivalCode.className = 'flight-route-code flight-route-code-arrival';
       arrivalCode.textContent = getExplicitAirportCode(activity.flightArrival) || activity.flightArrival || '—';
       arrivalCode.title = activity.flightArrival || '';
-      routeEl.append(departureCode, routeLineStart, routeIcon, routeLineEnd, arrivalCode);
+      routeEl.append(departureCode, routeIcon, arrivalCode);
       flightMain.appendChild(routeEl);
 
       const routeTimes = document.createElement('div');
       routeTimes.className = 'flight-route-times';
+      const departureTime = document.createElement('span');
+      departureTime.className = 'flight-route-time';
       const departureClock = document.createElement('span');
+      departureClock.className = 'flight-route-clock';
       departureClock.textContent = formatTime(activity.time) || '--:--';
+      const departureDate = document.createElement('span');
+      departureDate.className = 'flight-route-date';
+      departureDate.textContent = activity.date || '';
+      departureDate.hidden = !activity.date;
+      departureTime.append(departureClock, departureDate);
+      const arrivalTime = document.createElement('span');
+      arrivalTime.className = 'flight-route-time flight-route-time-arrival';
       const arrivalClock = document.createElement('span');
+      arrivalClock.className = 'flight-route-clock';
       arrivalClock.textContent = formatTime(activity.flightArrivalTime) || '--:--';
-      routeTimes.append(departureClock, arrivalClock);
+      const arrivalDate = document.createElement('span');
+      arrivalDate.className = 'flight-route-date';
+      arrivalDate.textContent = activity.flightArrivalDate || activity.date || '';
+      arrivalDate.hidden = !activity.flightArrivalDate && !activity.date;
+      arrivalTime.append(arrivalClock, arrivalDate);
+      routeTimes.append(departureTime, arrivalTime);
       flightMain.appendChild(routeTimes);
 
-      const divider = document.createElement('div');
-      divider.className = 'flight-divider';
-      flightMain.appendChild(divider);
+      const flightInfoRow = document.createElement('div');
+      flightInfoRow.className = 'flight-info-row';
 
-      const flightTimes = document.createElement('div');
-      flightTimes.className = 'flight-times';
-      const departureInfo = document.createElement('div');
-      departureInfo.className = 'flight-times-col';
-      const departureLabel = document.createElement('span');
-      departureLabel.className = 'flight-times-label';
-      departureLabel.textContent = state.language === 'zh' ? '出發' : 'Departure';
-      const departureDate = document.createElement('strong');
-      departureDate.textContent = activity.date || '—';
-      const departureMeta = document.createElement('span');
-      departureMeta.className = 'flight-times-meta';
-      departureMeta.textContent = formatFlightMeta(activity.departureTerminal, activity.departureGate, 'Departure');
-      departureInfo.append(departureLabel, departureDate, departureMeta);
-      const arrivalInfo = document.createElement('div');
-      arrivalInfo.className = 'flight-times-col flight-times-arrival';
-      const arrivalLabel = document.createElement('span');
-      arrivalLabel.className = 'flight-times-label';
-      arrivalLabel.textContent = state.language === 'zh' ? '抵達' : 'Arrival';
-      const arrivalDate = document.createElement('strong');
-      arrivalDate.textContent = activity.flightArrivalDate || activity.date || '—';
-      const arrivalMeta = document.createElement('span');
-      arrivalMeta.className = 'flight-times-meta';
-      arrivalMeta.textContent = formatFlightMeta(activity.arrivalTerminal, activity.arrivalGate, 'Arrival');
-      arrivalInfo.append(arrivalLabel, arrivalDate, arrivalMeta);
-      flightTimes.append(departureInfo, arrivalInfo);
-      flightMain.appendChild(flightTimes);
+      const createFlightInfoCell = (label, value, detail = '') => {
+        const cell = document.createElement('div');
+        cell.className = 'flight-info-cell';
+        const labelEl = document.createElement('span');
+        labelEl.className = 'flight-info-label';
+        labelEl.textContent = label;
+        const valueEl = document.createElement('strong');
+        valueEl.className = 'flight-info-value';
+        valueEl.textContent = value || '—';
+        cell.append(labelEl, valueEl);
+        if (detail) {
+          const detailEl = document.createElement('span');
+          detailEl.className = 'flight-info-detail';
+          detailEl.textContent = detail;
+          cell.appendChild(detailEl);
+        }
+        return cell;
+      };
+      const arrivalGateDetails = formatFlightMeta(
+        activity.arrivalTerminal,
+        activity.arrivalGate,
+        '',
+      );
+      const seatInfoCell = createFlightInfoCell(
+        state.language === 'zh' ? '座位' : 'Seat',
+        activity.flightSeat,
+      );
+      seatInfoCell.classList.add('flight-info-cell-seat');
+      flightInfoRow.append(
+        createFlightInfoCell(state.language === 'zh' ? '登機' : 'Boarding', activity.flightBoardingTime),
+        createFlightInfoCell(state.language === 'zh' ? '航廈' : 'Terminal', activity.departureTerminal),
+        createFlightInfoCell(
+          state.language === 'zh' ? '登機門' : 'Gate',
+          activity.departureGate,
+          arrivalGateDetails ? `${state.language === 'zh' ? '抵達' : 'Arr'} · ${arrivalGateDetails}` : '',
+        ),
+        seatInfoCell,
+      );
+      flightMain.appendChild(flightInfoRow);
 
       const flightStub = document.createElement('aside');
       flightStub.className = 'flight-ticket-stub';
@@ -26295,6 +27825,7 @@ function renderItineraryForSelectedDay(days) {
       const seatValue = document.createElement('strong');
       seatValue.className = 'flight-stub-seat-value';
       seatValue.textContent = activity.flightSeat || '—';
+      flightStub.append(seatLabel, seatValue);
       const checkInUrl = AIRLINE_CHECKIN_URLS[airline.code];
       if (checkInUrl) {
         const qrCode = document.createElement('div');
@@ -26306,6 +27837,7 @@ function renderItineraryForSelectedDay(days) {
             text: checkInUrl,
             width: 96,
             height: 96,
+            colorLight: '#f8f2e9',
             correctLevel: QRCode.CorrectLevel.M,
           });
         } else {
@@ -26321,14 +27853,14 @@ function renderItineraryForSelectedDay(days) {
           : `Open ${airline.name} check-in page`);
         qrLink.addEventListener('click', (event) => event.stopPropagation());
         qrLink.appendChild(qrCode);
-        flightStub.append(seatLabel, seatValue, qrLink);
+        flightStub.appendChild(qrLink);
       } else {
         const unavailable = document.createElement('p');
         unavailable.className = 'flight-checkin-unavailable';
         unavailable.textContent = state.language === 'zh'
           ? '此航空公司尚無報到 QR 連結'
           : 'Check-in QR unavailable for this airline';
-        flightStub.append(seatLabel, seatValue, unavailable);
+        flightStub.appendChild(unavailable);
       }
       const tearButton = document.createElement('button');
       tearButton.type = 'button';
@@ -26343,29 +27875,35 @@ function renderItineraryForSelectedDay(days) {
         ? (state.language === 'zh' ? '已報到' : 'Checked in')
         : (state.language === 'zh' ? '撕下' : 'Pull');
       tearButton.appendChild(tearPrompt);
+      const isVerticalFlightTicket = () => window.matchMedia('(max-width: 379px)').matches;
       const gsap = window.gsap;
       if (gsap) {
+        const verticalStub = isVerticalFlightTicket();
         gsap.set(flightStub, {
           x: 0,
-          xPercent: activity.checkedIn && !prefersReducedMotion() ? 16 : 0,
-          y: activity.checkedIn && !prefersReducedMotion() ? -1 : 0,
+          xPercent: activity.checkedIn && !prefersReducedMotion() && !verticalStub ? 16 : 0,
+          y: activity.checkedIn && !prefersReducedMotion() && !verticalStub ? -1 : 0,
+          yPercent: activity.checkedIn && !prefersReducedMotion() && verticalStub ? 12 : 0,
           rotation: activity.checkedIn && !prefersReducedMotion() ? 1.5 : 0,
-          transformOrigin: 'left center',
+          transformOrigin: verticalStub ? '50% 0%' : 'left center',
         });
       }
       const animateStubState = () => {
         if (!gsap) return;
         gsap.killTweensOf(flightStub);
+        const verticalStub = isVerticalFlightTicket();
+        const transformOrigin = verticalStub ? '50% 0%' : 'left center';
         if (prefersReducedMotion()) {
-          gsap.set(flightStub, { x: 0, xPercent: 0, y: 0, rotation: 0 });
+          gsap.set(flightStub, { x: 0, xPercent: 0, y: 0, yPercent: 0, rotation: 0 });
           return;
         }
         gsap.to(flightStub, {
           x: 0,
-          xPercent: activity.checkedIn ? 16 : 0,
-          y: activity.checkedIn ? -1 : 0,
+          xPercent: activity.checkedIn && !verticalStub ? 16 : 0,
+          y: activity.checkedIn && !verticalStub ? -1 : 0,
+          yPercent: activity.checkedIn && verticalStub ? 12 : 0,
           rotation: activity.checkedIn ? 1.5 : 0,
-          transformOrigin: 'left center',
+          transformOrigin,
           duration: 0.22,
           ease: 'power2.out',
           overwrite: 'auto',
@@ -26373,6 +27911,17 @@ function renderItineraryForSelectedDay(days) {
       };
       const toggleDemoCheckIn = () => {
         activity.checkedIn = !activity.checkedIn;
+        if (!activity.checkedIn) {
+          flightEl.classList.remove('is-torn');
+          flightEl.classList.remove('is-tugging');
+          flightEl.style.removeProperty('--tear-progress');
+          flightStub.classList.remove('is-tearing');
+          flightStub.classList.remove('is-css-tearing');
+          flightStub.removeAttribute('aria-hidden');
+          flightStub.style.removeProperty('opacity');
+          flightStub.style.removeProperty('transform');
+          flightStub.style.removeProperty('transform-origin');
+        }
         tearButton.setAttribute('aria-pressed', String(activity.checkedIn));
         tearPrompt.textContent = activity.checkedIn
           ? (state.language === 'zh' ? '已報到' : 'Checked in')
@@ -26400,61 +27949,156 @@ function renderItineraryForSelectedDay(days) {
       updateBoardingState();
       let activePullPointerId = null;
       let pullStartX = 0;
+      let pullStartY = 0;
       let pullDistance = 0;
+      let pullOriginX = 50;
+      let pullOriginY = 50;
+      let pullIsVertical = false;
+      let pullOffsetX = 0;
+      let pullOffsetY = 0;
+      let pullRotation = 0;
       let suppressClickAfterPull = false;
+      const pullTransformOrigin = () => pullIsVertical
+        ? `${pullOriginX}% 0%`
+        : `0% ${pullOriginY}%`;
       flightStub.addEventListener('pointerdown', (event) => {
         if (activity.checkedIn || !event.isPrimary || event.button !== 0 || event.target.closest('a')) return;
         activePullPointerId = event.pointerId;
+        pullIsVertical = isVerticalFlightTicket();
         pullStartX = event.clientX;
+        pullStartY = event.clientY;
         pullDistance = 0;
+        pullOffsetX = 0;
+        pullOffsetY = 0;
+        pullRotation = 0;
+        const stubBounds = flightStub.getBoundingClientRect();
+        pullOriginX = Math.round(Math.max(0, Math.min(1, (event.clientX - stubBounds.left) / Math.max(1, stubBounds.width))) * 100);
+        pullOriginY = Math.round(Math.max(0, Math.min(1, (event.clientY - stubBounds.top) / Math.max(1, stubBounds.height))) * 100);
         flightStub.classList.add('is-pulling');
         if (gsap) {
           gsap.killTweensOf(flightStub);
-          gsap.set(flightStub, { x: 0, xPercent: 0, y: 0, rotation: 0, transformOrigin: 'left center' });
+          gsap.set(flightStub, {
+            x: 0,
+            xPercent: 0,
+            y: 0,
+            yPercent: 0,
+            rotation: 0,
+            transformOrigin: pullTransformOrigin(),
+          });
         } else {
           flightStub.style.removeProperty('transform');
+          flightStub.style.transformOrigin = pullTransformOrigin();
         }
         flightStub.setPointerCapture(event.pointerId);
       });
       flightStub.addEventListener('pointermove', (event) => {
         if (event.pointerId !== activePullPointerId) return;
-        pullDistance = Math.max(0, event.clientX - pullStartX);
-        const stubWidth = Math.max(1, flightStub.getBoundingClientRect().width);
-        const directPull = Math.min(pullDistance, stubWidth);
-        const resistedPull = directPull + Math.max(0, pullDistance - stubWidth) * 0.2;
-        const rotation = Math.min((resistedPull / stubWidth) * 5, 5);
+        const stubBounds = flightStub.getBoundingClientRect();
+        const pullExtent = Math.max(1, pullIsVertical ? stubBounds.height : stubBounds.width);
+        pullDistance = Math.max(0, pullIsVertical ? event.clientY - pullStartY : event.clientX - pullStartX);
+        const tearThreshold = Math.max(36, pullExtent * 0.45);
+        const tearProgress = Math.min(1, pullDistance / tearThreshold);
+        flightEl.classList.toggle('is-tugging', tearProgress > 0);
+        flightEl.style.setProperty('--tear-progress', `${Math.round(tearProgress * 100)}%`);
+        const directPull = Math.min(pullDistance, pullExtent);
+        const resistedPull = directPull + Math.max(0, pullDistance - pullExtent) * 0.2;
+        const reducedMotion = prefersReducedMotion();
+        const crossAxisOffset = pullIsVertical ? event.clientX - pullStartX : event.clientY - pullStartY;
+        const resistedOffset = reducedMotion ? resistedPull : resistedPull * (0.28 + tearProgress * 0.14);
+        pullOffsetX = pullIsVertical
+          ? (!reducedMotion && pullDistance > 0 ? Math.max(-8, Math.min(8, crossAxisOffset * 0.12)) : 0)
+          : resistedOffset;
+        pullOffsetY = pullIsVertical
+          ? resistedOffset
+          : (!reducedMotion && pullDistance > 0 ? Math.max(-8, Math.min(8, crossAxisOffset * 0.12)) : 0);
+        pullRotation = reducedMotion ? 0 : tearProgress * 10;
         if (gsap) {
-          gsap.set(flightStub, { x: resistedPull, xPercent: 0, y: 0, rotation, transformOrigin: 'left center' });
+          gsap.set(flightStub, {
+            x: pullOffsetX,
+            xPercent: 0,
+            y: pullOffsetY,
+            yPercent: 0,
+            rotation: pullRotation,
+            transformOrigin: pullTransformOrigin(),
+          });
         } else {
-          flightStub.style.transform = `translate3d(${resistedPull}px, 0, 0) rotate(${rotation}deg)`;
+          flightStub.style.transform = `translate3d(${pullOffsetX}px, ${pullOffsetY}px, 0) rotate(${pullRotation}deg)`;
         }
       });
       const finishStubPull = (event, allowTear) => {
         if (event.pointerId !== activePullPointerId) return;
-        const toreStub = pullDistance >= Math.max(36, flightStub.getBoundingClientRect().width * 0.45);
+        const stubBounds = flightStub.getBoundingClientRect();
+        const pullExtent = Math.max(1, pullIsVertical ? stubBounds.height : stubBounds.width);
+        const toreStub = pullDistance >= Math.max(36, pullExtent * 0.45);
         activePullPointerId = null;
         flightStub.classList.remove('is-pulling');
         if (allowTear && toreStub) {
-          if (!gsap) flightStub.style.removeProperty('transform');
-          toggleDemoCheckIn();
+          flightEl.classList.add('is-torn');
+          flightEl.classList.remove('is-tugging');
+          flightEl.style.removeProperty('--tear-progress');
+          flightStub.classList.add('is-tearing');
+          if (document.activeElement instanceof Element && flightStub.contains(document.activeElement)) {
+            document.activeElement.blur();
+          }
+          flightStub.setAttribute('aria-hidden', 'true');
+          const releaseX = pullIsVertical ? pullOffsetX : pullOffsetX + Math.max(20, pullExtent * 0.5);
+          const releaseY = pullIsVertical ? pullOffsetY + Math.max(20, pullExtent * 0.5) : pullOffsetY - 2;
+          const releaseRotation = Math.min(20, pullRotation + 4);
+          if (gsap && !prefersReducedMotion()) {
+            gsap.killTweensOf(flightStub);
+            gsap.to(flightStub, {
+              x: releaseX,
+              xPercent: pullIsVertical ? 0 : 12,
+              y: releaseY,
+              yPercent: pullIsVertical ? 12 : 0,
+              rotation: releaseRotation,
+              transformOrigin: pullTransformOrigin(),
+              duration: 0.24,
+              ease: 'power2.out',
+              overwrite: 'auto',
+              onComplete: toggleDemoCheckIn,
+            });
+          } else if (!prefersReducedMotion()) {
+            flightStub.classList.add('is-css-tearing');
+            flightStub.style.transform = `translate3d(${releaseX}px, ${releaseY}px, 0) rotate(${releaseRotation}deg)`;
+            window.setTimeout(toggleDemoCheckIn, 240);
+          } else {
+            toggleDemoCheckIn();
+          }
           suppressClickAfterPull = true;
           window.setTimeout(() => {
             suppressClickAfterPull = false;
           }, 0);
         } else if (gsap && !prefersReducedMotion()) {
+          flightEl.classList.remove('is-tugging');
+          flightEl.style.removeProperty('--tear-progress');
           gsap.to(flightStub, {
             x: 0,
             xPercent: 0,
             y: 0,
+            yPercent: 0,
             rotation: 0,
             duration: 0.22,
             ease: 'power2.out',
+            transformOrigin: pullIsVertical ? '50% 0%' : 'left center',
             overwrite: 'auto',
           });
         } else if (gsap) {
-          gsap.set(flightStub, { x: 0, xPercent: 0, y: 0, rotation: 0 });
+          flightEl.classList.remove('is-tugging');
+          flightEl.style.removeProperty('--tear-progress');
+          gsap.set(flightStub, {
+            x: 0,
+            xPercent: 0,
+            y: 0,
+            yPercent: 0,
+            rotation: 0,
+            transformOrigin: pullIsVertical ? '50% 0%' : 'left center',
+          });
         } else {
+          flightEl.classList.remove('is-tugging');
+          flightEl.style.removeProperty('--tear-progress');
           flightStub.style.removeProperty('transform');
+          flightStub.style.removeProperty('transform-origin');
         }
         if (flightStub.hasPointerCapture(event.pointerId)) flightStub.releasePointerCapture(event.pointerId);
       };
@@ -26474,6 +28118,7 @@ function renderItineraryForSelectedDay(days) {
       flightEl.append(flightMain, flightStub, boardingBoard);
       itemCard.appendChild(flightEl);
     }
+
 
     if (activity.category === 'shopping') {
       itemCard.appendChild(createShoppingCartChecklist(activity));
@@ -27210,7 +28855,7 @@ currencySwapBtn.addEventListener('click', () => {
 addExpenseBtn.addEventListener('click', () => {
   openExpenseModal(null, selectedBillDate === 'all' ? '' : selectedBillDate);
   if (cartTutorialActive && cartTutorialCurrentStep === 'wallet-add') {
-    showCartTutorialStep('wallet-name');
+    showCartTutorialStep('wallet-scan');
   }
 });
 
